@@ -2137,3 +2137,53 @@ The pre-change Phase 6 scripted baseline remains in the spec's
 `evidence/scripted-baseline.json` (agent d999d01, providers 0.6.0, 8/8 trials).
 Real-model comparison and live cache evidence require an explicitly selected
 configuration and remain pending. No live verification is claimed here.
+
+### Opt-in live cache tool-turn probe
+
+After building, select a single provider configuration object (not the providers
+registry) and exact model explicitly:
+
+```sh
+node scripts/cache-usage-probe.mjs /private/provider.json exact-model-id > /tmp/cache-receipt.json
+```
+
+This performs paid requests only when invoked. It runs the production headless
+`AgentRuntime`, provider tracing wrapper, private disposable journal, session
+inspection and `/usage` renderer with synthetic instructions and one in-memory
+lookup tool. The deadline is 90 seconds, idle bound 30 seconds and iteration cap
+three. Temporary journals are removed even on failure. Receipts omit prompts,
+credentials, account labels and configuration paths. A positive, complete read on
+the second request is success; zero or omitted reads are pending; failed turns or
+an unexpected tool/request count are failure. This proves only the selected
+model/transport scenario, not all models on a provider.
+
+An optional third argument selects a private JSON file containing the typed
+`providerOptions` object. Use the provider package's documented discriminator and
+controls: OpenAI/Meta cache key and retention, OpenRouter sessionId, xAI
+conversationId, or Cloudflare sessionAffinity. Native checkpoint placement is
+selected from model capabilities by the runtime. Omit controls for ordinary
+implicit caching, including Nova. Gemini caller-owned resources own system/tools
+and cannot be used with this synthetic-prefix probe. Plan access requires an
+application-owned credential source: call `runCacheUsageProbe` with that explicitly
+constructed provider instead of the CLI loader. No API-billing fallback is used.
+The prefix defaults to approximately 4096 tokens; callers can select 1024–16000
+through `prefixTokens` and must account for their model's context and minimum.
+
+Repeat the Phase 6 scripted schedule and compare using existing tooling:
+
+```sh
+node benchmarks/outcomes/report.mjs run /tmp/cache-outcomes.json 2
+node benchmarks/outcomes/report.mjs compare ../../evidence/scripted-baseline.json /tmp/cache-outcomes.json
+# Explicit opt-in real-model comparison (still pending):
+node benchmarks/outcomes/report.mjs run /tmp/cache-live-outcomes.json 2 --provider-config /private/providers.json --label selected-live
+```
+
+`AgentRuntime` defaults to the split stable/runtime system layout; consumers of
+`agent-core` receive it without setting `stableSystemPrefix`. The lower-level
+context API retains its combined-layout default.
+
+In sandbox resolution a nonempty `OLLAMA_HOST` overrides configured remote hosts
+as well as loopback hosts. Without it, remote configured hosts remain intact.
+`propio --sandbox` forwards this override; the standalone `bin/propio-sandbox`
+wrapper currently does not forward `OLLAMA_HOST`, so select the endpoint in its
+container environment explicitly when using that wrapper.
