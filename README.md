@@ -523,24 +523,26 @@ Start the agent and type messages at the prompt. Session context is maintained a
 
 ### CLI flags
 
-| Flag                               | Description                                                 |
-| ---------------------------------- | ----------------------------------------------------------- |
-| `--help`, `-h`                     | Show CLI help                                               |
-| `--version`, `-v`                  | Print package version and exit                              |
-| `--sandbox`                        | Run in Docker sandbox mode                                  |
-| `--json`                           | Read one prompt from stdin, print JSON to stdout            |
-| `--plain`                          | Disable ANSI colors and spinner                             |
-| `--no-interactive`                 | Disable prompts/spinners, read one prompt from stdin        |
-| `--permissions <preset>`           | Tool permissions for this run; see below                    |
-| `--show-status`                    | Show high-level agent status updates                        |
-| `--show-reasoning-summary`         | Show the turn reasoning summary after each response         |
-| `--show-turn-details`              | Enable status and reasoning summary output                  |
-| `--show-trace`                     | Deprecated alias for `--show-turn-details`; visibility only |
-| `--trace-capture <standard\|full>` | Select capture level for this run                           |
-| `--show-context-stats`             | Print compact context stats after each turn                 |
-| `--show-prompt-plan`               | Print a compact prompt-plan summary for each request        |
-| `--debug-llm`                      | Emit provider diagnostics to stderr                         |
-| `--debug-llm-file <path>`          | Append provider diagnostics to a file                       |
+| Flag                               | Description                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------ |
+| `--help`, `-h`                     | Show CLI help                                                            |
+| `--version`, `-v`                  | Print package version and exit                                           |
+| `--continue`                       | Resume the latest saved session or recovery checkpoint in this workspace |
+| `--resume <id>`                    | Resume an exact snapshot or runtime session ID from `/session list`      |
+| `--sandbox`                        | Run in Docker sandbox mode                                               |
+| `--json`                           | Read one prompt from stdin, print JSON to stdout                         |
+| `--plain`                          | Disable ANSI colors and spinner                                          |
+| `--no-interactive`                 | Disable prompts/spinners, read one prompt from stdin                     |
+| `--permissions <preset>`           | Tool permissions for this run; see below                                 |
+| `--show-status`                    | Show high-level agent status updates                                     |
+| `--show-reasoning-summary`         | Show the turn reasoning summary after each response                      |
+| `--show-turn-details`              | Enable status and reasoning summary output                               |
+| `--show-trace`                     | Deprecated alias for `--show-turn-details`; visibility only              |
+| `--trace-capture <standard\|full>` | Select capture level for this run                                        |
+| `--show-context-stats`             | Print compact context stats after each turn                              |
+| `--show-prompt-plan`               | Print a compact prompt-plan summary for each request                     |
+| `--debug-llm`                      | Emit provider diagnostics to stderr                                      |
+| `--debug-llm-file <path>`          | Append provider diagnostics to a file                                    |
 
 ```bash
 # One-shot non-interactive
@@ -772,9 +774,22 @@ not attached.
 | `/session recover`   | Load the latest recovery checkpoint                  |
 | `/exit`              | Save a session snapshot and quit                     |
 
+From the shell, run `propio --continue` to reopen the latest resumable session
+in the current workspace, or `propio --resume <id>` to choose an exact ID from
+`/session list`. `--resume=<id>` also works. These flags are mutually exclusive;
+missing or invalid IDs fail without starting a new conversation. Latest selection
+uses saved activity, including crash checkpoints, with ascending session IDs
+breaking ties. A selected snapshot can restore a newer coherent checkpoint for
+that same runtime session. Startup replays validated recorded events before
+accepting input, without model requests, tool execution, or live approval prompts.
+JSON mode omits terminal replay to preserve its single-response output. A writer
+conflict reports the session to close before retrying. Without either flag,
+startup creates a new session; `/session load` still selects the latest normally
+saved snapshot and `/session recover` selects the latest recovery checkpoint.
+
 Session snapshots are stored under `~/.propio/sessions/` and are scoped by workspace, so different repositories keep separate histories automatically.
 
-The CLI writes one private recovery journal per session independently of tracing. A prompt checkpoint establishes a full baseline; tool dispatch, completed results, guidance delivery and run completion append conversation changes and metadata. Completed results are synced before the next tool is dispatched. Accepted guidance is checkpointed by command identity and remains queued until delivery is checkpointed with its conversation entry. Restart returns undelivered guidance to the prompt in order. Loading a saved session selects a newer coherent recovery journal for that same runtime session when available, and reports protocol events beyond the conversation checkpoint. An interrupted final journal line is ignored, preserving the last complete checkpoint. After a process crash, `/session list` shows the journal and `/session recover` can restore it; `/session load` continues to mean the latest normally saved snapshot. Results in the last successful checkpoint are retained once; missing responses are represented as unresolved with unknown completion, never automatically replayed. A crash between tool completion and journal commit can leave a completed trace outcome without recoverable raw result content. When captured, the trace distinguishes tool calls that started from those never dispatched. If recovery storage fails, the tool's recorded outcome remains a separate fact and the CLI warns that session recovery is degraded. The CLI can continue checkpointing if trace-run creation fails, but the trace itself is then unavailable. Embedders that omit `createTraceRun` do not write recovery journals by default. Journals contain conversation and tool-result content in plaintext and are not included in standard portable trace exports. The initial baseline is proportional to existing session size; subsequent appends are proportional to new changes. Journals are not compacted during an active session. On startup, inactive journals, legacy checkpoints, and interrupted temporary files older than `artifactRetentionDays` (seven days by default) are pruned; a confirmed session switch discards the outgoing recovery state.
+The CLI writes one private recovery journal per session independently of tracing. A prompt checkpoint establishes a full baseline; tool dispatch, completed results, guidance delivery and run completion append conversation changes and metadata. Completed results are synced before the next tool is dispatched. Accepted guidance is checkpointed by command identity and remains queued until delivery is checkpointed with its conversation entry. Restart returns undelivered guidance to the prompt in order. Loading a saved session selects a newer coherent recovery journal for that same runtime session when available, and reports protocol events beyond the conversation checkpoint. An interrupted final journal line is ignored, preserving the last complete checkpoint. After a process crash, `/session list` shows the journal and `/session recover` can restore it; `/session load` continues to mean the latest normally saved snapshot. Results in the last successful checkpoint are retained once; missing responses are represented as unresolved with unknown completion, never automatically replayed. A crash between tool completion and journal commit can leave a completed trace outcome without recoverable raw result content. When captured, the trace distinguishes tool calls that started from those never dispatched. If recovery storage fails, the tool's recorded outcome remains a separate fact and the CLI warns that session recovery is degraded. The CLI can continue checkpointing if trace-run creation fails, but the trace itself is then unavailable. Embedders that supply `sessionsDir` enable recovery journals even without `createTraceRun`. Without either option, recovery journals are disabled. Journals contain conversation and tool-result content in plaintext and are not included in standard portable trace exports. The initial baseline is proportional to existing session size; subsequent appends are proportional to new changes. Journals are not compacted during an active session. On startup, inactive journals, legacy checkpoints, and interrupted temporary files older than `artifactRetentionDays` (seven days by default) are pruned; a confirmed session switch discards the outgoing recovery state.
 
 In an active session, `/session recover` can select that same session's latest checkpoint. Its confirmation warns that any newer in-memory changes will be lost when the checkpoint is reloaded.
 

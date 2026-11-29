@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { selectStartupSession, restoreStartupSession } from "./cli/resume.js";
 import { acquireSessionWriter } from "./sessions/sessionWriter.js";
 import { formatApprovalRequest } from "./ui/approvalPrompt.js";
 import { visibleText } from "./ui/visibleText.js";
@@ -152,6 +153,8 @@ OpenAI setup explicitly chooses API billing or Continue with ChatGPT.
 Options:
   --sandbox           Run inside the Docker sandbox wrapper
   --json              Emit only JSON response payloads on stdout
+  --continue          Resume the latest session in this workspace
+  --resume <id>       Resume an exact ID from /session list
   --plain             Disable ANSI color styling and spinner animation
   --workspace-instructions-only  Load AGENTS.md only from the current directory
   --no-interactive    Disable prompts/spinners and read one prompt from stdin
@@ -412,6 +415,37 @@ function createWorkspacePromptHistoryStore() {
   });
 }
 
+export function createTerminalReplay(
+  ui: TerminalUi,
+): NonNullable<
+  import("./sessions/sessionCommands.js").SessionCommandIO["replay"]
+> {
+  return (records) =>
+    replaySession(
+      records,
+      ui,
+      {
+        showToolCalls: true,
+        showThinking: false,
+        showStatus: false,
+        showReasoningSummary: false,
+        showContextStats: false,
+        showPromptPlan: false,
+      },
+      {
+        onEvent: ({ event }) => {
+          if (event.type === "approval_requested")
+            for (const line of formatApprovalRequest(event.request))
+              ui.subtle(line);
+          if (event.type === "approval_resolved")
+            ui.subtle(
+              `Recorded approval ${visibleText(event.requestId)}: ${event.resolution}`,
+            );
+        },
+      },
+    );
+}
+
 async function handleSessionCommand(
   input: string,
   agent: AgentType,
@@ -419,30 +453,7 @@ async function handleSessionCommand(
   ui: TerminalUi,
 ): Promise<void> {
   await handleSessionCmd(input, agent, getDefaultSessionsDir(), {
-    replay: (records) =>
-      replaySession(
-        records,
-        ui,
-        {
-          showToolCalls: true,
-          showThinking: false,
-          showStatus: false,
-          showReasoningSummary: false,
-          showContextStats: false,
-          showPromptPlan: false,
-        },
-        {
-          onEvent: ({ event }) => {
-            if (event.type === "approval_requested")
-              for (const line of formatApprovalRequest(event.request))
-                ui.subtle(line);
-            if (event.type === "approval_resolved")
-              ui.subtle(
-                `Recorded approval ${visibleText(event.requestId)}: ${event.resolution}`,
-              );
-          },
-        },
-      ),
+    replay: createTerminalReplay(ui),
     info: (msg) => ui.info(msg),
     error: (msg) => ui.error(msg),
     success: (msg) => ui.success(msg),
@@ -1618,7 +1629,12 @@ async function runConfiguredSession(options: {
 
   const workspaceRoot = resolveWorkspaceRoot();
   const sessionsDir = getWorkspaceSessionsDir(workspaceRoot);
-  await handleStaleMarkers(sessionsDir, options.ui, options.diagnosticLogger);
+  const startupSession = selectStartupSession(
+    options.parsedArgs.flags,
+    sessionsDir,
+  );
+  if (!startupSession)
+    await handleStaleMarkers(sessionsDir, options.ui, options.diagnosticLogger);
   const resolvedRuntimeConfig = loadRuntimeConfigWithOrigins({
     cliOverrides: {
       traceCaptureLevel: options.parsedArgs.flags.traceCaptureLevel,
@@ -1630,10 +1646,11 @@ async function runConfiguredSession(options: {
   });
   const { config: runtimeConfig, origins: runtimeConfigOrigins } =
     resolvedRuntimeConfig;
-  await pruneSessionStorageWithWriters(
-    sessionsDir,
-    runtimeConfig.artifactRetentionDays,
-  );
+  if (!startupSession)
+    await pruneSessionStorageWithWriters(
+      sessionsDir,
+      runtimeConfig.artifactRetentionDays,
+    );
   if (
     runtimeConfig.allowGlobalInstallsWithoutPrompt &&
     !options.ui.isJsonMode()
@@ -1665,6 +1682,13 @@ async function runConfiguredSession(options: {
   );
 
   try {
+    if (startupSession)
+      await restoreStartupSession(startupSession, agent, {
+        info: (message) => options.ui.info(message),
+        replay: options.ui.isJsonMode()
+          ? undefined
+          : createTerminalReplay(options.ui),
+      });
     return options.runtime.interactive
       ? await runInteractiveMode({
           agent,

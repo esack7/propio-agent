@@ -1,3 +1,4 @@
+import { isSafeSessionId } from "../sessions/sessionId.js";
 import { getPreset, listPresets } from "../policy/index.js";
 
 const CLI_FLAG_SANDBOX = "--sandbox";
@@ -26,6 +27,8 @@ export type CliAgentMode = "execute" | "plan" | "discover";
 
 export interface ParsedCliArgs {
   flags: {
+    continueSession: boolean;
+    resume?: string;
     sandbox: boolean;
     workspaceInstructionsOnly: boolean;
     json: boolean;
@@ -214,6 +217,7 @@ export function parseCliArgs(args: ReadonlyArray<string>): ParsedCliArgs {
   const forwardedArgs: string[] = [];
   const parseErrors: string[] = [];
   const flags: ParsedCliArgs["flags"] = {
+    continueSession: false,
     sandbox: false,
     workspaceInstructionsOnly: false,
     json: false,
@@ -273,6 +277,30 @@ export function parseCliArgs(args: ReadonlyArray<string>): ParsedCliArgs {
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+
+    if (arg === "--continue") {
+      if (flags.continueSession)
+        parseErrors.push("Supply --continue only once.");
+      flags.continueSession = true;
+      forwardedArgs.push(arg);
+      continue;
+    }
+    if (arg === "--resume" || arg.startsWith("--resume=")) {
+      const inline = arg.startsWith("--resume=");
+      const value = inline ? arg.slice("--resume=".length) : args[i + 1];
+      if (flags.resume !== undefined)
+        parseErrors.push("Supply --resume only once.");
+      if (!value || value.startsWith("-") || !isSafeSessionId(value)) {
+        parseErrors.push(
+          "--resume requires an exact session ID from /session list (not a path).",
+        );
+      } else {
+        flags.resume = value;
+        forwardedArgs.push("--resume", value);
+      }
+      if (!inline && value && !value.startsWith("-")) i++;
+      continue;
+    }
 
     if (arg === CLI_FLAG_SANDBOX) {
       flags.sandbox = true;
@@ -374,6 +402,8 @@ export function parseCliArgs(args: ReadonlyArray<string>): ParsedCliArgs {
     forwardedArgs.push(arg);
   }
 
+  if (flags.continueSession && flags.resume !== undefined)
+    parseErrors.push("Choose either --continue or --resume <id>, not both.");
   return { flags, forwardedArgs, parseErrors };
 }
 

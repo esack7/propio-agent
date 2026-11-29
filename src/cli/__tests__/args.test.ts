@@ -239,3 +239,17 @@ it.each([[[]], [["off"]], [[""]], [["FULL"]], [["--json"]]])(
     ]);
   },
 );
+
+it("parses resume flags and forwards them to the sandbox", () => {
+  expect(parseCliArgs(["--continue"]).flags.continueSession).toBe(true);
+  for (const args of [["--resume", "session-one"], ["--resume=session-one"]]) {
+    const parsed = parseCliArgs(args);
+    expect(parsed.parseErrors).toEqual([]);
+    expect(parsed.flags.resume).toBe("session-one");
+    expect(parsed.forwardedArgs).toEqual(["--resume", "session-one"]);
+  }
+  expect(parseCliArgs(["--resume", "--plain"]).flags.plain).toBe(true);
+  expect(parseCliArgs(["--continue", "--resume=one"]).parseErrors).toEqual([
+    "Choose either --continue or --resume <id>, not both.",
+  ]);
+});
