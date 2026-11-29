@@ -2129,9 +2129,10 @@ hosts remain intact when `OLLAMA_HOST` is absent or empty. Neither configuration
 mutated. This migration applies on initial selection and model/provider switches.
 Native explicit localhost stays literal; set a reachable sandbox endpoint through
 `OLLAMA_HOST` inside the container when Docker's host gateway is unavailable.
-The `bin/propio-sandbox` wrapper does not forward the host shell's `OLLAMA_HOST`;
-configure a reachable remote `host` in providers.json, or start the container
-directly with `docker compose run --rm -e OLLAMA_HOST=http://your-host:11434 agent`.
+Neither `propio --sandbox` nor `bin/propio-sandbox` forwards the host shell's
+`OLLAMA_HOST`; configure a reachable remote `host` in providers.json, or start the
+container directly with
+`docker compose run --rm -e OLLAMA_HOST=http://your-host:11434 agent`.
 
 The pre-change Phase 6 scripted baseline remains in the spec's
 `evidence/scripted-baseline.json` (agent d999d01, providers 0.6.0, 8/8 trials).
@@ -2177,13 +2178,3 @@ node benchmarks/outcomes/report.mjs compare ../../evidence/scripted-baseline.jso
 # Explicit opt-in real-model comparison (still pending):
 node benchmarks/outcomes/report.mjs run /tmp/cache-live-outcomes.json 2 --provider-config /private/providers.json --label selected-live
 ```
-
-`AgentRuntime` defaults to the split stable/runtime system layout; consumers of
-`agent-core` receive it without setting `stableSystemPrefix`. The lower-level
-context API retains its combined-layout default.
-
-In sandbox resolution a nonempty `OLLAMA_HOST` overrides configured remote hosts
-as well as loopback hosts. Without it, remote configured hosts remain intact.
-`propio --sandbox` forwards this override; the standalone `bin/propio-sandbox`
-wrapper currently does not forward `OLLAMA_HOST`, so select the endpoint in its
-container environment explicitly when using that wrapper.
