@@ -38,7 +38,7 @@ function isJestFakeTimersActive(): boolean {
   );
 }
 
-export function createTempHistoryStore(prefix: string): {
+function createTempHistoryStore(prefix: string): {
   tempDir: string;
   historyStore: ReturnType<typeof createPromptHistoryStore>;
   cleanup: () => void;
@@ -163,7 +163,7 @@ export function createCapturingPassThroughStreams(): {
   };
 }
 
-export function createTtyStreams(columns = 80): {
+function createTtyStreams(columns = 80): {
   inputStream: PassThrough;
   outputStream: PassThrough;
   getOutput: () => string;
