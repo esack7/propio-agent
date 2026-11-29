@@ -136,7 +136,10 @@ async function confirmSessionReplacement(
   );
 }
 
-function replayLoadedSession(agent: SessionAgent, io: SessionCommandIO): void {
+export function replayLoadedSession(
+  agent: SessionAgent,
+  io: Pick<SessionCommandIO, "info" | "replay">,
+): void {
   const recording = agent.getSessionEventLog?.();
   reportReplayCoverage(agent, recording, io);
   if (recording) io.replay?.(recording.after(0));
@@ -145,7 +148,7 @@ function replayLoadedSession(agent: SessionAgent, io: SessionCommandIO): void {
 function reportReplayCoverage(
   agent: SessionAgent,
   recording: ReturnType<NonNullable<SessionAgent["getSessionEventLog"]>>,
-  io: SessionCommandIO,
+  io: Pick<SessionCommandIO, "info">,
 ): void {
   const legacyWarning = agent.getReplayCoverageWarning?.();
   if (legacyWarning) io.info(legacyWarning);
@@ -157,7 +160,7 @@ function reportReplayCoverage(
 
 function reportMissingRecording(
   recording: ReturnType<NonNullable<SessionAgent["getSessionEventLog"]>>,
-  io: SessionCommandIO,
+  io: Pick<SessionCommandIO, "info">,
 ): void {
   if (recording?.lastSequence === undefined) {
     io.info(

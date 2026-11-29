@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { selectStartupSession, restoreStartupSession } from "./cli/resume.js";
 import { acquireSessionWriter } from "./sessions/sessionWriter.js";
 import { formatApprovalRequest } from "./ui/approvalPrompt.js";
 import { visibleText } from "./ui/visibleText.js";
@@ -152,6 +153,8 @@ OpenAI setup explicitly chooses API billing or Continue with ChatGPT.
 Options:
   --sandbox           Run inside the Docker sandbox wrapper
   --json              Emit only JSON response payloads on stdout
+  --continue          Resume the latest session in this workspace
+  --resume <id>       Resume an exact ID from /session list
   --plain             Disable ANSI color styling and spinner animation
   --workspace-instructions-only  Load AGENTS.md only from the current directory
   --no-interactive    Disable prompts/spinners and read one prompt from stdin
@@ -412,6 +415,37 @@ function createWorkspacePromptHistoryStore() {
   });
 }
 
+export function createTerminalReplay(
+  ui: TerminalUi,
+): NonNullable<
+  import("./sessions/sessionCommands.js").SessionCommandIO["replay"]
+> {
+  return (records) =>
+    replaySession(
+      records,
+      ui,
+      {
+        showToolCalls: true,
+        showThinking: false,
+        showStatus: false,
+        showReasoningSummary: false,
+        showContextStats: false,
+        showPromptPlan: false,
+      },
+      {
+        onEvent: ({ event }) => {
+          if (event.type === "approval_requested")
+            for (const line of formatApprovalRequest(event.request))
+              ui.subtle(line);
+          if (event.type === "approval_resolved")
+            ui.subtle(
+              `Recorded approval ${visibleText(event.requestId)}: ${event.resolution}`,
+            );
+        },
+      },
+    );
+}
+
 async function handleSessionCommand(
   input: string,
   agent: AgentType,
@@ -419,30 +453,7 @@ async function handleSessionCommand(
   ui: TerminalUi,
 ): Promise<void> {
   await handleSessionCmd(input, agent, getDefaultSessionsDir(), {
-    replay: (records) =>
-      replaySession(
-        records,
-        ui,
-        {
-          showToolCalls: true,
-          showThinking: false,
-          showStatus: false,
-          showReasoningSummary: false,
-          showContextStats: false,
-          showPromptPlan: false,
-        },
-        {
-          onEvent: ({ event }) => {
-            if (event.type === "approval_requested")
-              for (const line of formatApprovalRequest(event.request))
-                ui.subtle(line);
-            if (event.type === "approval_resolved")
-              ui.subtle(
-                `Recorded approval ${visibleText(event.requestId)}: ${event.resolution}`,
-              );
-          },
-        },
-      ),
+    replay: createTerminalReplay(ui),
     info: (msg) => ui.info(msg),
     error: (msg) => ui.error(msg),
     success: (msg) => ui.success(msg),
@@ -1339,9 +1350,15 @@ async function handleStaleMarkers(
   sessionsDir: string,
   ui: TerminalUi,
   diagnosticLogger: { onEvent: (event: AgentDiagnosticEvent) => void },
+  restoredSessionId?: string,
 ): Promise<void> {
   const staleMarkers = findStaleMarkers(sessionsDir);
   for (const { sessionId, marker, ageMs } of staleMarkers) {
+    if (sessionId === restoredSessionId) {
+      // The caller holds this session writer after successful restoration.
+      clearInProgressMarker(sessionsDir, sessionId);
+      continue;
+    }
     const ageHours = Math.round(ageMs / (60 * 60 * 1000));
     const ageText =
       ageHours < 24 ? `${ageHours}h ago` : `${Math.round(ageHours / 24)}d ago`;
@@ -1604,6 +1621,31 @@ async function handlePipeMode(options: {
   return options.abortState.shouldExit() ? 130 : exitCode;
 }
 
+async function restoreSelectedStartupSession(
+  selected: NonNullable<ReturnType<typeof selectStartupSession>>,
+  agent: AgentType,
+  ui: TerminalUi,
+  diagnosticLogger: { onEvent: (event: AgentDiagnosticEvent) => void },
+  sessionsDir: string,
+  artifactRetentionDays: number,
+): Promise<void> {
+  await restoreStartupSession(selected, agent, {
+    info: (message) => ui.info(message),
+    replay: ui.isJsonMode() ? undefined : createTerminalReplay(ui),
+  });
+  const restored = JSON.parse(agent.exportSession()) as {
+    metadata: { sessionId: string };
+  };
+  await handleStaleMarkers(
+    sessionsDir,
+    ui,
+    diagnosticLogger,
+    restored.metadata.sessionId,
+  );
+  // The selected writer is held, so cleanup skips its recovery material.
+  await pruneSessionStorageWithWriters(sessionsDir, artifactRetentionDays);
+}
+
 async function runConfiguredSession(options: {
   parsedArgs: ParsedCliArgs;
   runtime: CliRuntimeOptions;
@@ -1618,7 +1660,12 @@ async function runConfiguredSession(options: {
 
   const workspaceRoot = resolveWorkspaceRoot();
   const sessionsDir = getWorkspaceSessionsDir(workspaceRoot);
-  await handleStaleMarkers(sessionsDir, options.ui, options.diagnosticLogger);
+  const startupSession = selectStartupSession(
+    options.parsedArgs.flags,
+    sessionsDir,
+  );
+  if (!startupSession)
+    await handleStaleMarkers(sessionsDir, options.ui, options.diagnosticLogger);
   const resolvedRuntimeConfig = loadRuntimeConfigWithOrigins({
     cliOverrides: {
       traceCaptureLevel: options.parsedArgs.flags.traceCaptureLevel,
@@ -1630,10 +1677,11 @@ async function runConfiguredSession(options: {
   });
   const { config: runtimeConfig, origins: runtimeConfigOrigins } =
     resolvedRuntimeConfig;
-  await pruneSessionStorageWithWriters(
-    sessionsDir,
-    runtimeConfig.artifactRetentionDays,
-  );
+  if (!startupSession)
+    await pruneSessionStorageWithWriters(
+      sessionsDir,
+      runtimeConfig.artifactRetentionDays,
+    );
   if (
     runtimeConfig.allowGlobalInstallsWithoutPrompt &&
     !options.ui.isJsonMode()
@@ -1665,6 +1713,15 @@ async function runConfiguredSession(options: {
   );
 
   try {
+    if (startupSession)
+      await restoreSelectedStartupSession(
+        startupSession,
+        agent,
+        options.ui,
+        options.diagnosticLogger,
+        sessionsDir,
+        runtimeConfig.artifactRetentionDays,
+      );
     return options.runtime.interactive
       ? await runInteractiveMode({
           agent,
@@ -1744,7 +1801,6 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  if (!(await ensureStartupConfiguration(runtime.interactive))) return 0;
   setColorEnabled(runtime.colorEnabled);
 
   const { TerminalUi } = await import("./ui/terminal.js");
@@ -1757,6 +1813,11 @@ async function main(): Promise<number> {
   if (reportParseErrors(ui, parsedArgs.parseErrors, runtime.jsonMode)) {
     ui.cleanup();
     return 1;
+  }
+
+  if (!(await ensureStartupConfiguration(runtime.interactive))) {
+    ui.cleanup();
+    return 0;
   }
 
   const abortState = createAbortStateController(ui);
@@ -1784,7 +1845,8 @@ async function main(): Promise<number> {
 
 const isDirectExecution =
   process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  fs.existsSync(process.argv[1]) &&
+  fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirectExecution) {
   main()

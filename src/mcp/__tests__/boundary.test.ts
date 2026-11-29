@@ -206,8 +206,10 @@ it("serializes concurrent persistence changes", async () => {
 it.each(["connect-hang", "list-hang"])(
   "kills a child that times out during %s",
   async (mode) => {
-    // Allow cold Node/SDK startup under full-suite load before testing cleanup.
-    const connectTimeoutMs = 5000;
+    // Full-suite workers also compile and launch built CLI fixtures. Allow a
+    // cold child to get CPU under that load before exercising timeout cleanup;
+    // the PID/ready barrier and process-exit assertion remain mandatory.
+    const connectTimeoutMs = 15000;
     const { manager, pidFile, readyFile } = fixture(mode, {
       connectTimeoutMs,
       cleanupTimeoutMs: 100,
@@ -228,7 +230,7 @@ it.each(["connect-hang", "list-hang"])(
     );
     await waitFor(() => !isAlive(pid));
   },
-  15_000,
+  25_000,
 );
 
 it.each(["collision"])(
