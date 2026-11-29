@@ -1,3 +1,4 @@
+import { effectiveSystemMessage } from "./testHelpers.js";
 import { execSync } from "child_process";
 import { userSubmission } from "./testHelpers.js";
 import { Agent } from "../agent.js";
@@ -46,8 +47,8 @@ describe("CLI default system prompt", () => {
 
     await agent.streamChat(userSubmission("hello"), () => {});
 
-    const systemMsg = mockProvider.streamChatCalls[0].messages.find(
-      (m) => m.role === "system",
+    const systemMsg = effectiveSystemMessage(
+      mockProvider.streamChatCalls[0].messages,
     );
     expect(systemMsg).toBeDefined();
     const content = systemMsg!.content;
@@ -70,8 +71,8 @@ describe("CLI default system prompt", () => {
 
     await agent.streamChat(userSubmission("hello"), () => {});
 
-    const systemMsg = mockProvider.streamChatCalls[0].messages.find(
-      (m) => m.role === "system",
+    const systemMsg = effectiveSystemMessage(
+      mockProvider.streamChatCalls[0].messages,
     );
     expect(countSectionHeaders(systemMsg!.content, "# Tool Utilization")).toBe(
       2,

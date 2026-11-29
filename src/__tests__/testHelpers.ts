@@ -51,6 +51,18 @@ export const testProvidersConfig: ProvidersConfig = {
 export const TEST_PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
+/** Effective instructions include both the stable prefix and volatile system blocks. */
+export function effectiveSystemMessage(
+  messages: readonly ChatMessage[],
+): ChatMessage | undefined {
+  const blocks = messages.filter((message) => message.role === "system");
+  if (blocks.length === 0) return undefined;
+  return {
+    role: "system",
+    content: blocks.map((message) => message.content).join(""),
+  };
+}
+
 export function userSubmission(text: string): UiPromptSubmission {
   return createPlainSubmission(text, "prompt");
 }
