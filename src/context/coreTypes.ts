@@ -149,6 +149,8 @@ export interface RollingSummaryRecord {
  *   3 = minimal prompt (system + current user + unresolved tool chain)
  */
 export interface PromptPlan {
+  /** Last reusable instruction block, indexed among system messages. */
+  readonly stableSystemMessageIndex?: number;
   readonly messages: ReadonlyArray<ChatMessage>;
   readonly estimatedPromptTokens: number;
   readonly reservedOutputTokens: number;

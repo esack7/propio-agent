@@ -53,6 +53,7 @@ export interface BuildPromptPlanOptions {
   rollingSummary?: string;
   summaryPolicy?: SummaryPolicy;
   runtimeContextOverflowBlock?: string;
+  stableSystemPrefix?: boolean;
   supplementalContext?: ReadonlyArray<string>;
 }
 
@@ -101,6 +102,7 @@ interface NormalizedBuildPromptPlanOptions {
   retryLevel?: number;
   rollingSummary?: string;
   runtimeContextOverflowBlock?: string;
+  stableSystemPrefix?: boolean;
   supplementalContext?: ReadonlyArray<string>;
 }
 
@@ -1049,6 +1051,7 @@ export class ConversationManager {
       retryLevel: options?.retryLevel,
       rollingSummary: options?.rollingSummary,
       runtimeContextOverflowBlock: options?.runtimeContextOverflowBlock,
+      stableSystemPrefix: options?.stableSystemPrefix,
       supplementalContext: options?.supplementalContext,
     };
   }
@@ -1061,6 +1064,7 @@ export class ConversationManager {
     return {
       systemPrompt,
       runtimeContextOverflowBlock: options.runtimeContextOverflowBlock,
+      stableSystemPrefix: options.stableSystemPrefix,
       pinnedMemoryBlock: renderPinnedMemoryBlock(this.pinnedMemory),
       supplementalContext: options.supplementalContext,
       conversationState: {

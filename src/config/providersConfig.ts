@@ -5,6 +5,7 @@ import {
   loadProvidersConfig as loadProvidersConfigFromFile,
   loadProvidersConfigAsync as loadProvidersConfigAsyncFromFile,
   type ProvidersConfig,
+  type ProviderConfig,
 } from "@propio-ai/providers";
 
 /**
@@ -46,4 +47,25 @@ export async function loadProvidersConfigAsync(
   return loadProvidersConfigAsyncFromFile(filePath, {
     missingMessage: providersConfigMissingMessage(filePath),
   });
+}
+
+/** Resolve legacy sandbox reachability before the provider applies literal hosts. */
+export function resolveAgentProviderConfig(
+  config: ProviderConfig,
+  environment: NodeJS.ProcessEnv = process.env,
+): ProviderConfig {
+  if (config.type !== "ollama" || environment.IS_SANDBOX !== "true")
+    return config;
+  const host =
+    environment.OLLAMA_HOST || config.host || "http://localhost:11434";
+  // Ambient endpoints are explicit container routing choices. Legacy config
+  // loopback addresses describe the host machine and need the Docker gateway.
+  if (environment.OLLAMA_HOST) return { ...config, host };
+  return {
+    ...config,
+    host: host.replace(
+      /^(https?:\/\/)(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/,
+      "$1host.docker.internal",
+    ),
+  };
 }

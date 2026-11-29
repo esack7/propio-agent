@@ -374,12 +374,15 @@ export class AgentRuntime {
         extraUserInstruction,
         {
           contextWindowTokens,
+          stableSystemPrefix: true,
           retryLevel,
           policy: this.dependencies.promptBudgetPolicy,
         },
       );
+    this.stableSystemMessageIndex = plan.stableSystemMessageIndex;
     return plan;
   }
+  private stableSystemMessageIndex?: number;
   async streamChat(
     submission: PromptSubmission,
     onToken: (token: string) => void,
@@ -616,7 +619,20 @@ export class AgentRuntime {
     request: ChatRequest,
     purpose: ProviderRequestPurpose,
   ): AsyncIterable<ChatStreamEvent> {
-    const traced = this.tracedProviderRequest(request, purpose);
+    const caching = this.provider.getCapabilities(this.model).features
+      ?.promptCaching;
+    const checkpoint = this.stableSystemMessageIndex;
+    const traced = this.tracedProviderRequest(
+      {
+        ...request,
+        ...(checkpoint !== undefined &&
+        caching?.support === "supported" &&
+        caching.controls.includes("cacheCheckpoint")
+          ? { cacheCheckpoint: { systemMessageIndex: checkpoint } }
+          : {}),
+      },
+      purpose,
+    );
     const source = this.provider.streamChat(traced);
     const recorder = this.dependencies.trace;
     if (recorder?.captureLevel !== "full" || !traced.trace) return source;

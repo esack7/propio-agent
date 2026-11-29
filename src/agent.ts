@@ -39,7 +39,10 @@ import {
   type RuntimeConfigOrigins,
   type RuntimeConfigSource,
 } from "./config/runtimeConfig.js";
-import { loadProvidersConfig } from "./config/providersConfig.js";
+import {
+  loadProvidersConfig,
+  resolveAgentProviderConfig,
+} from "./config/providersConfig.js";
 import { ToolRegistry } from "./tools/registry.js";
 import { genericDisplay, type ToolDisplay } from "./tools/display.js";
 import { createDefaultToolRegistry } from "./tools/factory.js";
@@ -690,7 +693,7 @@ export class Agent {
     this.resolvedProviderConfig = resolvedProvider;
     this.provider = withProviderTracing(
       createProvider(
-        resolvedProvider,
+        resolveAgentProviderConfig(resolvedProvider),
         resolvedModelKey,
         this.diagnosticsEnabled ? this.forwardProviderDiagnostic : undefined,
         this.diagnosticsEnabled,
@@ -1108,7 +1111,7 @@ export class Agent {
     const resolvedModelKey = resolveModelKey(resolvedProvider, modelKey);
     const newProvider = withProviderTracing(
       createProvider(
-        resolvedProvider,
+        resolveAgentProviderConfig(resolvedProvider),
         resolvedModelKey,
         this.diagnosticsEnabled ? this.forwardProviderDiagnostic : undefined,
         this.diagnosticsEnabled,
@@ -1914,8 +1917,26 @@ export class Agent {
       this.systemPromptRegistry,
     );
     return {
-      core: joinSections(compiled),
-      runtimeContextOverflowBlock,
+      core: joinSections({
+        ...compiled,
+        sections: compiled.sections.filter(
+          (section) =>
+            section.id !== "runtimeEnvironment" &&
+            section.id !== "scratchpadDirectory",
+        ),
+      }),
+      runtimeContextOverflowBlock: [
+        ...compiled.sections
+          .filter(
+            (section) =>
+              section.id === "runtimeEnvironment" ||
+              section.id === "scratchpadDirectory",
+          )
+          .map((section) => section.content),
+        runtimeContextOverflowBlock,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
     };
   }
 
@@ -2358,6 +2379,7 @@ export class Agent {
         retryLevel,
         policy,
         runtimeContextOverflowBlock,
+        stableSystemPrefix: true,
       },
     );
     if (iteration != null) {
