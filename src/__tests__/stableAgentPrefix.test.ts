@@ -323,6 +323,7 @@ describe("stable agent prefix", () => {
     ["http://localhost:1234", "", "http://host.docker.internal:1234"],
     ["http://127.0.0.1:1234", undefined, "http://host.docker.internal:1234"],
     ["http://remote:1234", undefined, "http://remote:1234"],
+    ["http://remote:1234", "http://selected:5678", "http://selected:5678"],
     ["http://localhost:1234", "http://selected:5678", "http://selected:5678"],
   ])(
     "resolves legacy sandbox host %s with environment %s",

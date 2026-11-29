@@ -1628,7 +1628,6 @@ The sandbox runs the agent in Docker with filesystem isolation:
 
 | Variable                                                          | Provider   |
 | ----------------------------------------------------------------- | ---------- |
-| `OLLAMA_HOST`                                                     | Ollama     |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Bedrock    |
 | `AWS_PROFILE`, `AWS_DEFAULT_REGION`, `AWS_REGION`                 | Bedrock    |
 | `GEMINI_API_KEY`, `GOOGLE_API_KEY`                                | Gemini     |
@@ -1699,7 +1698,8 @@ The sandbox uses `host.docker.internal` to reach the host. On Linux this may not
 
 ```bash
 hostname -I
-# Set OLLAMA_HOST=http://<your-ip>:11434 before running bin/propio-sandbox
+# Set host in ~/.propio/providers.json to http://<your-ip>:11434
+# bin/propio-sandbox does not forward the shell's OLLAMA_HOST
 ```
 
 Alternatively, add `--network=host` to the docker run command.
@@ -2104,6 +2104,10 @@ capabilities preserve ordinary requests, including tools. Automatic cache routes
 receive the same split without optional controls. Cache hits still depend on the
 selected model, prefix length and upstream route.
 
+The headless `AgentRuntime` default prompt builder uses this split layout too.
+Agent-core consumers with a custom `integrations.buildPlan` own their layout and
+checkpoint boundary; return `stableSystemMessageIndex` for an eligible checkpoint.
+
 The reusable context API opts into this layout with `stableSystemPrefix: true` in
 `buildPromptPlan` options. Its default combined system message remains compatible
 with existing consumers. Pass the resulting `stableSystemMessageIndex` as a
@@ -2117,13 +2121,17 @@ forward the agent's runtime system blocks alongside the resource.
 Providers 0.7.0 preserve explicit Ollama hosts literally, including localhost,
 and explicit hosts take precedence over `OLLAMA_HOST`. The agent resolves legacy
 sandbox configuration before constructing providers: a nonempty `OLLAMA_HOST`
-selects the container endpoint; otherwise configured loopback hosts become
+overrides every configured host, including remote hosts, and selects the container
+endpoint; otherwise configured loopback hosts become
 `host.docker.internal`, retaining their port/path. Missing or empty sandbox hosts
 and empty `OLLAMA_HOST` use `http://host.docker.internal:11434`. Remote configured
-hosts remain intact. Neither configuration objects nor process environment are
+hosts remain intact when `OLLAMA_HOST` is absent or empty. Neither configuration objects nor process environment are
 mutated. This migration applies on initial selection and model/provider switches.
 Native explicit localhost stays literal; set a reachable sandbox endpoint through
-`OLLAMA_HOST` when Docker's host gateway is unavailable.
+`OLLAMA_HOST` inside the container when Docker's host gateway is unavailable.
+The `bin/propio-sandbox` wrapper does not forward the host shell's `OLLAMA_HOST`;
+configure a reachable remote `host` in providers.json, or start the container
+directly with `docker compose run --rm -e OLLAMA_HOST=http://your-host:11434 agent`.
 
 The pre-change Phase 6 scripted baseline remains in the spec's
 `evidence/scripted-baseline.json` (agent d999d01, providers 0.6.0, 8/8 trials).
