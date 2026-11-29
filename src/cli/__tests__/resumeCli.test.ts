@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Agent } from "../../agent.js";
 import type { ProtocolEvent } from "../../agent-core/protocol.js";
@@ -16,6 +18,7 @@ import {
   writeRecoveryCheckpoint,
   resolveLatestSession,
 } from "../../sessions/sessionHistory.js";
+import { acquireSessionWriter } from "../../sessions/sessionWriter.js";
 import { selectStartupSession, restoreStartupSession } from "../resume.js";
 import { parseCliArgs } from "../args.js";
 
@@ -217,11 +220,18 @@ it("restores through writer ownership and exercises the terminal's recorded appr
 });
 
 it.each([
+  [["--continue"], "No resumable sessions in this workspace"],
+  [["--resume", "unknown-id"], "Session not found in this workspace"],
   [["--continue", "--resume", "one"], "Choose either"],
   [["--resume"], "exact session ID"],
   [["--resume=../escape"], "not a path"],
   [["--resume", "one", "--resume", "two"], "only once"],
 ])("reports %j from a fresh CLI process", (args, diagnostic) => {
+  fs.mkdirSync(path.join(directory, ".propio"));
+  fs.writeFileSync(
+    path.join(directory, ".propio/providers.json"),
+    JSON.stringify(testProvidersConfig),
+  );
   const child = spawnSync(
     process.execPath,
     [path.join(compiled, "index.js"), ...args],
@@ -242,9 +252,147 @@ it.each([
   expect(child.stderr).toContain(diagnostic);
 });
 
-it("restores a saved conversation and a crash checkpoint in fresh built CLI processes", () => {
-  const workspace = path.join(directory, "workspace");
-  fs.mkdirSync(workspace);
+it.each([false, true])(
+  "replays built CLI conversation after closed stdin or process death (crash=%s)",
+  async (crash) => {
+    const workspace = path.join(directory, "workspace");
+    fs.mkdirSync(workspace);
+    fs.writeFileSync(
+      path.join(workspace, "evidence.txt"),
+      "durable-tool-evidence",
+    );
+    const config = path.join(directory, ".propio");
+    fs.mkdirSync(config);
+    let requests = 0;
+    let killAfterResult: (() => void) | undefined;
+    const server = createServer(async (request, response) => {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      const parsed = JSON.parse(body);
+      requests++;
+      if (requests === 2) {
+        expect(JSON.stringify(parsed.messages)).toContain(
+          "durable-tool-evidence",
+        );
+        if (crash) {
+          killAfterResult?.();
+          response.destroy();
+          return;
+        }
+      }
+      response.setHeader("Content-Type", "application/x-ndjson");
+      response.end(
+        JSON.stringify({
+          model: "fixture",
+          message:
+            requests === 1
+              ? {
+                  role: "assistant",
+                  content: "Earlier assistant text",
+                  tool_calls: [
+                    {
+                      function: {
+                        name: "read",
+                        arguments: { path: "evidence.txt" },
+                      },
+                    },
+                  ],
+                }
+              : { role: "assistant", content: "Finished fixture turn" },
+          done: true,
+        }) + "\n",
+      );
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string")
+      throw new Error("Missing fixture port");
+    fs.writeFileSync(
+      path.join(config, "providers.json"),
+      JSON.stringify({
+        default: "fixture",
+        providers: [
+          {
+            ...testProvidersConfig.providers[0],
+            name: "fixture",
+            host: `http://127.0.0.1:${address.port}`,
+          },
+        ],
+      }),
+    );
+    const env = {
+      PATH: process.env.PATH,
+      HOME: directory,
+      USERPROFILE: directory,
+      NODE_NO_WARNINGS: "1",
+    };
+    try {
+      const child = spawn(
+        process.execPath,
+        [path.join(compiled, "index.js"), "--plain"],
+        { cwd: workspace, env, stdio: ["pipe", "pipe", "pipe"] },
+      );
+      killAfterResult = () => child.kill("SIGKILL");
+      child.stdout.resume();
+      child.stderr.resume();
+      child.stdin.end("Earlier user task");
+      const [code, signal] = await once(child, "exit");
+      expect(crash ? signal : code).toBe(crash ? "SIGKILL" : 0);
+      expect(requests).toBe(2);
+      const sessionsDir = path.join(
+        config,
+        "sessions",
+        createHash("sha256").update(workspace).digest("hex"),
+      );
+      const selected = selectStartupSession(
+        parseCliArgs(["--continue"]).flags,
+        sessionsDir,
+      )!;
+      const old = new Date(0);
+      const expired = path.join(sessionsDir, "recovery-expired.json");
+      fs.writeFileSync(expired, snapshot("expired", "2020-01-01T00:00:00Z"));
+      fs.utimesSync(expired, old, old);
+      const resumed = spawnSync(
+        process.execPath,
+        [
+          path.join(compiled, "index.js"),
+          "--plain",
+          ...(crash ? ["--resume", selected.id] : ["--continue"]),
+        ],
+        { cwd: workspace, env, input: "", encoding: "utf8", timeout: 15000 },
+      );
+      expect(resumed.error).toBeUndefined();
+      const output = resumed.stdout + resumed.stderr;
+      expect(output).toContain("Earlier assistant text");
+      expect(output).toContain("evidence.txt");
+      expect(output.indexOf("Earlier assistant text")).toBeLessThan(
+        output.indexOf("No input provided on stdin"),
+      );
+      expect(requests).toBe(2);
+      expect(fs.existsSync(expired)).toBe(false);
+      expect(
+        fs
+          .readdirSync(sessionsDir)
+          .filter((name) => name.startsWith("inprogress-")),
+      ).toEqual([]);
+      const fresh = spawnSync(
+        process.execPath,
+        [path.join(compiled, "index.js"), "--plain"],
+        { cwd: workspace, env, input: "", encoding: "utf8", timeout: 15000 },
+      );
+      expect(fresh.stdout + fresh.stderr).not.toContain(
+        "Detected an incomplete session",
+      );
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  },
+  30000,
+);
+
+it("reports a startup writer conflict without changing session data", async () => {
   const config = path.join(directory, ".propio");
   fs.mkdirSync(config);
   fs.writeFileSync(
@@ -254,42 +402,47 @@ it("restores a saved conversation and a crash checkpoint in fresh built CLI proc
   const sessionsDir = path.join(
     config,
     "sessions",
-    createHash("sha256").update(workspace).digest("hex"),
+    createHash("sha256").update(directory).digest("hex"),
   );
   const saved = writeSnapshot(
     sessionsDir,
-    snapshot("saved-runtime", "2026-11-01T00:00:00Z"),
+    snapshot("locked-runtime", "2026-11-01T00:00:00Z"),
   );
-  writeRecoveryCheckpoint(
-    sessionsDir,
-    snapshot("crash-runtime", "2026-11-02T00:00:00Z"),
-  );
-  for (const [args, id] of [
-    [["--continue"], "crash-runtime"],
-    [["--resume", saved.sessionId], saved.sessionId],
-  ] as const) {
+  const release = await acquireSessionWriter(sessionsDir, "locked-runtime");
+  const contents = () =>
+    Object.fromEntries(
+      fs
+        .readdirSync(sessionsDir)
+        .filter((name) => fs.statSync(path.join(sessionsDir, name)).isFile())
+        .map((name) => [
+          name,
+          fs.readFileSync(path.join(sessionsDir, name), "utf8"),
+        ]),
+    );
+  const before = contents();
+  try {
     const child = spawnSync(
       process.execPath,
-      [path.join(compiled, "index.js"), "--plain", ...args],
+      [path.join(compiled, "index.js"), "--resume", saved.sessionId],
       {
-        cwd: workspace,
+        cwd: directory,
         env: {
           PATH: process.env.PATH,
           HOME: directory,
           USERPROFILE: directory,
-          NODE_NO_WARNINGS: "1",
         },
         input: "",
         encoding: "utf8",
         timeout: 15000,
       },
     );
-    expect(child.error).toBeUndefined();
     expect(child.status).toBe(1);
-    expect(child.stdout + child.stderr).toContain(`Resumed session: ${id}`);
-    // Empty stdin terminates after restoration without any provider request.
-    expect(child.stdout + child.stderr).toContain(
-      "No input provided on stdin.",
+    expect(child.stderr).toContain(
+      "locked-runtime is already open for writing",
     );
+    expect(child.stderr).toContain("close its other CLI process and retry");
+    expect(contents()).toEqual(before);
+  } finally {
+    await release();
   }
 });

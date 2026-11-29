@@ -1350,9 +1350,15 @@ async function handleStaleMarkers(
   sessionsDir: string,
   ui: TerminalUi,
   diagnosticLogger: { onEvent: (event: AgentDiagnosticEvent) => void },
+  restoredSessionId?: string,
 ): Promise<void> {
   const staleMarkers = findStaleMarkers(sessionsDir);
   for (const { sessionId, marker, ageMs } of staleMarkers) {
+    if (sessionId === restoredSessionId) {
+      // The caller holds this session writer after successful restoration.
+      clearInProgressMarker(sessionsDir, sessionId);
+      continue;
+    }
     const ageHours = Math.round(ageMs / (60 * 60 * 1000));
     const ageText =
       ageHours < 24 ? `${ageHours}h ago` : `${Math.round(ageHours / 24)}d ago`;
@@ -1689,6 +1695,22 @@ async function runConfiguredSession(options: {
           ? undefined
           : createTerminalReplay(options.ui),
       });
+    if (startupSession) {
+      const restored = JSON.parse(agent.exportSession()) as {
+        metadata: { sessionId: string };
+      };
+      await handleStaleMarkers(
+        sessionsDir,
+        options.ui,
+        options.diagnosticLogger,
+        restored.metadata.sessionId,
+      );
+      // The selected writer is held, so cleanup skips its recovery material.
+      await pruneSessionStorageWithWriters(
+        sessionsDir,
+        runtimeConfig.artifactRetentionDays,
+      );
+    }
     return options.runtime.interactive
       ? await runInteractiveMode({
           agent,
