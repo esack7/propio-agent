@@ -1621,6 +1621,31 @@ async function handlePipeMode(options: {
   return options.abortState.shouldExit() ? 130 : exitCode;
 }
 
+async function restoreSelectedStartupSession(
+  selected: NonNullable<ReturnType<typeof selectStartupSession>>,
+  agent: AgentType,
+  ui: TerminalUi,
+  diagnosticLogger: { onEvent: (event: AgentDiagnosticEvent) => void },
+  sessionsDir: string,
+  artifactRetentionDays: number,
+): Promise<void> {
+  await restoreStartupSession(selected, agent, {
+    info: (message) => ui.info(message),
+    replay: ui.isJsonMode() ? undefined : createTerminalReplay(ui),
+  });
+  const restored = JSON.parse(agent.exportSession()) as {
+    metadata: { sessionId: string };
+  };
+  await handleStaleMarkers(
+    sessionsDir,
+    ui,
+    diagnosticLogger,
+    restored.metadata.sessionId,
+  );
+  // The selected writer is held, so cleanup skips its recovery material.
+  await pruneSessionStorageWithWriters(sessionsDir, artifactRetentionDays);
+}
+
 async function runConfiguredSession(options: {
   parsedArgs: ParsedCliArgs;
   runtime: CliRuntimeOptions;
@@ -1689,28 +1714,14 @@ async function runConfiguredSession(options: {
 
   try {
     if (startupSession)
-      await restoreStartupSession(startupSession, agent, {
-        info: (message) => options.ui.info(message),
-        replay: options.ui.isJsonMode()
-          ? undefined
-          : createTerminalReplay(options.ui),
-      });
-    if (startupSession) {
-      const restored = JSON.parse(agent.exportSession()) as {
-        metadata: { sessionId: string };
-      };
-      await handleStaleMarkers(
-        sessionsDir,
+      await restoreSelectedStartupSession(
+        startupSession,
+        agent,
         options.ui,
         options.diagnosticLogger,
-        restored.metadata.sessionId,
-      );
-      // The selected writer is held, so cleanup skips its recovery material.
-      await pruneSessionStorageWithWriters(
         sessionsDir,
         runtimeConfig.artifactRetentionDays,
       );
-    }
     return options.runtime.interactive
       ? await runInteractiveMode({
           agent,
