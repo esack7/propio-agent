@@ -56,7 +56,9 @@ afterAll(() => fs.rmSync(buildRoot, { recursive: true, force: true }));
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "resume-cli-"));
 });
-afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
+afterEach(() => {
+  if (directory) fs.rmSync(directory, { recursive: true, force: true });
+});
 
 function snapshot(id: string, savedAt: string) {
   const agent = new Agent({ providersConfig: testProvidersConfig });
@@ -112,6 +114,23 @@ it("uses an ascending ID tie-break and diagnoses absent selections", () => {
       path.join(directory, "empty"),
     ),
   ).toThrow(/No resumable sessions.*without --continue/);
+});
+
+it("selects a legacy index entry without a session ID", () => {
+  const saved = writeSnapshot(
+    directory,
+    snapshot("legacy-runtime", "2026-11-01T00:00:00Z"),
+  );
+  const indexPath = path.join(directory, "index.json");
+  const index = JSON.parse(fs.readFileSync(indexPath, "utf8"));
+  delete index.entries[0].sessionId;
+  fs.writeFileSync(indexPath, JSON.stringify(index));
+  expect(
+    selectStartupSession(parseCliArgs(["--continue"]).flags, directory),
+  ).toEqual({
+    id: saved.snapshotFile.replace(/\.(jsonl|json)$/, ""),
+    content: fs.readFileSync(path.join(directory, saved.snapshotFile), "utf8"),
+  });
 });
 
 it("restores through writer ownership and exercises the terminal's recorded approval callback", async () => {

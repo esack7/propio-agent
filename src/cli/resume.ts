@@ -34,7 +34,7 @@ export function selectStartupSession(
     );
   }
   return {
-    id: entry.sessionId,
+    id: entry.sessionId ?? entry.snapshotFile.replace(/\.(jsonl|json)$/, ""),
     content: readSnapshot(sessionsDir, entry.snapshotFile),
   };
 }
