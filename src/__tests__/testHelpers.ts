@@ -80,14 +80,6 @@ export function userSubmissionWithImages(
   };
 }
 
-export function imagePillSubmission(opts: {
-  text: string;
-  displayText: string;
-  images: PromptImage[];
-}): UiPromptSubmission {
-  return { ...opts, inputMode: "prompt" };
-}
-
 export function findUserMessageWithImages(
   messages: ChatMessage[],
 ): ChatMessage | undefined {
@@ -128,6 +120,8 @@ export function createTestAgent(
 }
 
 export class ToolCallMockProvider implements LLMProvider {
+  // Read through LLMProvider by the production agent, not the concrete test type.
+  // fallow-ignore-next-line unused-class-members
   readonly name = "mock-tool-call";
   readonly streamChatCalls: ChatRequest[] = [];
 
@@ -136,10 +130,14 @@ export class ToolCallMockProvider implements LLMProvider {
     private readonly toolArgs?: Record<string, unknown>,
   ) {}
 
+  // Invoked through LLMProvider by the production agent.
+  // fallow-ignore-next-line unused-class-members
   getCapabilities() {
     return { contextWindowTokens: 128000 };
   }
 
+  // Invoked through LLMProvider by the production agent.
+  // fallow-ignore-next-line unused-class-members
   async *streamChat(request: ChatRequest): AsyncIterable<ChatChunk> {
     this.streamChatCalls.push(request);
     if (this.streamChatCalls.length === 1) {
