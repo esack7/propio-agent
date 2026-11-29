@@ -39,7 +39,10 @@ import {
   type RuntimeConfigOrigins,
   type RuntimeConfigSource,
 } from "./config/runtimeConfig.js";
-import { loadProvidersConfig } from "./config/providersConfig.js";
+import {
+  loadProvidersConfig,
+  resolveAgentProviderConfig,
+} from "./config/providersConfig.js";
 import { ToolRegistry } from "./tools/registry.js";
 import { genericDisplay, type ToolDisplay } from "./tools/display.js";
 import { createDefaultToolRegistry } from "./tools/factory.js";
@@ -688,9 +691,20 @@ export class Agent {
     const resolvedProvider = resolveProvider(config, providerName);
     const resolvedModelKey = resolveModelKey(resolvedProvider, modelKey);
     this.resolvedProviderConfig = resolvedProvider;
-    this.provider = withProviderTracing(
+    this.provider = this.createTracedProvider(
+      resolvedProvider,
+      resolvedModelKey,
+    );
+    this.model = resolvedModelKey;
+  }
+
+  private createTracedProvider(
+    resolvedProvider: ProviderConfig,
+    resolvedModelKey: string,
+  ): LLMProvider {
+    return withProviderTracing(
       createProvider(
-        resolvedProvider,
+        resolveAgentProviderConfig(resolvedProvider),
         resolvedModelKey,
         this.diagnosticsEnabled ? this.forwardProviderDiagnostic : undefined,
         this.diagnosticsEnabled,
@@ -701,7 +715,6 @@ export class Agent {
         this.providerRuntimeOptions,
       ),
     );
-    this.model = resolvedModelKey;
   }
 
   private static buildMcpManagerOptions(options: {
@@ -1106,18 +1119,9 @@ export class Agent {
       providerName,
     );
     const resolvedModelKey = resolveModelKey(resolvedProvider, modelKey);
-    const newProvider = withProviderTracing(
-      createProvider(
-        resolvedProvider,
-        resolvedModelKey,
-        this.diagnosticsEnabled ? this.forwardProviderDiagnostic : undefined,
-        this.diagnosticsEnabled,
-        {
-          maxRetries: this.runtimeConfig.maxRetries,
-          consecutive529Limit: this.runtimeConfig.consecutive529FallbackLimit,
-        },
-        this.providerRuntimeOptions,
-      ),
+    const newProvider = this.createTracedProvider(
+      resolvedProvider,
+      resolvedModelKey,
     );
 
     const previousAccount = subscriptionAccountId(this.resolvedProviderConfig);
@@ -1914,8 +1918,26 @@ export class Agent {
       this.systemPromptRegistry,
     );
     return {
-      core: joinSections(compiled),
-      runtimeContextOverflowBlock,
+      core: joinSections({
+        ...compiled,
+        sections: compiled.sections.filter(
+          (section) =>
+            section.id !== "runtimeEnvironment" &&
+            section.id !== "scratchpadDirectory",
+        ),
+      }),
+      runtimeContextOverflowBlock: [
+        ...compiled.sections
+          .filter(
+            (section) =>
+              section.id === "runtimeEnvironment" ||
+              section.id === "scratchpadDirectory",
+          )
+          .map((section) => section.content),
+        runtimeContextOverflowBlock,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
     };
   }
 
@@ -2358,6 +2380,7 @@ export class Agent {
         retryLevel,
         policy,
         runtimeContextOverflowBlock,
+        stableSystemPrefix: true,
       },
     );
     if (iteration != null) {

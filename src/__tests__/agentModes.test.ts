@@ -1,3 +1,4 @@
+import { effectiveSystemMessage } from "./testHelpers.js";
 import * as fs from "fs";
 import { afterEach, describe, expect, it } from "@jest/globals";
 import { Agent } from "../agent.js";
@@ -184,8 +185,8 @@ describe("agent modes", () => {
     expect(toolNames).toContain("read");
     expect(toolNames).toContain("bash");
 
-    const systemMsg = mockProvider.streamChatCalls[0].messages.find(
-      (m) => m.role === "system",
+    const systemMsg = effectiveSystemMessage(
+      mockProvider.streamChatCalls[0].messages,
     );
     expect(systemMsg?.content).toContain("Discover mode");
     expect(systemMsg?.content).not.toContain("<skills>");

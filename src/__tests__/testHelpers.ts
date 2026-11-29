@@ -51,6 +51,18 @@ export const testProvidersConfig: ProvidersConfig = {
 export const TEST_PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
+/** Effective instructions include both the stable prefix and volatile system blocks. */
+export function effectiveSystemMessage(
+  messages: readonly ChatMessage[],
+): ChatMessage | undefined {
+  const blocks = messages.filter((message) => message.role === "system");
+  if (blocks.length === 0) return undefined;
+  return {
+    role: "system",
+    content: blocks.map((message) => message.content).join(""),
+  };
+}
+
 export function userSubmission(text: string): UiPromptSubmission {
   return createPlainSubmission(text, "prompt");
 }
@@ -66,14 +78,6 @@ export function userSubmissionWithImages(
     inputMode: "prompt",
     images,
   };
-}
-
-export function imagePillSubmission(opts: {
-  text: string;
-  displayText: string;
-  images: PromptImage[];
-}): UiPromptSubmission {
-  return { ...opts, inputMode: "prompt" };
 }
 
 export function findUserMessageWithImages(
@@ -116,6 +120,8 @@ export function createTestAgent(
 }
 
 export class ToolCallMockProvider implements LLMProvider {
+  // Read through LLMProvider by the production agent, not the concrete test type.
+  // fallow-ignore-next-line unused-class-member
   readonly name = "mock-tool-call";
   readonly streamChatCalls: ChatRequest[] = [];
 
@@ -124,10 +130,14 @@ export class ToolCallMockProvider implements LLMProvider {
     private readonly toolArgs?: Record<string, unknown>,
   ) {}
 
+  // Invoked through LLMProvider by the production agent.
+  // fallow-ignore-next-line unused-class-member
   getCapabilities() {
     return { contextWindowTokens: 128000 };
   }
 
+  // Invoked through LLMProvider by the production agent.
+  // fallow-ignore-next-line unused-class-member
   async *streamChat(request: ChatRequest): AsyncIterable<ChatChunk> {
     this.streamChatCalls.push(request);
     if (this.streamChatCalls.length === 1) {

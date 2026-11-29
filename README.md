@@ -2092,3 +2092,40 @@ sidecar reports earlier recording failure as partial replay coverage. Session pe
 `npm run example:session-stores` after building for a credential-free
 public consumer using both adapters. The shared behavioral suite is
 `src/sessions/__tests__/sessionStoreContract.test.ts`.
+
+### Stable instruction prefixes and Ollama endpoint migration
+
+Agent requests separate stable instructions from changing runtime facts, pinned
+memory, summaries and conversation history. Stable instructions and tool schemas
+are rebuilt for each request, so instruction edits and tool changes apply on the
+next model step. Runtime context keeps system authority after the stable block.
+Eligible providers receive a checkpoint at that block; missing or unknown optional
+capabilities preserve ordinary requests, including tools. Automatic cache routes
+receive the same split without optional controls. Cache hits still depend on the
+selected model, prefix length and upstream route.
+
+The reusable context API opts into this layout with `stableSystemPrefix: true` in
+`buildPromptPlan` options. Its default combined system message remains compatible
+with existing consumers. Pass the resulting `stableSystemMessageIndex` as a
+checkpoint only when the selected provider advertises `cacheCheckpoint` support.
+Gemini caller-owned `cachedContent` resources own **all** system instructions and
+tool definitions, including runtime system context. The agent does not select
+such a resource automatically. A custom integration using one must provision the
+matching instructions/tools and put volatile facts in user messages; it must not
+forward the agent's runtime system blocks alongside the resource.
+
+Providers 0.7.0 preserve explicit Ollama hosts literally, including localhost,
+and explicit hosts take precedence over `OLLAMA_HOST`. The agent resolves legacy
+sandbox configuration before constructing providers: a nonempty `OLLAMA_HOST`
+selects the container endpoint; otherwise configured loopback hosts become
+`host.docker.internal`, retaining their port/path. Missing or empty sandbox hosts
+and empty `OLLAMA_HOST` use `http://host.docker.internal:11434`. Remote configured
+hosts remain intact. Neither configuration objects nor process environment are
+mutated. This migration applies on initial selection and model/provider switches.
+Native explicit localhost stays literal; set a reachable sandbox endpoint through
+`OLLAMA_HOST` when Docker's host gateway is unavailable.
+
+The pre-change Phase 6 scripted baseline remains in the spec's
+`evidence/scripted-baseline.json` (agent d999d01, providers 0.6.0, 8/8 trials).
+Real-model comparison and live cache evidence require an explicitly selected
+configuration and remain pending. No live verification is claimed here.

@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import * as crypto from "crypto";
+import { execFileSync } from "node:child_process";
 import {
   writeSnapshot,
   writeRecoveryCheckpoint,
@@ -35,6 +36,12 @@ let tmpRoot: string;
 function freshDir(): string {
   const dir = fs.mkdtempSync(path.join(tmpRoot, "sess-"));
   return dir;
+}
+
+function freshGitWorkspace(): string {
+  const root = fs.realpathSync(freshDir());
+  execFileSync("git", ["init", "--quiet", root]);
+  return root;
 }
 
 function minimalSessionJson(overrides: Record<string, unknown> = {}): string {
@@ -834,9 +841,16 @@ describe("sessionHistory", () => {
 describe("workspace resolution", () => {
   describe("resolveWorkspaceRoot", () => {
     it("should resolve to the git root when inside a git repo", () => {
-      const root = resolveWorkspaceRoot();
-      expect(path.isAbsolute(root)).toBe(true);
-      expect(fs.existsSync(path.join(root, ".git"))).toBe(true);
+      const gitRoot = freshGitWorkspace();
+      const origCwd = process.cwd();
+      try {
+        process.chdir(gitRoot);
+        const root = resolveWorkspaceRoot();
+        expect(path.isAbsolute(root)).toBe(true);
+        expect(root).toBe(gitRoot);
+      } finally {
+        process.chdir(origCwd);
+      }
     });
 
     it("should fall back to cwd when not inside a git repo", () => {
@@ -946,8 +960,9 @@ describe("workspace isolation", () => {
   });
 
   it("subdirectories of the same git repo share one session history via git root", () => {
-    const gitRoot = resolveWorkspaceRoot();
+    const gitRoot = freshGitWorkspace();
     const sub = path.join(gitRoot, "src");
+    fs.mkdirSync(sub);
 
     let rootFromSub: string;
     const origCwd = process.cwd();

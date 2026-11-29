@@ -1,3 +1,4 @@
+import { effectiveSystemMessage } from "./testHelpers.js";
 import * as path from "path";
 import { userSubmission } from "./testHelpers.js";
 import { createRequire } from "module";
@@ -970,8 +971,8 @@ describe("Agent with Multi-Provider Configuration", () => {
         expect(activeSkillNames).toContain("scope-lock");
         expect(activeSkillNames).not.toContain("path-activation");
 
-        const systemMsg = mockProvider.streamChatCalls[0].messages.find(
-          (m) => m.role === "system",
+        const systemMsg = effectiveSystemMessage(
+          mockProvider.streamChatCalls[0].messages,
         );
         expect(systemMsg?.content).toContain("Enabled tools: write");
         expect(systemMsg?.content).not.toMatch(/\bEnabled tools:.*\bread\b/);
@@ -2611,7 +2612,7 @@ describe("Agent with Multi-Provider Configuration", () => {
 
       expect(mockProvider.streamChatCalls).toHaveLength(1);
       const messages = mockProvider.streamChatCalls[0].messages;
-      const systemMessage = messages.find((m) => m.role === "system");
+      const systemMessage = effectiveSystemMessage(messages);
       expect(systemMessage).toBeDefined();
       expect(systemMessage?.content).toContain(agentsMdContent);
     });
@@ -2631,7 +2632,7 @@ describe("Agent with Multi-Provider Configuration", () => {
       await agent.streamChat(userSubmission("Test"), () => {});
 
       const messages = mockProvider.streamChatCalls[0].messages;
-      const systemMessage = messages.find((m) => m.role === "system");
+      const systemMessage = effectiveSystemMessage(messages);
       expect(systemMessage).toBeDefined();
       const systemContent = systemMessage!.content;
 
@@ -3426,8 +3427,8 @@ describe("Agent with Multi-Provider Configuration", () => {
 
       await agent2.streamChat(userSubmission("Test"), () => {});
 
-      const systemMsg = mockProvider.streamChatCalls[0].messages.find(
-        (m) => m.role === "system",
+      const systemMsg = effectiveSystemMessage(
+        mockProvider.streamChatCalls[0].messages,
       );
       expect(systemMsg?.content).toContain("<pinned_memory>");
       expect(systemMsg?.content).toContain("Always use TypeScript strict mode");

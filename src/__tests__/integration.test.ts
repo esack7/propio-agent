@@ -1,3 +1,4 @@
+import { effectiveSystemMessage } from "./testHelpers.js";
 import { Agent } from "../agent.js";
 import { BYPASS_PERMISSIONS, userSubmission } from "./testHelpers.js";
 import { LLMProvider } from "@propio-ai/providers";
@@ -202,7 +203,7 @@ describe("Agent Integration Tests", () => {
       let receivedSystemPrompt = "";
 
       mockProvider.streamChat = async function* (request: ChatRequest) {
-        const systemMsg = request.messages.find((m) => m.role === "system");
+        const systemMsg = effectiveSystemMessage(request.messages);
         if (systemMsg) {
           receivedSystemPrompt = systemMsg.content;
         }
@@ -586,7 +587,7 @@ describe("Agent Integration Tests", () => {
       const systemPromptUsed: string[] = [];
 
       mockProvider.streamChat = async function* (request: ChatRequest) {
-        const systemMsg = request.messages.find((m) => m.role === "system");
+        const systemMsg = effectiveSystemMessage(request.messages);
         if (systemMsg) {
           systemPromptUsed.push(systemMsg.content);
         }

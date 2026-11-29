@@ -1,3 +1,4 @@
+import { effectiveSystemMessage } from "./testHelpers.js";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -62,8 +63,8 @@ describe("Agent scratchpad integration", () => {
     provider: { streamChatCalls: ChatRequest[] },
     callIndex = 0,
   ): string {
-    const systemMsg = provider.streamChatCalls[callIndex]?.messages.find(
-      (m) => m.role === "system",
+    const systemMsg = effectiveSystemMessage(
+      provider.streamChatCalls[callIndex]?.messages ?? [],
     );
     return systemMsg?.content ?? "";
   }

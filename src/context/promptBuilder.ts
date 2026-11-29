@@ -22,6 +22,7 @@ import { findLastAssistantEntryIndex } from "./turnUtils.js";
 
 export interface PromptBuildRequest {
   readonly systemPrompt: string;
+  readonly stableSystemPrefix?: boolean;
   /** Optional overflow runtime context appended after the system prompt core. */
   readonly runtimeContextOverflowBlock?: string;
   /** Pre-rendered pinned memory block (from memoryManager.renderPinnedMemoryBlock). */
@@ -127,6 +128,29 @@ export class PromptBuilder {
     return `<session_summary>\n${request.rollingSummary}\n</session_summary>`;
   }
 
+  private splitStableSystemPrefix(
+    messages: ChatMessage[],
+    request: PromptBuildRequest,
+  ): void {
+    // Selection budgets the full effective system text before separating its
+    // reusable prefix. Keep every later contribution at system authority.
+    const first = messages[0];
+    if (
+      request.stableSystemPrefix &&
+      first?.role === "system" &&
+      request.systemPrompt.length > 0 &&
+      first.content.startsWith(request.systemPrompt)
+    ) {
+      const remainder = first.content.slice(request.systemPrompt.length);
+      messages.splice(
+        0,
+        1,
+        { role: "system", content: request.systemPrompt },
+        ...(remainder ? [{ role: "system" as const, content: remainder }] : []),
+      );
+    }
+  }
+
   private finalizePlan(
     messages: ChatMessage[],
     request: PromptBuildRequest,
@@ -136,6 +160,7 @@ export class PromptBuilder {
     usedRollingSummary: boolean,
     retryLevel: number,
   ): PromptPlan {
+    this.splitStableSystemPrefix(messages, request);
     if (request.extraUserInstruction) {
       messages.push({ role: "user", content: request.extraUserInstruction });
     }
@@ -145,6 +170,9 @@ export class PromptBuilder {
 
     return {
       messages,
+      ...(request.stableSystemPrefix && request.systemPrompt.trim()
+        ? { stableSystemMessageIndex: 0 }
+        : {}),
       estimatedPromptTokens,
       reservedOutputTokens: request.policy.reservedOutputTokens,
       includedTurnIds,
