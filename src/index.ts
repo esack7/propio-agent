@@ -1768,7 +1768,6 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  if (!(await ensureStartupConfiguration(runtime.interactive))) return 0;
   setColorEnabled(runtime.colorEnabled);
 
   const { TerminalUi } = await import("./ui/terminal.js");
@@ -1781,6 +1780,11 @@ async function main(): Promise<number> {
   if (reportParseErrors(ui, parsedArgs.parseErrors, runtime.jsonMode)) {
     ui.cleanup();
     return 1;
+  }
+
+  if (!(await ensureStartupConfiguration(runtime.interactive))) {
+    ui.cleanup();
+    return 0;
   }
 
   const abortState = createAbortStateController(ui);
@@ -1808,7 +1812,8 @@ async function main(): Promise<number> {
 
 const isDirectExecution =
   process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  fs.existsSync(process.argv[1]) &&
+  fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirectExecution) {
   main()

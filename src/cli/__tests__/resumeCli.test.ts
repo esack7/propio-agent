@@ -38,6 +38,11 @@ beforeAll(() => {
     { cwd: repo, encoding: "utf8", timeout: 60000 },
   );
   if (build.status !== 0) throw new Error(build.stdout + build.stderr);
+  // Exercise the installed entrypoint through a symlink, as on macOS temp roots
+  // and package-manager bin paths. Node resolves import.meta.url to the target.
+  const linkedDist = path.join(buildRoot, "linked-dist");
+  fs.symlinkSync(compiled, linkedDist, "dir");
+  compiled = linkedDist;
   fs.writeFileSync(
     path.join(buildRoot, "package.json"),
     JSON.stringify({
@@ -228,6 +233,7 @@ it.each([
       timeout: 15000,
     },
   );
+  expect(child.error).toBeUndefined();
   expect(child.status).toBe(1);
   expect(child.stderr).toContain(diagnostic);
 });
@@ -274,6 +280,8 @@ it("restores a saved conversation and a crash checkpoint in fresh built CLI proc
         timeout: 15000,
       },
     );
+    expect(child.error).toBeUndefined();
+    expect(child.status).toBe(1);
     expect(child.stdout + child.stderr).toContain(`Resumed session: ${id}`);
     // Empty stdin terminates after restoration without any provider request.
     expect(child.stdout + child.stderr).toContain(

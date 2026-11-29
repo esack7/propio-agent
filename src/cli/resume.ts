@@ -34,7 +34,9 @@ export function selectStartupSession(
     );
   }
   return {
-    id: entry.sessionId ?? entry.snapshotFile.replace(/\.(jsonl|json)$/, ""),
+    id:
+      (entry.recoveryCheckpoint ? entry.runtimeSessionId : entry.sessionId) ??
+      entry.snapshotFile.replace(/\.(jsonl|json)$/, ""),
     content: readSnapshot(sessionsDir, entry.snapshotFile),
   };
 }
