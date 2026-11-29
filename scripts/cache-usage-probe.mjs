@@ -1,6 +1,8 @@
 // Dynamic build loading keeps clean-checkout structural checks independent of dist.
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createProvider } from "@propio-ai/providers";
 
 const [configPath, model, controlsPath] = process.argv.slice(2);
@@ -13,7 +15,12 @@ if (config.auth?.mode === "chatgpt")
   throw new Error(
     "Plan access requires a caller-owned credential source; invoke runCacheUsageProbe from your application.",
   );
-const entry = new URL("../dist/cacheUsageProbe.js", import.meta.url);
+const entry = pathToFileURL(
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../dist/cacheUsageProbe.js",
+  ),
+);
 const { runCacheUsageProbe } = await import(entry.href);
 const providersVersion = JSON.parse(
   readFileSync(
