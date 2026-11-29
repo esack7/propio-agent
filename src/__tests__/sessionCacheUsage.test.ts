@@ -23,7 +23,13 @@ function writeAttempts(provider: string, usages: ProviderTokenUsage[]) {
     { sessionId: "session", runId: "run" },
     journal,
   );
-  recorder.record({ component: "agent", type: "turn_started", payload: {} });
+  const turnIdentity = { operationId: "turn-operation", turnId: "turn" };
+  recorder.record({
+    component: "agent",
+    type: "turn_started",
+    identity: turnIdentity,
+    payload: {},
+  });
   usages.forEach((usage, index) => {
     const base = {
       version: 1,
@@ -63,7 +69,12 @@ function writeAttempts(provider: string, usages: ProviderTokenUsage[]) {
       payload: { ...base, type },
     });
   });
-  recorder.record({ component: "agent", type: "turn_completed", payload: {} });
+  recorder.record({
+    component: "agent",
+    type: "turn_completed",
+    identity: turnIdentity,
+    payload: {},
+  });
   journal.close();
 }
 
@@ -173,7 +184,7 @@ describe("session cache usage", () => {
   );
 
   it.each(["bedrock", "meta", "openai-chatgpt", "legacy"])(
-    "%s never infers cache misses from absent counters (including Nova implicit reuse)",
+    "%s never infers cache misses from absent counters",
     (provider) => {
       writeAttempts(provider, [
         { inputTokens: 100, outputTokens: 10, totalTokens: 110 },
