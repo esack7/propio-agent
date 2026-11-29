@@ -121,7 +121,7 @@ export function createTestAgent(
 
 export class ToolCallMockProvider implements LLMProvider {
   // Read through LLMProvider by the production agent, not the concrete test type.
-  // fallow-ignore-next-line unused-class-members
+  // fallow-ignore-next-line unused-class-member
   readonly name = "mock-tool-call";
   readonly streamChatCalls: ChatRequest[] = [];
 
@@ -131,13 +131,13 @@ export class ToolCallMockProvider implements LLMProvider {
   ) {}
 
   // Invoked through LLMProvider by the production agent.
-  // fallow-ignore-next-line unused-class-members
+  // fallow-ignore-next-line unused-class-member
   getCapabilities() {
     return { contextWindowTokens: 128000 };
   }
 
   // Invoked through LLMProvider by the production agent.
-  // fallow-ignore-next-line unused-class-members
+  // fallow-ignore-next-line unused-class-member
   async *streamChat(request: ChatRequest): AsyncIterable<ChatChunk> {
     this.streamChatCalls.push(request);
     if (this.streamChatCalls.length === 1) {
