@@ -59,7 +59,11 @@ beforeAll(() => {
 }, 65000);
 afterAll(() => fs.rmSync(buildRoot, { recursive: true, force: true }));
 beforeEach(() => {
-  directory = fs.mkdtempSync(path.join(os.tmpdir(), "resume-cli-"));
+  // A fresh Node process resolves cwd through filesystem aliases (notably
+  // /var -> /private/var on macOS). Seed the same workspace identity it sees.
+  directory = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "resume-cli-")),
+  );
 });
 afterEach(() => {
   if (directory) fs.rmSync(directory, { recursive: true, force: true });
