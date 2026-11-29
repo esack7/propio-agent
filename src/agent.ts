@@ -691,7 +691,18 @@ export class Agent {
     const resolvedProvider = resolveProvider(config, providerName);
     const resolvedModelKey = resolveModelKey(resolvedProvider, modelKey);
     this.resolvedProviderConfig = resolvedProvider;
-    this.provider = withProviderTracing(
+    this.provider = this.createTracedProvider(
+      resolvedProvider,
+      resolvedModelKey,
+    );
+    this.model = resolvedModelKey;
+  }
+
+  private createTracedProvider(
+    resolvedProvider: ProviderConfig,
+    resolvedModelKey: string,
+  ): LLMProvider {
+    return withProviderTracing(
       createProvider(
         resolveAgentProviderConfig(resolvedProvider),
         resolvedModelKey,
@@ -704,7 +715,6 @@ export class Agent {
         this.providerRuntimeOptions,
       ),
     );
-    this.model = resolvedModelKey;
   }
 
   private static buildMcpManagerOptions(options: {
@@ -1109,18 +1119,9 @@ export class Agent {
       providerName,
     );
     const resolvedModelKey = resolveModelKey(resolvedProvider, modelKey);
-    const newProvider = withProviderTracing(
-      createProvider(
-        resolveAgentProviderConfig(resolvedProvider),
-        resolvedModelKey,
-        this.diagnosticsEnabled ? this.forwardProviderDiagnostic : undefined,
-        this.diagnosticsEnabled,
-        {
-          maxRetries: this.runtimeConfig.maxRetries,
-          consecutive529Limit: this.runtimeConfig.consecutive529FallbackLimit,
-        },
-        this.providerRuntimeOptions,
-      ),
+    const newProvider = this.createTracedProvider(
+      resolvedProvider,
+      resolvedModelKey,
     );
 
     const previousAccount = subscriptionAccountId(this.resolvedProviderConfig);

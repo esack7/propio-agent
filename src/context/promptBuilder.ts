@@ -128,15 +128,10 @@ export class PromptBuilder {
     return `<session_summary>\n${request.rollingSummary}\n</session_summary>`;
   }
 
-  private finalizePlan(
+  private splitStableSystemPrefix(
     messages: ChatMessage[],
     request: PromptBuildRequest,
-    includedTurnIds: string[],
-    includedArtifactIds: string[],
-    omittedTurnIds: string[],
-    usedRollingSummary: boolean,
-    retryLevel: number,
-  ): PromptPlan {
+  ): void {
     // Selection budgets the full effective system text before separating its
     // reusable prefix. Keep every later contribution at system authority.
     const first = messages[0];
@@ -154,6 +149,18 @@ export class PromptBuilder {
         ...(remainder ? [{ role: "system" as const, content: remainder }] : []),
       );
     }
+  }
+
+  private finalizePlan(
+    messages: ChatMessage[],
+    request: PromptBuildRequest,
+    includedTurnIds: string[],
+    includedArtifactIds: string[],
+    omittedTurnIds: string[],
+    usedRollingSummary: boolean,
+    retryLevel: number,
+  ): PromptPlan {
+    this.splitStableSystemPrefix(messages, request);
     if (request.extraUserInstruction) {
       messages.push({ role: "user", content: request.extraUserInstruction });
     }

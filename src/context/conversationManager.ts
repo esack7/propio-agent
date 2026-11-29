@@ -1045,14 +1045,11 @@ export class ConversationManager {
   private normalizePromptPlanOptions(
     options?: BuildPromptPlanOptions,
   ): NormalizedBuildPromptPlanOptions {
+    const supplied = options ?? {};
     return {
-      contextWindowTokens: options?.contextWindowTokens ?? 1_000_000,
-      policy: options?.policy ?? DEFAULT_BUDGET_POLICY,
-      retryLevel: options?.retryLevel,
-      rollingSummary: options?.rollingSummary,
-      runtimeContextOverflowBlock: options?.runtimeContextOverflowBlock,
-      stableSystemPrefix: options?.stableSystemPrefix,
-      supplementalContext: options?.supplementalContext,
+      ...supplied,
+      contextWindowTokens: supplied.contextWindowTokens ?? 1_000_000,
+      policy: supplied.policy ?? DEFAULT_BUDGET_POLICY,
     };
   }
 
