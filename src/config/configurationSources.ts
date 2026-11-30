@@ -4,6 +4,7 @@ import {
   sandboxSkillRoot,
 } from "./sandboxRoots.js";
 import * as fs from "node:fs";
+import { readHostPaths } from "../permissions/sandboxPaths.js";
 import * as path from "node:path";
 import {
   ConfigurationError,
@@ -59,6 +60,33 @@ function readSettings(filePath: string): SettingsSource {
   }
 }
 
+function sourceIdentity(file: string): string {
+  try {
+    return fs.realpathSync(file);
+  } catch {
+    return path.resolve(file);
+  }
+}
+function sameSettings(options: SourceOptions): boolean {
+  if (!options.userSettingsPath || !options.projectSettingsPath) return false;
+  if (
+    sourceIdentity(
+      path.resolve(options.workspace, options.userSettingsPath),
+    ) ===
+    sourceIdentity(path.resolve(options.workspace, options.projectSettingsPath))
+  )
+    return true;
+  const host =
+    process.env.IS_SANDBOX === "true" ? readHostPaths(process.env) : undefined;
+  return (
+    host !== undefined &&
+    host.workspace === host.home &&
+    path.resolve(options.projectSettingsPath) ===
+      "/workspace/.propio/settings.json" &&
+    path.resolve(options.userSettingsPath) === "/app/.propio/settings.json"
+  );
+}
+
 /** Read only explicitly selected files. Relative source paths are anchored once. */
 export function loadConfigurationSources(
   options: SourceOptions,
@@ -73,7 +101,7 @@ export function loadConfigurationSources(
         ? undefined
         : readSettings(path.resolve(workspace, options.userSettingsPath)),
     project:
-      options.projectSettingsPath === undefined
+      options.projectSettingsPath === undefined || sameSettings(options)
         ? undefined
         : readSettings(path.resolve(workspace, options.projectSettingsPath)),
   };

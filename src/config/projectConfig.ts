@@ -264,6 +264,10 @@ function environmentValues(
     } else values[key] = text;
     runtime({ [key]: values[key] }, name);
   }
+  runtime(
+    values,
+    "PROPIO_BASH_DEFAULT_TIMEOUT_MS / PROPIO_BASH_MAX_TIMEOUT_MS",
+  );
   return values as Partial<RuntimeConfig>;
 }
 function explicitValues(values: Partial<RuntimeConfig> | undefined) {

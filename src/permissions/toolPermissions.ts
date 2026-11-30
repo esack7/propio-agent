@@ -136,11 +136,12 @@ function denied(
 function nonInteractiveGuidance(
   request: ApprovalRequest,
   askRule: string | undefined,
+  origin?: { readonly source: string; readonly field: string },
 ): string {
   if (askRule !== undefined) {
     return (
       "Run interactively to approve it, or change or remove the ask rule " +
-      `${JSON.stringify(askRule)} (permissions.ask in ~/.propio/settings.json); ` +
+      `${JSON.stringify(askRule)} (${origin ? `${JSON.stringify(origin.source)} ${origin.field}` : "permissions.ask in ~/.propio/settings.json"}); ` +
       "an allow rule or a preset does not override an ask rule."
     );
   }
@@ -480,7 +481,15 @@ export class ToolPermissions {
           rule: NON_INTERACTIVE_RULE,
           reason:
             `approval required (${request.reason}); not available in non-interactive mode. ` +
-            nonInteractiveGuidance(request, askRule),
+            nonInteractiveGuidance(
+              request,
+              askRule,
+              engine
+                .describe()
+                .rules.find(
+                  (entry) => entry.effect === "ask" && entry.rule === askRule,
+                )?.origin,
+            ),
           actor: "application",
           source: "mode",
         },

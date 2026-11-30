@@ -91,9 +91,8 @@ If a real run is misbehaving, the dial that matters most is **`maxIterations`** 
 
 ### Settings resolver validation
 
-The runtime compatibility loader still reads only user settings; automatic project
-settings discovery is not enabled yet. The shared resolver accepts explicit
-user/project sources for staged integrations. It validates every supplied layer
+The CLI discovers settings in the fixed startup workspace. The shared resolver
+also accepts explicit user/project sources for embedded integrations. It validates every supplied layer
 before merging, including fields hidden by overrides. Managed namespaces reject
 unknown fields; unrelated user root fields remain opaque. Errors name the source
 and JSON field path without printing values. Missing files are empty settings;

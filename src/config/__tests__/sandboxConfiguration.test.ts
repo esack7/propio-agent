@@ -13,7 +13,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSandboxConfigView } from "../../auth/openai/sandboxHost.js";
-import { loadConfigurationSnapshot } from "../configurationSources.js";
+import {
+  loadConfigurationSnapshot,
+  loadConfigurationSources,
+} from "../configurationSources.js";
 
 const cleanup: string[] = [];
 afterEach(async () => {
@@ -440,4 +443,39 @@ it("omits invalid operational settings from nonoperational sandbox views", async
   await expect(
     createSandboxConfigView(source, workspace, tmpdir()),
   ).rejects.toThrow();
+});
+
+it("treats a home workspace as user settings in the host view and both container mounts", async () => {
+  const { source, directory } = await fixture();
+  const home = join(directory, "home");
+  await writeFile(
+    join(source, "settings.json"),
+    JSON.stringify({
+      opaque: "private",
+      permissions: { preset: "bypass", allow: ["read"] },
+      runtime: { traceCaptureLevel: "standard" },
+      skills: { roots: [] },
+    }),
+  );
+  const view = await createSandboxConfigView(source, home, directory);
+  cleanup.push(view);
+  expect(
+    JSON.parse(await readFile(join(view, "settings.json"), "utf8")).permissions
+      .allow,
+  ).toEqual(["read"]);
+  const previous = { ...process.env };
+  try {
+    process.env.IS_SANDBOX = "true";
+    process.env.PROPIO_SANDBOX_HOST_WORKSPACE = home;
+    process.env.PROPIO_SANDBOX_HOST_HOME = home;
+    const sources = loadConfigurationSources({
+      workspace: "/workspace",
+      home: "/app",
+      userSettingsPath: "/app/.propio/settings.json",
+      projectSettingsPath: "/workspace/.propio/settings.json",
+    });
+    expect(sources.project).toBeUndefined();
+  } finally {
+    process.env = previous;
+  }
 });

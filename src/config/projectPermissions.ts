@@ -46,6 +46,14 @@ export class ProjectPermissionStore implements PermissionStore {
     );
     return {
       ...user,
+      ruleOrigins: Object.fromEntries(
+        Object.entries(snapshot.ruleOrigins).flatMap(([rule, origins]) => {
+          const origin = origins.find((entry) => entry.scope === "user");
+          return origin
+            ? [[rule, { source: origin.source, field: origin.field }]]
+            : [];
+        }),
+      ),
       constraints: [...(user.constraints ?? []), ...constraints],
     };
   }
@@ -64,9 +72,11 @@ export class ProjectPermissionStore implements PermissionStore {
       owner,
       (current) => {
         const snapshot = this.snapshot();
-        const { constraints: _constraints, ...next } = change(
-          this.compose(current, snapshot),
-        );
+        const {
+          constraints: _constraints,
+          ruleOrigins: _ruleOrigins,
+          ...next
+        } = change(this.compose(current, snapshot));
         return next;
       },
       options,

@@ -5,16 +5,22 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 let root: string;
+let home: string;
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "project-startup-"));
-  fs.mkdirSync(path.join(root, ".propio"));
+  home = path.join(root, "home");
+  fs.mkdirSync(path.join(home, ".propio"), { recursive: true });
+  root = path.join(root, "workspace");
+  fs.mkdirSync(path.join(root, ".propio"), { recursive: true });
   fs.writeFileSync(
     path.join(root, ".propio", "settings.json"),
     '{"runtime":{"maxIterations":0}}',
   );
 });
-afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
-function run(args: string[]) {
+afterEach(() =>
+  fs.rmSync(path.dirname(root), { recursive: true, force: true }),
+);
+function run(args: string[], environment: Record<string, string> = {}) {
   return spawnSync(
     process.execPath,
     [
@@ -25,7 +31,7 @@ function run(args: string[]) {
     ],
     {
       cwd: root,
-      env: { PATH: process.env.PATH, HOME: root },
+      env: { PATH: process.env.PATH, HOME: home, ...environment },
       input: "hello",
       encoding: "utf8",
       timeout: 30000,
@@ -34,27 +40,30 @@ function run(args: string[]) {
 }
 it("validates project settings before provider setup, credentials or MCP startup", () => {
   fs.writeFileSync(
-    path.join(root, ".propio", "providers.json"),
+    path.join(home, ".propio", "providers.json"),
     "invalid-provider-sentinel",
   );
   fs.writeFileSync(
-    path.join(root, ".propio", "mcp.json"),
+    path.join(home, ".propio", "mcp.json"),
     '{"mcpServers":{"never":{"command":"never-launch"}}}',
   );
   const result = run(["--no-interactive"]);
   expect(result.status).toBe(1);
+  expect(result.stderr).toContain(path.join(root, ".propio", "settings.json"));
   expect(result.stderr).toContain("/runtime/maxIterations");
   expect(result.stderr).not.toContain("invalid-provider-sentinel");
   expect(fs.existsSync(path.join(root, ".propio", "sessions"))).toBe(false);
 });
-it.each([["--help"], ["--version"], ["trace", "--help"]])(
-  "keeps offline dispatch independent: %j",
-  (...args) => {
-    const result = run(args);
-    expect(result.status).toBe(0);
-    expect(result.stderr).not.toContain("maxIterations");
-  },
-);
+it.each([
+  ["--help"],
+  ["--version"],
+  ["trace", "--help"],
+  ["trace", "list", "--json"],
+])("keeps offline dispatch independent: %j", (...args) => {
+  const result = run(args);
+  expect(result.status).toBe(0);
+  expect(result.stderr).not.toContain("maxIterations");
+});
 
 it.each(["directory", "dangling-parent", "mcp", "cli-runtime", "setup"])(
   "fails safely before activation for %s",
@@ -62,7 +71,7 @@ it.each(["directory", "dangling-parent", "mcp", "cli-runtime", "setup"])(
     const settings = path.join(root, ".propio", "settings.json");
     fs.writeFileSync(settings, "{}");
     let args = ["--no-interactive"];
-    let field = "/";
+    let field = "cannot read settings";
     if (scenario === "directory") {
       fs.unlinkSync(settings);
       fs.mkdirSync(settings);
@@ -73,7 +82,7 @@ it.each(["directory", "dangling-parent", "mcp", "cli-runtime", "setup"])(
     }
     if (scenario === "mcp") {
       fs.writeFileSync(
-        path.join(root, ".propio", "mcp.json"),
+        path.join(home, ".propio", "mcp.json"),
         JSON.stringify({
           mcpServers: { private: { command: "sentinel", args: 7 } },
         }),
@@ -87,10 +96,31 @@ it.each(["directory", "dangling-parent", "mcp", "cli-runtime", "setup"])(
     if (scenario === "setup") {
       fs.writeFileSync(settings, "{");
       args = ["setup", "openai"];
+      field = "malformed JSON";
     }
     const result = run(args);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(field);
+    if (["directory", "dangling-parent", "setup"].includes(scenario))
+      expect(result.stderr).toContain(settings);
     expect(result.stderr).not.toContain("sentinel");
   },
 );
+
+it("rejects bad and internally conflicting environment inputs even under CLI overrides", () => {
+  fs.writeFileSync(path.join(root, ".propio", "settings.json"), "{}");
+  for (const environment of [
+    { PROPIO_MAX_ITERATIONS: "bad" },
+    {
+      PROPIO_BASH_DEFAULT_TIMEOUT_MS: "900000",
+      PROPIO_BASH_MAX_TIMEOUT_MS: "600000",
+    },
+  ]) {
+    const result = run(
+      ["--no-interactive", "--bash-timeout-ms", "1000"],
+      environment,
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(Object.keys(environment)[0]);
+  }
+});

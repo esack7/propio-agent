@@ -1,4 +1,4 @@
-# Explicit configuration consumers
+# Project configuration and explicit consumers
 
 The CLI automatically selects `<startup working directory>/.propio/settings.json`
 without searching parents or inferring a Git root. It validates one startup snapshot
@@ -102,3 +102,8 @@ field sources for applied settings. Formatting/key order and credential rotation
 do not change this identity; applied runtime, permissions or roots do. Raw private
 MCP/provider files, credentials, opaque user fields and arbitrary environment
 values are excluded. Old traces remain readable.
+
+When workspace settings and user settings identify the same file (including a
+symlinked home), the file is loaded only as user settings. This also applies to
+the sandbox workspace/home mounts. Explicit `auth login` remains independent of
+operational settings so credentials can be repaired.
