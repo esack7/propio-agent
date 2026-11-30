@@ -1807,8 +1807,9 @@ if (parsed.ok) reply(session.dispatch(parsed.command));
   Escape dispatches `interrupt`, which discards it.
 - Images in a `submit` are strings as providers accept them, normally data
   URLs. `encodeCommandImage` encodes bytes as a data URL whose type is read
-  from the bytes, since adapters can treat bare base64 as PNG. In the CLI the agent receives the images as the terminal held them,
-  bytes included; the command carries the data URL form.
+  from the bytes, since adapters can treat bare base64 as PNG. In the CLI the
+  agent receives the images as the terminal held them, bytes included; the
+  command carries the data URL form.
 - A session holds one conversation's steering state and nothing at module
   level, so many can run in one process. There is no session id in a
   command: routing to the right session is the transport's job.

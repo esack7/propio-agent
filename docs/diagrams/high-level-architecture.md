@@ -45,7 +45,7 @@ flowchart TB
         McpSrv[(External MCP Servers<br/>e.g. playwright)]
     end
 
-    LLMs[(LLM Backends<br/>Ollama / AWS / OpenRouter /<br/>Google / xAI)]
+    LLMs[(LLM Backends<br/>Ollama / OpenRouter /<br/>Google / xAI)]
     Sandbox[Docker Sandbox<br/>bin/propio-sandbox]
 
     User -->|prompt| Prompt

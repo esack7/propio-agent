@@ -28,9 +28,8 @@ path, not model quality.
 External calls require explicit selection of a complete provider configuration:
 `node benchmarks/outcomes/runner.mjs --provider-config /path/to/providers.json`.
 Only that file is copied into the trial home; credentials must be supplied in the
-selected configuration rather than inherited environment variables. Providers relying
-on ambient credentials (for example Bedrock profiles) are not supported by this
-runner. Configurations
+selected configuration rather than inherited environment variables. Ambient or
+inherited environment credentials are not supported by this runner. Configurations
 and raw CLI output are never printed in outcomes. The same deadline applies.
 
 After building, run runner integration coverage with

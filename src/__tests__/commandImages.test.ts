@@ -28,7 +28,7 @@ const visibility = () => ({
   showPromptPlan: false,
 });
 
-type Sent = { anthropic?: string; gemini?: string };
+type Sent = { body?: string };
 
 function adapters(): Record<string, LLMProvider> {
   const anthropic = createProvider({
@@ -83,8 +83,7 @@ describe("image attachments at the provider boundary", () => {
       _input: unknown,
       init?: { body?: unknown },
     ) => {
-      sent.anthropic = String(init?.body);
-      sent.gemini = String(init?.body);
+      sent.body = String(init?.body);
       return new Response(JSON.stringify({ error: { message: "stubbed" } }), {
         status: 400,
         headers: { "content-type": "application/json" },
@@ -144,7 +143,7 @@ describe("image attachments at the provider boundary", () => {
 
   it("keeps JPEG bytes from the terminal a JPEG for Anthropic", async () => {
     await runThroughCli(adapters().anthropic!, [JPEG]);
-    expect(anthropicImages(sent.anthropic!)).toEqual([
+    expect(anthropicImages(sent.body!)).toEqual([
       { type: "base64", media_type: "image/jpeg", data: JPEG_BASE64 },
     ]);
   });
@@ -152,21 +151,21 @@ describe("image attachments at the provider boundary", () => {
   it("keeps bytes from the terminal an image block for Gemini", async () => {
     await runThroughCli(adapters().gemini!, [JPEG]);
     // The adapter's own handling of bytes, unchanged by the session.
-    expect(geminiImages(sent.gemini!)).toEqual([
+    expect(geminiImages(sent.body!)).toEqual([
       `data:image/png;base64,${JPEG_BASE64}`,
     ]);
   });
 
   it("delivers a JPEG sent as a command from outside as a JPEG to Anthropic", async () => {
     await runFromOutside(adapters().anthropic!, JPEG);
-    expect(anthropicImages(sent.anthropic!)).toEqual([
+    expect(anthropicImages(sent.body!)).toEqual([
       { type: "base64", media_type: "image/jpeg", data: JPEG_BASE64 },
     ]);
   });
 
   it("delivers a JPEG sent as a command from outside to Gemini", async () => {
     await runFromOutside(adapters().gemini!, JPEG);
-    expect(geminiImages(sent.gemini!)).toEqual([
+    expect(geminiImages(sent.body!)).toEqual([
       `data:image/jpeg;base64,${JPEG_BASE64}`,
     ]);
   });
