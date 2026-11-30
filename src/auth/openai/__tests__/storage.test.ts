@@ -62,10 +62,17 @@ async function stopOwner(child: ChildProcess): Promise<void> {
   });
 }
 
-function spawnOwner(script: string) {
+function spawnOwner(script: string, exposeGc = false) {
   return spawn(
     process.execPath,
-    ["--import", "tsx", "--input-type=module", "-e", script],
+    [
+      ...(exposeGc ? ["--expose-gc"] : []),
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "-e",
+      script,
+    ],
     {
       stdio: ["ignore", "ignore", "inherit", "ipc"],
     },
@@ -83,42 +90,60 @@ it("does not treat startup output or unrelated IPC as lock ownership", async () 
   }
 });
 
-it("serializes independent OS processes and releases a killed owner without age or PID inference", async () => {
-  const path = join(directory, "process.lock");
-  const token = randomUUID();
-  // Pass the path literally: readiness also proves the exact target was locked,
-  // independently of eval/loader argv conventions across Node versions.
-  const script = `import { withCredentialLock } from ${JSON.stringify(new URL("../lock.ts", import.meta.url).href)}; await withCredentialLock(${JSON.stringify(path)},async()=>{process.send(${JSON.stringify(token)});setInterval(()=>{},1000);await new Promise(()=>{});});`;
-  const child = spawnOwner(script);
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await waitForOwnership(child, token);
-    const operation = jest.fn(async () => "unexpected");
-    const blocked = withCredentialLock(path, operation, controller.signal);
-    timer = setTimeout(() => controller.abort(), 150);
-    await expect(blocked).rejects.toMatchObject({ name: "AbortError" });
-    expect(operation).not.toHaveBeenCalled();
-    await stopOwner(child);
-    const recovery = new AbortController();
-    const recoveryTimer = setTimeout(() => recovery.abort(), 3000);
+it.each([false, true])(
+  "serializes independent OS processes and releases a killed owner (forced GC: %s)",
+  async (forceGc) => {
+    const path = join(directory, "process.lock");
+    const token = randomUUID();
+    const gcToken = randomUUID();
+    // Pass the path literally: readiness also proves the exact target was locked,
+    // independently of eval/loader argv conventions across Node versions.
+    const tick = forceGc
+      ? `global.gc();process.send(${JSON.stringify(gcToken)});`
+      : "";
+    const script = `import { withCredentialLock } from ${JSON.stringify(new URL("../lock.ts", import.meta.url).href)}; await withCredentialLock(${JSON.stringify(path)},async()=>{process.send(${JSON.stringify(token)});setInterval(()=>{${tick}},${forceGc ? 25 : 1000});await new Promise(()=>{});});`;
+    const child = spawnOwner(script, forceGc);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      expect(
-        await withCredentialLock(
-          path,
-          async () => "recovered",
-          recovery.signal,
-        ),
-      ).toBe("recovered");
+      await waitForOwnership(child, token);
+      if (forceGc) {
+        // Let several explicit collections and event-loop turns run while the
+        // callback stays pending. The owner must retain the actual FileHandle.
+        for (let cycle = 0; cycle < 3; cycle++)
+          await waitForOwnership(child, gcToken);
+      }
+      expect(child.exitCode).toBeNull();
+      expect(child.signalCode).toBeNull();
+      const operation = jest.fn(async () => "unexpected");
+      const blocked = withCredentialLock(path, operation, controller.signal);
+      timer = setTimeout(() => controller.abort(), 150);
+      await expect(blocked).rejects.toMatchObject({ name: "AbortError" });
+      expect(operation).not.toHaveBeenCalled();
+      expect(child.exitCode).toBeNull();
+      expect(child.signalCode).toBeNull();
+      await stopOwner(child);
+      const recovery = new AbortController();
+      const recoveryTimer = setTimeout(() => recovery.abort(), 3000);
+      try {
+        expect(
+          await withCredentialLock(
+            path,
+            async () => "recovered",
+            recovery.signal,
+          ),
+        ).toBe("recovered");
+      } finally {
+        clearTimeout(recoveryTimer);
+      }
     } finally {
-      clearTimeout(recoveryTimer);
+      clearTimeout(timer);
+      controller.abort();
+      await stopOwner(child);
     }
-  } finally {
-    clearTimeout(timer);
-    controller.abort();
-    await stopOwner(child);
-  }
-}, 15000);
+  },
+  15000,
+);
 
 it("migrates under both protocols, retains registration/host and retires only the selected source", async () => {
   const sourceDirectory = join(directory, "poc");
