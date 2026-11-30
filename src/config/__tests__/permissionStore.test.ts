@@ -72,7 +72,11 @@ describe("loading", () => {
   });
 
   it.each([
-    ["JSON that does not parse", "{ not json", /not valid JSON/],
+    [
+      "JSON that does not parse",
+      "{ not json",
+      /cannot read settings or malformed JSON/,
+    ],
     ["a file that is not an object", "[1, 2]", /must contain a JSON object/],
     [
       "a list that is not a list",
@@ -111,17 +115,17 @@ describe("loading", () => {
     [
       "a rule that cannot be read",
       { permissions: { deny: ["bash", "bash("] } },
-      /permissions\.deny\.1: Invalid permission rule "bash\("/,
+      /permissions\.deny\.1: invalid rule/,
     ],
     [
       "an unknown capability",
       { permissions: { allow: ["capability:everything"] } },
-      /permissions\.allow\.0: .*unknown capability/,
+      /permissions\.allow\.0: invalid rule/,
     ],
     [
       "an unknown preset",
       { permissions: { preset: "everything" } },
-      /permissions\.preset: unknown preset "everything"/,
+      /permissions\.preset: invalid preset/,
     ],
   ])(
     "fails on %s, naming the file and field",
@@ -135,6 +139,8 @@ describe("loading", () => {
       expect(failure).toBeInstanceOf(PermissionSettingsError);
       expect((failure as Error).message).toContain(filePath);
       expect((failure as Error).message).toMatch(detail);
+      expect((failure as Error).message).not.toContain("bash(");
+      expect((failure as Error).message).not.toContain("everything");
       await expect(
         PolicyEngine.create({
           store: store(),
@@ -230,7 +236,7 @@ describe("updating", () => {
 
     await expect(
       store().update(OWNER, (current) => ({ ...current, allow: ["bash"] })),
-    ).rejects.toThrow(/not valid JSON/);
+    ).rejects.toThrow(/cannot read settings or malformed JSON/);
 
     expect(fs.readFileSync(filePath, "utf8")).toBe("{ not json");
   });

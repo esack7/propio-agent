@@ -18,8 +18,22 @@ function readSettings(filePath: string): SettingsSource {
   try {
     fs.lstatSync(filePath);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      let linkedParent = false;
+      try {
+        linkedParent = fs.lstatSync(path.dirname(filePath)).isSymbolicLink();
+      } catch {
+        /* An absent ordinary parent is optional. */
+      }
+      if (linkedParent) {
+        try {
+          fs.statSync(path.dirname(filePath));
+        } catch {
+          throw new ConfigurationError(filePath, "/", "cannot read settings");
+        }
+      }
       return { source: filePath, data: {} };
+    }
     throw new ConfigurationError(filePath, "/", "cannot read settings");
   }
   let text: string;

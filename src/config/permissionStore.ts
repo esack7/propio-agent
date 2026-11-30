@@ -204,7 +204,7 @@ export class FilePermissionStore implements PermissionStore {
     } catch (error) {
       throw new PermissionSettingsError(
         this.filePath,
-        error instanceof Error ? error.message : String(error),
+        "cannot read settings or malformed JSON",
       );
     }
     if (!isRecord(content)) {
@@ -229,7 +229,7 @@ export class FilePermissionStore implements PermissionStore {
       const field = ["permissions", ...(issue?.path ?? [])].join(".");
       throw new PermissionSettingsError(
         this.filePath,
-        `${field}: ${issue?.message ?? "invalid value"}`,
+        `${field}: invalid value`,
       );
     }
     this.checkMeaning(parsed.data);
@@ -244,19 +244,17 @@ export class FilePermissionStore implements PermissionStore {
     if (settings.preset !== undefined && !getPreset(settings.preset)) {
       throw new PermissionSettingsError(
         this.filePath,
-        `permissions.preset: unknown preset "${settings.preset}"`,
+        "permissions.preset: invalid preset",
       );
     }
     for (const list of ["allow", "ask", "deny"] as const) {
       settings[list].forEach((rule, index) => {
         try {
           parseRule(rule);
-        } catch (error) {
+        } catch {
           throw new PermissionSettingsError(
             this.filePath,
-            `permissions.${list}.${index}: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
+            `permissions.${list}.${index}: invalid rule`,
           );
         }
       });

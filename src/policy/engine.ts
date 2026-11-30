@@ -33,7 +33,7 @@ import type {
   PermissionUpdateOptions,
 } from "./store.js";
 
-export type RuleSource = "preset" | "user" | "session";
+export type RuleSource = "preset" | "user" | "project" | "session";
 
 export interface PolicyRequest {
   readonly toolName: string;
@@ -85,6 +85,7 @@ export interface PolicyDescription {
     readonly effect: RuleEffect;
     readonly rule: string;
     readonly source: RuleSource;
+    readonly origin?: { readonly source: string; readonly field: string };
   }>;
 }
 
@@ -92,6 +93,7 @@ interface SourcedRule {
   readonly rule: PolicyRule;
   readonly effect: RuleEffect;
   readonly source: RuleSource;
+  readonly origin?: { readonly source: string; readonly field: string };
 }
 
 const EFFECTS: readonly RuleEffect[] = ["deny", "ask", "allow"];
@@ -248,7 +250,8 @@ export class PolicyEngine {
           effect: "allow" as const,
           source: "session" as const,
         })),
-      ].map(({ rule, effect, source }) => ({
+      ].map(({ rule, effect, source, ...details }) => ({
+        ...details,
         effect,
         rule: rule.text,
         source,
@@ -356,6 +359,17 @@ export class PolicyEngine {
     // Pick up rules written while the request waited, by this engine or by
     // another engine for the same owner.
     await this.reload();
+    const currentDeny = this.denyFor(request, this.settings);
+    if (currentDeny) return refusedApproval(currentDeny);
+    return this.applyApproval(decision, grant, request, options);
+  }
+
+  private async applyApproval(
+    decision: ReturnType<typeof allowDecision>,
+    grant: ReturnType<PolicyEngine["grantableRule"]> | undefined,
+    request: PolicyRequest,
+    options: PermissionUpdateOptions,
+  ): Promise<PolicyDecision> {
     if (decision === "allow_always" && grant) {
       const text = grant.text;
       // The store checks the signal as it commits, after any wait for a
@@ -432,6 +446,7 @@ export class PolicyEngine {
 
   async removeRule(ruleText: string): Promise<boolean> {
     const text = ruleText.trim();
+    await this.assertWritableRule(text);
     let removed = false;
     await this.update((current) => {
       const without = withoutRule(current, text);
@@ -441,6 +456,22 @@ export class PolicyEngine {
       return without;
     });
     return removed;
+  }
+
+  private async assertWritableRule(text: string): Promise<void> {
+    await this.reload();
+    const constraint = this.settings.constraints?.find(
+      (entry) => entry.rule.trim() === text,
+    );
+    if (
+      constraint &&
+      !EFFECTS.some((effect) =>
+        this.settings[effect].some((rule) => rule.trim() === text),
+      )
+    )
+      throw new Error(
+        `Read-only project constraint: ${constraint.source} ${constraint.field}`,
+      );
   }
 
   /** Select a preset for this instance; `persist` also stores it. */
@@ -524,7 +555,15 @@ export class PolicyEngine {
         }));
       });
     return {
-      userRules: collect(settings, "user"),
+      userRules: [
+        ...collect(settings, "user"),
+        ...(settings.constraints ?? []).map((entry) => ({
+          rule: this.checkedRule(entry.rule),
+          effect: entry.effect,
+          source: "project" as const,
+          origin: { source: entry.source, field: entry.field },
+        })),
+      ],
       presetRules: collect(preset, "preset"),
     };
   }

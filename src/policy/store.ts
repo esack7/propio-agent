@@ -4,6 +4,13 @@ export type OwnerScope = string;
 /** The persisted form, as written in a settings file. */
 export interface PermissionSettings {
   readonly preset?: string;
+  /** Read-only constraints supplied by an application composition adapter. */
+  readonly constraints?: readonly {
+    readonly effect: "ask" | "deny";
+    readonly rule: string;
+    readonly source: string;
+    readonly field: string;
+  }[];
   readonly allow: readonly string[];
   readonly ask: readonly string[];
   readonly deny: readonly string[];
