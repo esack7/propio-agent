@@ -138,6 +138,7 @@ export async function createSandboxConfigView(
   temporaryDirectory = homedir(),
   mountPaths?: { workspace: string; config: string },
   cli?: Partial<RuntimeConfig>,
+  operational = true,
 ): Promise<string> {
   const view = await mkdtemp(
     join(temporaryDirectory, ".propio-sandbox-config-"),
@@ -159,8 +160,10 @@ export async function createSandboxConfigView(
           );
         },
       });
-    await includeLinkedSettings(source);
-    await projectSandboxSettings(source, view, workspace, mountPaths, cli);
+    if (operational) {
+      await includeLinkedSettings(source);
+      await projectSandboxSettings(source, view, workspace, mountPaths, cli);
+    }
     await chmod(view, 0o700);
     return view;
   } catch (error) {
@@ -274,7 +277,9 @@ async function run(): Promise<void> {
   const channel = process.argv[2];
   if (!channel) throw new Error("Sandbox channel directory is required.");
   const source = join(homedir(), ".propio");
-  const { flags } = parseCliArgs(process.argv.slice(3));
+  const args = process.argv.slice(3);
+  const { flags } = parseCliArgs(args);
+  const operational = args[0] !== "trace" && !flags.help && !flags.version;
   const view = await createSandboxConfigView(
     source,
     process.cwd(),
@@ -287,6 +292,7 @@ async function run(): Promise<void> {
       bashDefaultTimeoutMs: flags.bashTimeoutMs,
       streamIdleTimeoutMs: flags.streamIdleTimeoutMs,
     },
+    operational,
   );
   let broker: Awaited<ReturnType<typeof startCredentialBroker>> | undefined;
   const shutdown = new AbortController();
@@ -297,7 +303,8 @@ async function run(): Promise<void> {
   };
   try {
     const path = join(view, "providers.json");
-    const config = existsSync(path) ? loadSandboxConfig(path) : undefined;
+    const config =
+      operational && existsSync(path) ? loadSandboxConfig(path) : undefined;
     const accountId = config?.default
       ? subscriptionAccountId(resolveProvider(config))
       : undefined;

@@ -2180,8 +2180,9 @@ node benchmarks/outcomes/report.mjs run /tmp/cache-live-outcomes.json 2 --provid
 ```
 
 During the project-configuration rollout, the sandbox host validates the fixed
-workspace's `.propio/settings.json` before starting its broker, including when
-invoked with help or offline trace arguments. Native CLI project discovery remains
+workspace's `.propio/settings.json` before starting its broker for operational
+runs. Help, version and offline trace commands skip operational settings validation
+and omit settings from the filtered view. Native CLI project discovery remains
 inactive until the final integration slice. Sandbox user settings contain only
 validated runtime, permission and skill settings; opaque user fields are omitted.
 Configured skill roots must be available through the workspace or filtered user

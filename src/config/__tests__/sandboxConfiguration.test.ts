@@ -332,6 +332,7 @@ if (args.includes('--entrypoint')) console.log(${JSON.stringify(version)});
       `const fs = require('node:fs');
 if (process.env.FAKE_REJECT === 'true') process.exit(1);
 const channel = process.argv[2];
+fs.writeFileSync(process.env.FAKE_LOG+'.host', JSON.stringify(process.argv.slice(3)));
 fs.writeFileSync(channel+'/config-path', process.env.FAKE_VIEW);
 fs.writeFileSync(channel+'/ready', '');
 setInterval(()=>{},1000);
@@ -342,7 +343,8 @@ setInterval(()=>{},1000);
       join(bin, "node"),
       `#!/bin/bash
 if [[ "$1" = */sandboxHost.js ]]; then
-  exec '${process.execPath}' '${host}' "$2"
+  shift
+  exec '${process.execPath}' '${host}' "$@"
 fi
 exec '${process.execPath}' "$@"
 `,
@@ -358,21 +360,26 @@ exec '${process.execPath}' "$@"
           : "PROPIO_" +
             key.replace(/[A-Z]/g, (letter) => "_" + letter).toUpperCase(),
     );
-    const child = spawn("bash", [join(process.cwd(), "bin/propio-sandbox")], {
-      cwd: workspace,
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH}`,
-        HOME: join(source, ".."),
-        FAKE_LOG: log,
-        FAKE_VIEW: source,
-        FAKE_REJECT: String(reject),
-        AWS_ACCESS_KEY_ID: "excluded",
-        OPENAI_API_KEY: "",
-        ...Object.fromEntries(names.map((name) => [name, ""])),
+    const runtimeArgs = ["--max-iterations", "5"];
+    const child = spawn(
+      "bash",
+      [join(process.cwd(), "bin/propio-sandbox"), ...runtimeArgs],
+      {
+        cwd: workspace,
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          HOME: join(source, ".."),
+          FAKE_LOG: log,
+          FAKE_VIEW: source,
+          FAKE_REJECT: String(reject),
+          AWS_ACCESS_KEY_ID: "excluded",
+          OPENAI_API_KEY: "",
+          ...Object.fromEntries(names.map((name) => [name, ""])),
+        },
+        stdio: "ignore",
       },
-      stdio: "ignore",
-    });
+    );
     const code = await new Promise((resolve) => child.once("exit", resolve));
     expect(code).toBe(reject ? 1 : 0);
     const calls: string[][] = (await readFile(log, "utf8"))
@@ -382,6 +389,10 @@ exec '${process.execPath}' "$@"
     const run = calls.find((args) => args.includes("/app/dist/index.js"));
     if (reject) expect(run).toBeUndefined();
     else {
+      expect(JSON.parse(await readFile(log + ".host", "utf8"))).toEqual(
+        runtimeArgs,
+      );
+      expect(run?.slice(-2)).toEqual(runtimeArgs);
       for (const name of names) expect(run).toContain(name);
       expect(run?.some((arg) => arg.startsWith("AWS_"))).toBe(false);
       expect(run).not.toContain("OPENAI_API_KEY");
@@ -411,4 +422,22 @@ it("includes CLI timeout overrides in host validation", async () => {
     { bashDefaultTimeoutMs: 30000 },
   );
   cleanup.push(view);
+});
+
+it("omits invalid operational settings from nonoperational sandbox views", async () => {
+  const { source, workspace } = await fixture();
+  await writeFile(join(source, "settings.json"), "{bad");
+  await writeFile(join(workspace, ".propio", "settings.json"), "{bad");
+  const view = await createSandboxConfigView(
+    source,
+    workspace,
+    tmpdir(),
+    undefined,
+    undefined,
+    false,
+  );
+  await expect(readFile(join(view, "settings.json"))).rejects.toThrow();
+  await expect(
+    createSandboxConfigView(source, workspace, tmpdir()),
+  ).rejects.toThrow();
 });

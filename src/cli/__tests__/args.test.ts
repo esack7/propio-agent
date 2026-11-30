@@ -253,3 +253,16 @@ it("parses resume flags and forwards them to the sandbox", () => {
     "Choose either --continue or --resume <id>, not both.",
   ]);
 });
+
+it.each([
+  "--max-iterations",
+  "--max-retries",
+  "--bash-timeout-ms",
+  "--stream-idle-timeout-ms",
+])("forwards numeric sandbox override %s", (flag) => {
+  for (const args of [[flag, "5"], [flag + "=5"]]) {
+    expect(parseSandboxArgs(["--sandbox", ...args]).forwardedArgs).toEqual(
+      args,
+    );
+  }
+});

@@ -23,7 +23,12 @@ function createSandboxConfigView(source: string) {
   return createHostConfigView(source, process.cwd(), tmpdir());
 }
 
-function startSandboxHost(home: string, channel: string, cwd?: string) {
+function startSandboxHost(
+  home: string,
+  channel: string,
+  cwd?: string,
+  args: string[] = [],
+) {
   const host = spawn(
     process.execPath,
     [
@@ -31,6 +36,7 @@ function startSandboxHost(home: string, channel: string, cwd?: string) {
       fileURLToPath(import.meta.resolve("tsx")),
       fileURLToPath(new URL("../sandboxHost.ts", import.meta.url)),
       channel,
+      ...args,
     ],
     {
       cwd,
@@ -397,3 +403,37 @@ it("escapes untrusted project field names before printing host startup errors", 
     await rm(home, { recursive: true, force: true });
   }
 });
+
+it.each([["--help"], ["--version"], ["trace", "list"]])(
+  "starts nonoperational sandbox host for %p with invalid settings",
+  async (...args) => {
+    const home = await mkdtemp(join(tmpdir(), "propio-offline-host-"));
+    const channel = join(home, "channel");
+    const workspace = join(home, "workspace");
+    await mkdir(channel);
+    await mkdir(join(home, ".propio"));
+    await mkdir(join(workspace, ".propio"), { recursive: true });
+    await writeFile(join(home, ".propio/settings.json"), "{bad");
+    await writeFile(join(workspace, ".propio/settings.json"), "{bad");
+    const { host, exited, errors } = startSandboxHost(
+      home,
+      channel,
+      workspace,
+      args,
+    );
+    try {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if ((await readdir(channel)).includes("ready")) break;
+        await delay(50);
+      }
+      expect(errors()).toBe("");
+      expect(await readdir(channel)).toContain("ready");
+      const view = await readFile(join(channel, "config-path"), "utf8");
+      expect(await readdir(view)).not.toContain("settings.json");
+    } finally {
+      host.kill("SIGTERM");
+      await exited;
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
