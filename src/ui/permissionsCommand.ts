@@ -38,7 +38,11 @@ const USAGE = [
 ];
 
 const EFFECTS: readonly RuleEffect[] = ["deny", "ask", "allow"];
-const SOURCE_LABELS = { preset: "preset", user: "settings" } as const;
+const SOURCE_LABELS = {
+  preset: "preset",
+  user: "settings",
+  project: "project (read-only)",
+} as const;
 
 function ruleLines(overview: PermissionsOverview): string[] {
   const stored = overview.rules.filter((rule) => rule.source !== "session");
@@ -49,7 +53,11 @@ function ruleLines(overview: PermissionsOverview): string[] {
       .map(
         (rule) =>
           `  ${effect.padEnd(5)} ${visibleText(rule.rule)}  (${
-            SOURCE_LABELS[rule.source as keyof typeof SOURCE_LABELS]
+            rule.origin
+              ? visibleText(
+                  `${rule.origin.source} ${rule.origin.field} (read-only)`,
+                )
+              : SOURCE_LABELS[rule.source as keyof typeof SOURCE_LABELS]
           })`,
       ),
   );
