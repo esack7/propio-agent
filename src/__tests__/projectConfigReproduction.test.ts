@@ -281,6 +281,7 @@ it("activates project limits and denies in both CLI checkouts without leaking cr
     };
   `,
   );
+  const recordedFingerprints: string[][] = [];
   for (const name of ["alice-cli", "bob-cli"]) {
     const copy = checkout(name);
     fs.writeFileSync(
@@ -387,10 +388,17 @@ it("activates project limits and denies in both CLI checkouts without leaking cr
     const journals = files
       .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
       .map((entry) =>
-        fs.readFileSync(path.join(entry.path, entry.name), "utf8"),
+        fs.readFileSync(path.join(entry.parentPath, entry.name), "utf8"),
       )
       .join("\n");
     expect(journals).toContain("settingsFingerprint");
     expect(journals).not.toContain("credential-sentinel");
+    recordedFingerprints.push(
+      [
+        ...new Set(journals.match(/propio-settings\/v1:sha256:[a-f0-9]{64}/g)),
+      ].sort(),
+    );
   }
+  expect(recordedFingerprints[0]).toHaveLength(3);
+  expect(recordedFingerprints[1]).toEqual(recordedFingerprints[0]);
 }, 120000);
