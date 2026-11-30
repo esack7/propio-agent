@@ -76,14 +76,14 @@ export function createProjectPermissionStore(options: {
   readonly workspace: string;
   readonly home: string;
   readonly userSettingsPath: string;
-  readonly projectSettingsPath: string;
+  readonly projectSettingsPath?: string;
   readonly readOnlyReason?: string;
 }): ProjectPermissionStore {
   const sources = loadConfigurationSources(options);
   const selected = {
     ...options,
     userSettingsPath: sources.user!.source,
-    projectSettingsPath: sources.project!.source,
+    projectSettingsPath: sources.project?.source,
   };
   return new ProjectPermissionStore(
     new FilePermissionStore({

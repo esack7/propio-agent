@@ -121,10 +121,9 @@ import {
   createTerminalApprovalIo,
 } from "./ui/approvalPrompt.js";
 import { handlePermissionsCommand } from "./ui/permissionsCommand.js";
-import {
-  FilePermissionStore,
-  resolveSettingsLocation,
-} from "./config/permissionStore.js";
+import { resolveSettingsLocation } from "./config/permissionStore.js";
+import { createProjectPermissionStore } from "./config/projectPermissions.js";
+import { homedir } from "node:os";
 import { readHostPaths } from "./permissions/sandboxPaths.js";
 import { LOCAL_PERMISSION_OWNER } from "./permissions/toolPermissions.js";
 import {
@@ -1500,9 +1499,11 @@ async function createInitializedAgent(
     await prepareProviderStartup(providersConfig);
   if (label) process.stderr.write(`${label}\n`);
   const settingsLocation = resolveSettingsLocation();
-  const permissionStore = new FilePermissionStore({
+  const permissionStore = createProjectPermissionStore({
     owner: LOCAL_PERMISSION_OWNER,
-    filePath: settingsLocation.filePath,
+    workspace: process.cwd(),
+    home: homedir(),
+    userSettingsPath: settingsLocation.filePath,
     readOnlyReason: settingsLocation.readOnlyReason,
   });
   const agent = new agentModule.Agent({
