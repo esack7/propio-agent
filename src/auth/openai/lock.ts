@@ -1,11 +1,13 @@
 import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, type FileHandle } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { dirname, join, basename } from "node:path";
 import { checkPrivatePath, hasCode, privateDirectory } from "./secureFiles.js";
 
 // fcntl locks are process-owned: serialize locally BEFORE opening another fd.
-const owners = new Set<string>();
+// Retain the handle while an operation is pending: an otherwise unreachable
+// FileHandle can be collected and close the fd even while this process is alive.
+const owners = new Map<string, FileHandle | undefined>();
 
 export async function withCredentialLock<T>(
   path: string,
@@ -23,7 +25,7 @@ export async function withCredentialLock<T>(
   };
   path = join(await privateDirectory(dirname(path)), basename(path));
   while (owners.has(path)) await wait();
-  owners.add(path);
+  owners.set(path, undefined);
   let file;
   try {
     const { lock, unlock } = await import("os-lock");
@@ -32,6 +34,7 @@ export async function withCredentialLock<T>(
       constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW,
       0o600,
     );
+    owners.set(path, file);
     await checkPrivatePath(path);
     while (true) {
       signal?.throwIfAborted();

@@ -9,6 +9,15 @@ import { importPocAccount } from "../migration.js";
 import { ChatGptCredentialStore } from "../store.js";
 import { guidedOpenAiSetup } from "../setup.js";
 
+// Observe real native attempts; never replace cross-process exclusion with a stub.
+const nativeLock = jest.requireActual<typeof import("os-lock")>("os-lock");
+let onLockAttempt: (() => void) | undefined;
+jest.unstable_mockModule("os-lock", () => ({
+  ...nativeLock,
+  lock: (...args: Parameters<typeof nativeLock.lock>) =>
+    nativeLock.lock(...args).finally(() => onLockAttempt?.()),
+}));
+
 let directory: string;
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "propio-storage-test-"));
@@ -17,10 +26,14 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-function waitForOwnership(child: ChildProcess, token: string): Promise<void> {
+function waitForMessage(
+  child: ChildProcess,
+  token: string,
+  description: string,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
-      () => finish(new Error("Lock owner readiness timed out")),
+      () => finish(new Error(`Timed out waiting for ${description}`)),
       5000,
     );
     const onMessage = (message: unknown) => {
@@ -29,7 +42,7 @@ function waitForOwnership(child: ChildProcess, token: string): Promise<void> {
     const onError = (error: Error) => finish(error);
     const onExit = (code: number | null, signal: string | null) =>
       finish(
-        new Error(`Lock owner exited before readiness: ${code}/${signal}`),
+        new Error(`Child exited before ${description}: ${code}/${signal}`),
       );
     function finish(error?: Error) {
       clearTimeout(timer);
@@ -62,10 +75,17 @@ async function stopOwner(child: ChildProcess): Promise<void> {
   });
 }
 
-function spawnOwner(script: string) {
+function spawnOwner(script: string, exposeGc = false) {
   return spawn(
     process.execPath,
-    ["--import", "tsx", "--input-type=module", "-e", script],
+    [
+      ...(exposeGc ? ["--expose-gc"] : []),
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "-e",
+      script,
+    ],
     {
       stdio: ["ignore", "ignore", "inherit", "ipc"],
     },
@@ -75,50 +95,76 @@ function spawnOwner(script: string) {
 it("does not treat startup output or unrelated IPC as lock ownership", async () => {
   const child = spawnOwner(`console.log('locked'); process.send('startup');`);
   try {
-    await expect(waitForOwnership(child, "owned")).rejects.toThrow(
-      "exited before readiness",
-    );
+    await expect(
+      waitForMessage(child, "owned", "lock ownership"),
+    ).rejects.toThrow("exited before lock ownership");
   } finally {
     await stopOwner(child);
   }
 });
 
-it("serializes independent OS processes and releases a killed owner without age or PID inference", async () => {
-  const path = join(directory, "process.lock");
-  const token = randomUUID();
-  // Pass the path literally: readiness also proves the exact target was locked,
-  // independently of eval/loader argv conventions across Node versions.
-  const script = `import { withCredentialLock } from ${JSON.stringify(new URL("../lock.ts", import.meta.url).href)}; await withCredentialLock(${JSON.stringify(path)},async()=>{process.send(${JSON.stringify(token)});setInterval(()=>{},1000);await new Promise(()=>{});});`;
-  const child = spawnOwner(script);
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await waitForOwnership(child, token);
-    const operation = jest.fn(async () => "unexpected");
-    const blocked = withCredentialLock(path, operation, controller.signal);
-    timer = setTimeout(() => controller.abort(), 150);
-    await expect(blocked).rejects.toMatchObject({ name: "AbortError" });
-    expect(operation).not.toHaveBeenCalled();
-    await stopOwner(child);
-    const recovery = new AbortController();
-    const recoveryTimer = setTimeout(() => recovery.abort(), 3000);
+it.each([false, true])(
+  "serializes independent OS processes and releases a killed owner (forced GC: %s)",
+  async (forceGc) => {
+    const path = join(directory, "process.lock");
+    const token = randomUUID();
+    const gcToken = randomUUID();
+    // Pass the path literally: readiness also proves the exact target was locked,
+    // independently of eval/loader argv conventions across Node versions.
+    const tick = forceGc
+      ? `global.gc();process.send(${JSON.stringify(gcToken)});`
+      : "";
+    const script = `import { withCredentialLock } from ${JSON.stringify(new URL("../lock.ts", import.meta.url).href)}; await withCredentialLock(${JSON.stringify(path)},async()=>{process.send(${JSON.stringify(token)});setInterval(()=>{${tick}},${forceGc ? 25 : 1000});await new Promise(()=>{});});`;
+    const child = spawnOwner(script, forceGc);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      expect(
-        await withCredentialLock(
-          path,
-          async () => "recovered",
-          recovery.signal,
-        ),
-      ).toBe("recovered");
+      await waitForMessage(child, token, "lock ownership");
+      if (forceGc) {
+        // Let several explicit collections and event-loop turns run while the
+        // callback stays pending. The owner must retain the actual FileHandle.
+        for (let cycle = 0; cycle < 3; cycle++)
+          await waitForMessage(child, gcToken, "forced GC tick");
+      }
+      expect(child.exitCode).toBeNull();
+      expect(child.signalCode).toBeNull();
+      const operation = jest.fn(async () => "unexpected");
+      const attempted = jest.fn(() => {
+        // Start cancellation only after a real native attempt has settled;
+        // slow setup must not let an untested contender pass by aborting early.
+        timer ??= setTimeout(() => controller.abort(), 150);
+      });
+      onLockAttempt = attempted;
+      const blocked = withCredentialLock(path, operation, controller.signal);
+      await expect(blocked).rejects.toMatchObject({ name: "AbortError" });
+      expect(attempted).toHaveBeenCalled();
+      expect(operation).not.toHaveBeenCalled();
+      onLockAttempt = undefined;
+      expect(child.exitCode).toBeNull();
+      expect(child.signalCode).toBeNull();
+      await stopOwner(child);
+      const recovery = new AbortController();
+      const recoveryTimer = setTimeout(() => recovery.abort(), 3000);
+      try {
+        expect(
+          await withCredentialLock(
+            path,
+            async () => "recovered",
+            recovery.signal,
+          ),
+        ).toBe("recovered");
+      } finally {
+        clearTimeout(recoveryTimer);
+      }
     } finally {
-      clearTimeout(recoveryTimer);
+      onLockAttempt = undefined;
+      clearTimeout(timer);
+      controller.abort();
+      await stopOwner(child);
     }
-  } finally {
-    clearTimeout(timer);
-    controller.abort();
-    await stopOwner(child);
-  }
-}, 15000);
+  },
+  15000,
+);
 
 it("migrates under both protocols, retains registration/host and retires only the selected source", async () => {
   const sourceDirectory = join(directory, "poc");
