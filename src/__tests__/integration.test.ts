@@ -133,6 +133,7 @@ describe("Agent Integration Tests", () => {
           {
             name: "anthropic",
             type: "anthropic",
+            apiKey: "fixture-anthropic-key",
             models: [
               {
                 name: "Claude",

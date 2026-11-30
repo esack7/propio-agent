@@ -34,6 +34,7 @@ export const testProvidersConfig: ProvidersConfig = {
     {
       name: "anthropic",
       type: "anthropic",
+      apiKey: "fixture-anthropic-key",
       models: [
         {
           name: "Claude 3.5 Sonnet",
