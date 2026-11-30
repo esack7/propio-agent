@@ -202,7 +202,9 @@ describe("presets", () => {
 
     expect(policy.describe()).toEqual({
       preset: "ask",
+      presetSource: "default",
       mode: "ask",
+      modeSource: "default",
       rules: [],
     });
     expect(outcomes(policy)).toEqual(expected.ask);
@@ -774,7 +776,9 @@ describe("editing stored rules", () => {
 
     expect(policy.describe()).toEqual({
       preset: "ask",
+      presetSource: "default",
       mode: "ask",
+      modeSource: "default",
       rules: [],
     });
     expect(policy.evaluate(CALLS.bash).outcome).toBe("ask");
@@ -839,7 +843,12 @@ describe("owner scopes", () => {
       deny: ["bash"],
     });
     expect((await create("bob")).describe().rules).toEqual([
-      { effect: "deny", rule: "bash", source: "user" },
+      {
+        effect: "deny",
+        rule: "bash",
+        source: "user",
+        origin: { source: "user settings", field: "/permissions/deny/0" },
+      },
     ]);
 
     const request = asked(carol.evaluate(CALLS.bash));
@@ -1239,7 +1248,12 @@ describe("store reads that overlap writes", () => {
       rule: "bash",
     });
     expect(policy.describe().rules).toEqual([
-      { effect: "deny", rule: "bash", source: "user" },
+      {
+        effect: "deny",
+        rule: "bash",
+        source: "user",
+        origin: { source: "user settings", field: "/permissions/deny/0" },
+      },
     ]);
   });
 

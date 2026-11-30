@@ -37,7 +37,7 @@ describe("/permissions", () => {
   let permissions: ToolPermissions;
   let changes: number;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     workspace = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "propio-permcmd-")),
     );
@@ -57,6 +57,9 @@ describe("/permissions", () => {
         changes += 1;
       },
     });
+    // Establish the initial applied configuration before observing edits.
+    await permissions.refresh();
+    changes = 0;
   });
 
   afterEach(() => {
