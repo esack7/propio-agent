@@ -85,6 +85,86 @@ describe("file-backed explicit sources", () => {
   });
   afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
 
+  it("keeps home-equals-workspace settings user-owned on reload", async () => {
+    write(userPath, { allow: ["read"], preset: "bypass" });
+    const selected = createProjectPermissionStore({
+      owner: "local",
+      workspace: directory,
+      home: directory,
+      userSettingsPath: userPath,
+      projectSettingsPath: userPath,
+    });
+    expect(await selected.load("local")).toMatchObject({
+      allow: ["read"],
+      preset: "bypass",
+      constraints: [],
+    });
+    write(userPath, { allow: ["read"], deny: ["write"] });
+    expect(await selected.load("local")).toMatchObject({
+      allow: ["read"],
+      deny: ["write"],
+      constraints: [],
+    });
+  });
+
+  it.each(["turn", "approval"] as const)(
+    "reloads an initially duplicate project alias at the %s boundary",
+    async (boundary) => {
+      const home = path.join(directory, "home");
+      const workspace = path.join(directory, "checkout");
+      fs.mkdirSync(path.join(home, ".propio"), { recursive: true });
+      fs.mkdirSync(path.join(workspace, ".propio"), { recursive: true });
+      const user = path.join(home, ".propio/settings.json");
+      const project = path.join(workspace, ".propio/settings.json");
+      write(user, { allow: ["read"] });
+      fs.symlinkSync(user, project);
+      const selected = createProjectPermissionStore({
+        owner: "local",
+        workspace: path.relative(process.cwd(), workspace),
+        home: path.relative(process.cwd(), home),
+        userSettingsPath: user,
+        projectSettingsPath: ".propio/settings.json",
+      });
+      expect((await selected.load("local")).constraints).toEqual([]);
+      const policy = await PolicyEngine.create({
+        store: selected,
+        owner: "local",
+        workspaceRoot: workspace,
+      });
+      const pending = policy.evaluate(request);
+      if (pending.outcome !== "ask") throw new Error("expected ask");
+      fs.unlinkSync(project);
+      write(project, { deny: ["bash", "write"] });
+      const previousCwd = process.cwd();
+      try {
+        process.chdir(home);
+        if (boundary === "approval") {
+          expect(
+            (
+              await policy.answer({
+                requestId: pending.request.id,
+                decision: "allow_once",
+              })
+            ).outcome,
+          ).toBe("deny");
+        } else {
+          await policy.reload();
+          expect(policy.evaluate(request).outcome).toBe("deny");
+        }
+        expect((await selected.load("local")).constraints).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ rule: "write", source: project }),
+          ]),
+        );
+      } finally {
+        process.chdir(previousCwd);
+      }
+      expect(JSON.parse(fs.readFileSync(user, "utf8"))).toEqual({
+        permissions: { allow: ["read"] },
+      });
+    },
+  );
+
   it.each([
     {
       runtime: { bashMaxTimeoutMs: 60000 },

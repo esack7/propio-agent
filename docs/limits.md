@@ -91,9 +91,8 @@ If a real run is misbehaving, the dial that matters most is **`maxIterations`** 
 
 ### Settings resolver validation
 
-The runtime compatibility loader still reads only user settings; automatic project
-settings discovery is not enabled yet. The shared resolver accepts explicit
-user/project sources for staged integrations. It validates every supplied layer
+The CLI discovers settings in the fixed startup workspace. The shared resolver
+also accepts explicit user/project sources for embedded integrations. It validates every supplied layer
 before merging, including fields hidden by overrides. Managed namespaces reject
 unknown fields; unrelated user root fields remain opaque. Errors name the source
 and JSON field path without printing values. Missing files are empty settings;
@@ -115,3 +114,18 @@ and deduplicates roots retaining the last occurrence, and confines project roots
 (including symlink targets) to the fixed workspace. Missing default roots are
 empty discovery. Project permissions add ask/deny contributions; empty arrays
 never clear user rules. Capture and global-install controls remain user-only.
+
+## Project settings validation and lifecycle
+
+CLI runtime settings also resolve from `<workspace>/.propio/settings.json`.
+See [configuration](configuration-consumers.md) for precedence and ownership.
+Runtime numbers must be finite integers. `maxIterations`, `bashDefaultTimeoutMs`
+and `bashMaxTimeoutMs` must be positive; other counts/caps may be zero.
+Booleans must be actual JSON booleans; capture is `standard` or `full` and is
+user-only. Bash default timeout cannot exceed maximum. Retry budgets of zero
+permit no retries; stream idle timeout zero disables the idle deadline. Other
+zero caps retain their existing empty-budget/disabled-threshold semantics and do
+not imply unlimited execution. Runtime file changes apply after restart;
+permission changes apply at turn/approval boundaries. Invalid shadowed values and
+empty numeric/boolean environment inputs are errors, including an internally
+conflicting environment timeout pair even if CLI overrides it.

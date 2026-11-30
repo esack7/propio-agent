@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import { InMemoryPermissionStore } from "../policy/index.js";
 import type {
   OwnerScope,
@@ -46,6 +47,14 @@ export class ProjectPermissionStore implements PermissionStore {
     );
     return {
       ...user,
+      ruleOrigins: Object.fromEntries(
+        Object.entries(snapshot.ruleOrigins).flatMap(([rule, origins]) => {
+          const origin = origins.find((entry) => entry.scope === "user");
+          return origin
+            ? [[rule, { source: origin.source, field: origin.field }]]
+            : [];
+        }),
+      ),
       constraints: [...(user.constraints ?? []), ...constraints],
     };
   }
@@ -64,9 +73,11 @@ export class ProjectPermissionStore implements PermissionStore {
       owner,
       (current) => {
         const snapshot = this.snapshot();
-        const { constraints: _constraints, ...next } = change(
-          this.compose(current, snapshot),
-        );
+        const {
+          constraints: _constraints,
+          ruleOrigins: _ruleOrigins,
+          ...next
+        } = change(this.compose(current, snapshot));
         return next;
       },
       options,
@@ -93,12 +104,18 @@ export function createProjectPermissionStore(options: {
   readonly application?: Readonly<Partial<RuntimeConfig>>;
 }): ProjectPermissionStore {
   const application = options.application && { ...options.application };
-  const sources = loadConfigurationSources(options);
+  const workspace = path.resolve(options.workspace);
   const selected = {
     ...options,
-    userSettingsPath: sources.user!.source,
-    projectSettingsPath: sources.project?.source,
+    workspace,
+    home: path.resolve(options.home),
+    userSettingsPath: path.resolve(workspace, options.userSettingsPath),
+    projectSettingsPath:
+      options.projectSettingsPath === undefined
+        ? undefined
+        : path.resolve(workspace, options.projectSettingsPath),
   };
+  loadConfigurationSources(selected);
   return new ProjectPermissionStore(
     new FilePermissionStore({
       owner: options.owner,

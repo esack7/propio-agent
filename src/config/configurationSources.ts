@@ -4,6 +4,7 @@ import {
   sandboxSkillRoot,
 } from "./sandboxRoots.js";
 import * as fs from "node:fs";
+import { readHostPaths } from "../permissions/sandboxPaths.js";
 import * as path from "node:path";
 import {
   ConfigurationError,
@@ -21,7 +22,7 @@ interface SourceOptions {
   readonly userSettingsPath?: string;
   /** Existing user MCP source; never a project server definition. */
   readonly userMcpPath?: string;
-  /** Explicit opt-in only; CLI discovery is intentionally inactive. */
+  /** Selected project file, fixed by the caller at startup. */
   readonly projectSettingsPath?: string;
 }
 function readSettings(filePath: string): SettingsSource {
@@ -59,6 +60,33 @@ function readSettings(filePath: string): SettingsSource {
   }
 }
 
+function sourceIdentity(file: string): string {
+  try {
+    return fs.realpathSync(file);
+  } catch {
+    return path.resolve(file);
+  }
+}
+function sameSettings(options: SourceOptions): boolean {
+  if (!options.userSettingsPath || !options.projectSettingsPath) return false;
+  if (
+    sourceIdentity(
+      path.resolve(options.workspace, options.userSettingsPath),
+    ) ===
+    sourceIdentity(path.resolve(options.workspace, options.projectSettingsPath))
+  )
+    return true;
+  const host =
+    process.env.IS_SANDBOX === "true" ? readHostPaths(process.env) : undefined;
+  return (
+    host !== undefined &&
+    host.workspace === host.home &&
+    path.resolve(options.projectSettingsPath) ===
+      "/workspace/.propio/settings.json" &&
+    path.resolve(options.userSettingsPath) === "/app/.propio/settings.json"
+  );
+}
+
 /** Read only explicitly selected files. Relative source paths are anchored once. */
 export function loadConfigurationSources(
   options: SourceOptions,
@@ -73,7 +101,7 @@ export function loadConfigurationSources(
         ? undefined
         : readSettings(path.resolve(workspace, options.userSettingsPath)),
     project:
-      options.projectSettingsPath === undefined
+      options.projectSettingsPath === undefined || sameSettings(options)
         ? undefined
         : readSettings(path.resolve(workspace, options.projectSettingsPath)),
   };
@@ -149,7 +177,7 @@ function skillRoots(
       validateProjectRoot(input.workspace, canonical, source, field);
     return {
       source: scope,
-      skillRoot: canonical,
+      skillRoot: roots === undefined ? root : canonical,
       origin: { scope, source, field },
       explicit: roots !== undefined,
     };
@@ -184,7 +212,11 @@ export function loadConfigurationSnapshot(
     (root, index) =>
       !roots
         .slice(index + 1)
-        .some((other) => other.skillRoot === root.skillRoot),
+        .some(
+          (other) =>
+            canonicalRoot(other.skillRoot, false, "", "") ===
+            canonicalRoot(root.skillRoot, false, "", ""),
+        ),
   );
   return Object.freeze({
     ...snapshot,
@@ -216,6 +248,7 @@ function readMcpSnapshot(filePath: string): McpConfigFile {
   try {
     config = validateMcpConfig(data);
   } catch {
+    diagnoseMcp(filePath, data);
     throw new ConfigurationError(
       filePath,
       "/mcpServers",
@@ -230,4 +263,40 @@ function freezeMcp<T>(value: T): T {
     Object.freeze(value);
   }
   return value;
+}
+
+/** Validate entries under a fixed alias so diagnostics never echo private values. */
+function diagnoseMcp(filePath: string, data: unknown): void {
+  if (!data || typeof data !== "object" || !("mcpServers" in data)) return;
+  const servers = data.mcpServers;
+  if (!servers || typeof servers !== "object" || Array.isArray(servers)) return;
+  for (const [name, entry] of Object.entries(servers)) {
+    diagnoseMcpEntry(filePath, name, entry);
+  }
+}
+function diagnoseMcpEntry(
+  filePath: string,
+  name: string,
+  entry: unknown,
+): void {
+  try {
+    validateMcpConfig({ mcpServers: { selected: entry } });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const field = [
+      "command",
+      "args",
+      "env",
+      "enabled",
+      "transport",
+      "tools",
+      "url",
+    ].find((key) => message.includes(`"${key}"`));
+    const pointer = name.replace(/~/g, "~0").replace(/\//g, "~1");
+    throw new ConfigurationError(
+      filePath,
+      `/mcpServers/${pointer}${field ? `/${field}` : ""}`,
+      "invalid MCP configuration",
+    );
+  }
 }

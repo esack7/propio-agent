@@ -259,12 +259,13 @@ describe("applied file settings", () => {
   });
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  function snapshot() {
+  function snapshot(userMcpPath?: string) {
     return loadConfigurationSnapshot({
       workspace,
       home,
       userSettingsPath,
       projectSettingsPath,
+      userMcpPath,
     });
   }
   function store() {
@@ -363,97 +364,102 @@ describe("applied file settings", () => {
     ).toBe(original);
   });
 
-  test("Agent revisions record applied permissions while runtime file edits wait for restart", async () => {
-    const recoveryFailures: Error[] = [];
-    const events: Array<{ type: string; payload: unknown }> = [];
-    const startup = snapshot();
-    const agent = createTestAgent(new ToolCallMockProvider("unused"), {
-      onRecoveryCheckpointFailure: (error) => recoveryFailures.push(error),
-      configurationSnapshot: startup,
-      sessionsDir: path.join(root, "sessions"),
-      permissions: { store: store() },
-      createTraceRun: (identity) => ({
-        recorder: {
-          identity,
-          record: (event) => {
-            events.push(event);
+  test.each([false, true])(
+    "Agent revisions record applied permissions while runtime file edits wait for restart (selected MCP: %s)",
+    async (selectedMcp) => {
+      const recoveryFailures: Error[] = [];
+      const events: Array<{ type: string; payload: unknown }> = [];
+      const userMcpPath = path.join(home, ".propio/mcp.json");
+      fs.writeFileSync(userMcpPath, '{"mcpServers":{}}');
+      const startup = snapshot(selectedMcp ? userMcpPath : undefined);
+      const agent = createTestAgent(new ToolCallMockProvider("unused"), {
+        onRecoveryCheckpointFailure: (error) => recoveryFailures.push(error),
+        configurationSnapshot: startup,
+        sessionsDir: path.join(root, "sessions"),
+        permissions: { store: store() },
+        createTraceRun: (identity) => ({
+          recorder: {
+            identity,
+            record: (event) => {
+              events.push(event);
+            },
           },
-        },
-      }),
-    });
-    await agent.streamChat(userSubmission("first"), () => {});
-    const configurations = () =>
-      events.flatMap((event) => {
-        const payload = event.payload as {
-          configuration?: {
-            revisionId: string;
-            fingerprint: string;
-            settingsFingerprint?: string;
-            settingsSources: Record<string, unknown>;
-            sources: { mcp: string };
-          };
-        };
-        return payload.configuration?.settingsFingerprint
-          ? [payload.configuration]
-          : [];
+        }),
       });
-    const first = configurations().at(-1)!;
-    expect(first.sources.mcp).toBe("settings");
-    expect(first.settingsSources["/permissions/preset"]).toMatchObject({
-      scope: "user",
-    });
-    fs.writeFileSync(
-      projectSettingsPath,
-      '{"runtime":{"maxIterations":99},"skills":{"roots":[]}}',
-    );
-    fs.writeFileSync(
-      userSettingsPath,
-      '{"permissions":{"preset":"read-only"}}',
-    );
-    await agent.streamChat(userSubmission("second"), () => {});
-    const second = configurations().at(-1)!;
-    expect(second.settingsFingerprint).not.toBe(first.settingsFingerprint);
-    expect(second.revisionId).not.toBe(first.revisionId);
-    expect(second.fingerprint).toMatch(/^sha256:/);
-    const appliedPermissions = new ToolPermissions({
-      workspaceRoot: workspace,
-      store: store(),
-    });
-    await appliedPermissions.refresh();
-    const expected = settingsProvenance({
-      ...base,
-      workspace,
-      home,
-      snapshot: startup,
-      runtime: startup.runtime,
-      roots: startup.skillRoots,
-      permissions: appliedPermissions.appliedSettings(),
-    });
-    expect(second.settingsFingerprint).toBe(expected.settingsFingerprint);
-    expect(JSON.stringify(events)).not.toContain("credential-one");
-    fs.writeFileSync(userSettingsPath, "{");
-    await expect(
-      agent.streamChat(userSubmission("failed"), () => {}, {}),
-    ).rejects.toThrow();
-    expect(events.some((event) => event.type === "turn_failed")).toBe(true);
-    expect(recoveryFailures).toEqual([]);
-    const journals = fs
-      .readdirSync(path.join(root, "sessions"))
-      .filter(
-        (name) => name.startsWith("recovery-") && name.endsWith(".jsonl"),
+      await agent.streamChat(userSubmission("first"), () => {});
+      const configurations = () =>
+        events.flatMap((event) => {
+          const payload = event.payload as {
+            configuration?: {
+              revisionId: string;
+              fingerprint: string;
+              settingsFingerprint?: string;
+              settingsSources: Record<string, unknown>;
+              sources: { mcp: string };
+            };
+          };
+          return payload.configuration?.settingsFingerprint
+            ? [payload.configuration]
+            : [];
+        });
+      const first = configurations().at(-1)!;
+      expect(first.sources.mcp).toBe(selectedMcp ? "settings" : "default");
+      expect(first.settingsSources["/permissions/preset"]).toMatchObject({
+        scope: "user",
+      });
+      fs.writeFileSync(
+        projectSettingsPath,
+        '{"runtime":{"maxIterations":99},"skills":{"roots":[]}}',
       );
-    expect(journals.length).toBeGreaterThan(0);
-    expect(
-      journals
-        .map((name) =>
-          fs.readFileSync(path.join(root, "sessions", name), "utf8"),
-        )
-        .join("\n"),
-    ).toContain("failed");
-    expect(events.filter((event) => event.type === "run_started")).toHaveLength(
-      3,
-    );
-  });
+      fs.writeFileSync(
+        userSettingsPath,
+        '{"permissions":{"preset":"read-only"}}',
+      );
+      await agent.streamChat(userSubmission("second"), () => {});
+      const second = configurations().at(-1)!;
+      expect(second.settingsFingerprint).not.toBe(first.settingsFingerprint);
+      expect(second.revisionId).not.toBe(first.revisionId);
+      expect(second.fingerprint).toMatch(/^sha256:/);
+      const appliedPermissions = new ToolPermissions({
+        workspaceRoot: workspace,
+        store: store(),
+      });
+      await appliedPermissions.refresh();
+      const expected = settingsProvenance({
+        ...base,
+        workspace,
+        home,
+        snapshot: startup,
+        runtime: startup.runtime,
+        roots: startup.skillRoots,
+        permissions: appliedPermissions.appliedSettings(),
+      });
+      expect(second.settingsFingerprint).toBe(expected.settingsFingerprint);
+      expect(JSON.stringify(events)).not.toContain("credential-one");
+      fs.writeFileSync(userSettingsPath, "{");
+      await expect(
+        agent.streamChat(userSubmission("failed"), () => {}, {}),
+      ).rejects.toThrow();
+      expect(events.some((event) => event.type === "turn_failed")).toBe(true);
+      expect(recoveryFailures).toEqual([]);
+      const journals = fs
+        .readdirSync(path.join(root, "sessions"))
+        .filter(
+          (name) => name.startsWith("recovery-") && name.endsWith(".jsonl"),
+        );
+      expect(journals.length).toBeGreaterThan(0);
+      expect(
+        journals
+          .map((name) =>
+            fs.readFileSync(path.join(root, "sessions", name), "utf8"),
+          )
+          .join("\n"),
+      ).toContain("failed");
+      expect(
+        events.filter((event) => event.type === "run_started"),
+      ).toHaveLength(3);
+    },
+  );
   test("session import revises restored and cleared grants before requests", async () => {
     const events: Array<{ type: string; payload: unknown }> = [];
     const provider = new ToolCallMockProvider("unused");

@@ -183,3 +183,35 @@ it("resolves linked settings logically, expands home and rejects symlink escapes
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it.each([false, true])(
+  "loads a home workspace only as user settings (alias=%s)",
+  (alias) => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "home-workspace-"));
+    try {
+      const home = path.join(base, "home");
+      fs.mkdirSync(path.join(home, ".propio"), { recursive: true });
+      fs.writeFileSync(
+        path.join(home, ".propio/settings.json"),
+        JSON.stringify({
+          unrelated: "private",
+          runtime: { traceCaptureLevel: "standard" },
+          permissions: { preset: "bypass", allow: ["read"] },
+        }),
+      );
+      const workspace = alias ? path.join(base, "alias") : home;
+      if (alias) fs.symlinkSync(home, workspace);
+      const snapshot = loadConfigurationSnapshot({
+        workspace,
+        home,
+        userSettingsPath: path.join(home, ".propio/settings.json"),
+        projectSettingsPath: path.join(workspace, ".propio/settings.json"),
+      });
+      expect(snapshot.permissions.allow).toEqual(["read"]);
+      expect(snapshot.permissions.preset).toBe("bypass");
+      expect(snapshot.origins.traceCaptureLevel.scope).toBe("user");
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  },
+);

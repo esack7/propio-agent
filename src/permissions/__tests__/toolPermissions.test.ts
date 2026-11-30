@@ -230,6 +230,27 @@ describe("ask mode (a2)", () => {
 });
 
 describe("workspace confinement", () => {
+  it("enforces home-relative denies through a symlinked home under bypass", async () => {
+    const logicalHome = path.join(root, "home-alias");
+    fs.symlinkSync(outside, logicalHome);
+    const policy = permissions(
+      { homeDir: logicalHome, preset: "bypass" },
+      { deny: ["read(~/secret.txt)"] },
+    );
+
+    expect(policy.effectivePathBases().home).toBe(outside);
+    for (const home of [logicalHome, outside]) {
+      expect(
+        await policy.authorize(call.read(path.join(home, "secret.txt"))),
+      ).toMatchObject({ allowed: false, rule: "read(~/secret.txt)" });
+    }
+  });
+
+  it("retains a missing explicit home for permission path bases", () => {
+    const homeDir = path.join(root, "missing-home");
+    expect(permissions({ homeDir }).effectivePathBases().home).toBe(homeDir);
+  });
+
   it("asks before reading outside the workspace", async () => {
     const channel = scriptedChannel("deny");
     const policy = permissions({ approvalChannel: channel });
@@ -321,13 +342,38 @@ describe("without an approval channel (a8)", () => {
         rule: NON_INTERACTIVE_RULE,
       });
       expect(decision.reason).toContain(
-        `change or remove the ask rule ${JSON.stringify(rule)} (permissions.ask in ~/.propio/settings.json)`,
+        `change or remove the ask rule ${JSON.stringify(rule)} ("user settings" /permissions/ask/0)`,
       );
       // An ask rule beats allow rules and presets, so neither is offered.
       expect(decision.reason).not.toContain("permissions.allow");
       expect(decision.reason).not.toContain("--permissions");
     },
   );
+
+  it("names the project source and field for a headless ask", async () => {
+    const source = path.join(workspace, ".propio/settings.json");
+    const settings: PermissionSettings = {
+      allow: [],
+      ask: [],
+      deny: [],
+      constraints: [
+        { effect: "ask", rule: "bash", source, field: "/permissions/ask/0" },
+      ],
+    };
+    const policy = permissions({
+      preset: "bypass",
+      store: {
+        load: async () => settings,
+        update: async () => settings,
+      },
+    });
+    const decision = await policy.authorize(call.bash());
+    expect(decision.allowed).toBe(false);
+    expect(decision.reason).toContain(
+      `${JSON.stringify(source)} /permissions/ask/0`,
+    );
+    expect(decision.reason).not.toContain("~/.propio/settings.json");
+  });
 
   it("what the ask-rule guidance rules out really does not help", async () => {
     // The allow rule and the bypass preset the mode-default message suggests.

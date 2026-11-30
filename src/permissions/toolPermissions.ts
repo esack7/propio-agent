@@ -136,11 +136,12 @@ function denied(
 function nonInteractiveGuidance(
   request: ApprovalRequest,
   askRule: string | undefined,
+  origin?: { readonly source: string; readonly field: string },
 ): string {
   if (askRule !== undefined) {
     return (
       "Run interactively to approve it, or change or remove the ask rule " +
-      `${JSON.stringify(askRule)} (permissions.ask in ~/.propio/settings.json); ` +
+      `${JSON.stringify(askRule)} (${origin ? `${JSON.stringify(origin.source)} ${origin.field}` : "permissions.ask in ~/.propio/settings.json"}); ` +
       "an allow rule or a preset does not override an ask rule."
     );
   }
@@ -166,6 +167,7 @@ export class ToolPermissions {
   private readonly store: PermissionStore;
   private readonly workspaceRoot: string;
   private readonly toolWorkspaceRoot: string;
+  private readonly homeDir: string;
   private readonly translatePath?: (resolvedPath: string) => string;
   private channel?: ApprovalChannel;
   private enginePromise?: Promise<PolicyEngine>;
@@ -180,6 +182,15 @@ export class ToolPermissions {
     this.toolWorkspaceRoot = options.workspaceRoot ?? process.cwd();
     this.workspaceRoot = fs.realpathSync(this.toolWorkspaceRoot);
     const hostPaths = options.sandbox?.hostPaths;
+    const nativeHome = options.homeDir ?? os.homedir();
+    this.homeDir = nativeHome;
+    if (!hostPaths) {
+      try {
+        this.homeDir = fs.realpathSync(nativeHome);
+      } catch {
+        // Embedded callers may supply a home that does not exist yet.
+      }
+    }
     this.translatePath = hostPaths
       ? createHostPathTranslator(
           sandboxMounts(
@@ -204,10 +215,7 @@ export class ToolPermissions {
     return {
       workspace:
         this.options.sandbox?.hostPaths?.workspace ?? this.workspaceRoot,
-      home:
-        this.options.sandbox?.hostPaths?.home ??
-        this.options.homeDir ??
-        os.homedir(),
+      home: this.options.sandbox?.hostPaths?.home ?? this.homeDir,
     };
   }
 
@@ -480,7 +488,15 @@ export class ToolPermissions {
           rule: NON_INTERACTIVE_RULE,
           reason:
             `approval required (${request.reason}); not available in non-interactive mode. ` +
-            nonInteractiveGuidance(request, askRule),
+            nonInteractiveGuidance(
+              request,
+              askRule,
+              engine
+                .describe()
+                .rules.find(
+                  (entry) => entry.effect === "ask" && entry.rule === askRule,
+                )?.origin,
+            ),
           actor: "application",
           source: "mode",
         },
@@ -521,10 +537,7 @@ export class ToolPermissions {
       // rules, grants, and what the operator is shown all agree.
       workspaceRoot:
         this.options.sandbox?.hostPaths?.workspace ?? this.workspaceRoot,
-      homeDir:
-        this.options.sandbox?.hostPaths?.home ??
-        this.options.homeDir ??
-        os.homedir(),
+      homeDir: this.options.sandbox?.hostPaths?.home ?? this.homeDir,
       preset: this.options.preset,
       mode: this.options.mode,
     }).then(

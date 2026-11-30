@@ -1,6 +1,6 @@
 /**
  * RuntimeConfig: Single source of truth for all operational limits.
- * Merges (in precedence): CLI flags > env vars > ~/.propio/settings.json > in-code defaults.
+ * Merges (in precedence): CLI/application > environment > project > user settings > in-code defaults.
  *
  * Environment variable naming convention: PROPIO_* (e.g., PROPIO_MAX_ITERATIONS).
  */

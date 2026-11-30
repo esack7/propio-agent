@@ -139,13 +139,14 @@ done
 # sees the project at /workspace, so it is told the project's and the home
 # directory's host paths to judge files by the names the rules use.
 HOST_WORKSPACE="$(pwd -P)"
+HOST_HOME="$(cd "$HOME" && pwd -P)"
 
 # Run agent in Docker container with dynamic volume mounts
 compose run --rm \
   "${ENV_FLAGS[@]}" \
   "${BROKER_FLAGS[@]}" \
   -e "PROPIO_SANDBOX_HOST_WORKSPACE=$HOST_WORKSPACE" \
-  -e "PROPIO_SANDBOX_HOST_HOME=$HOME" \
+  -e "PROPIO_SANDBOX_HOST_HOME=$HOST_HOME" \
   -v "$(pwd):/workspace" \
   -v "$CONFIG_VIEW:/app/.propio:ro" \
   agent node /app/dist/index.js "$@"

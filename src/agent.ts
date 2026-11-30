@@ -378,7 +378,7 @@ function initialMcpOrigin(options: {
   configurationSnapshot?: ConfigurationSnapshot;
 }): AgentConfigurationValueSource {
   if (options.mcpConfig || options.mcpConfigPath) return "application";
-  return options.configurationSnapshot ? "settings" : "default";
+  return options.configurationSnapshot?.mcp ? "settings" : "default";
 }
 
 function resolveInitialConfigurationOrigins(

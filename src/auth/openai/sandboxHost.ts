@@ -185,12 +185,25 @@ async function projectSandboxSettings(
     home: dirname(source),
     environment: process.env,
     cli,
+    userMcpPath: join(view, "mcp.json"),
     userSettingsPath: join(source, SETTINGS_FILE),
     projectSettingsPath: join(workspace, ".propio", SETTINGS_FILE),
   };
   const inputs = loadConfigurationSources(options);
   resolveProjectConfig({ ...inputs, environment: options.environment, cli });
-  const snapshot = loadConfigurationSnapshot(options);
+  const snapshot = (() => {
+    try {
+      return loadConfigurationSnapshot(options);
+    } catch (error) {
+      if (error instanceof ConfigurationError) {
+        error.message = error.message.replace(
+          join(view, "mcp.json"),
+          join(source, "mcp.json"),
+        );
+      }
+      throw error;
+    }
+  })();
   const roots = await mappedSkillRoots(
     snapshot,
     source,
