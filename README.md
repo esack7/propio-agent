@@ -1627,14 +1627,14 @@ The sandbox runs the agent in Docker with filesystem isolation:
 
 `bin/propio-sandbox` automatically forwards these variables when set in your shell:
 
-| Variable                                                          | Provider   |
-| ----------------------------------------------------------------- | ---------- |
-| `GEMINI_API_KEY`, `GOOGLE_API_KEY`                                | Gemini     |
-| `OPENROUTER_API_KEY`                                              | OpenRouter |
-| `OPENAI_API_KEY`                                                  | OpenAI     |
-| `XAI_API_KEY`                                                     | xAI        |
-| `ANTHROPIC_API_KEY`                                               | Anthropic  |
-| `META_API_KEY`                                                    | Meta       |
+| Variable                           | Provider   |
+| ---------------------------------- | ---------- |
+| `GEMINI_API_KEY`, `GOOGLE_API_KEY` | Gemini     |
+| `OPENROUTER_API_KEY`               | OpenRouter |
+| `OPENAI_API_KEY`                   | OpenAI     |
+| `XAI_API_KEY`                      | xAI        |
+| `ANTHROPIC_API_KEY`                | Anthropic  |
+| `META_API_KEY`                     | Meta       |
 
 > **Note:** When using `docker compose run --rm agent` directly, variables are not forwarded automatically — pass them with `-e VAR_NAME`.
 
