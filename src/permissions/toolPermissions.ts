@@ -249,7 +249,7 @@ export class ToolPermissions {
     for (const text of ruleTexts) parseRule(text);
     if (this.engine) {
       this.engine.restoreSessionGrants(ruleTexts);
-      this.appliedIdentity = JSON.stringify(this.engine.describe());
+      this.notifyApplied();
     } else this.restoredGrants = [...ruleTexts];
   }
 

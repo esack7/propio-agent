@@ -8,8 +8,14 @@ import {
   createTestAgent,
   ToolCallMockProvider,
   userSubmission,
+  testProvidersConfig,
 } from "./testHelpers.js";
 import { settingsProvenance } from "../config/settingsProvenance.js";
+import {
+  JsonlTraceJournal,
+  RunTraceRecorder,
+  inspectTraceJournal,
+} from "../trace/index.js";
 import { DEFAULTS } from "../config/runtimeValues.js";
 import { createRuntimeConfigOrigins } from "../config/runtimeConfig.js";
 
@@ -259,9 +265,11 @@ describe("applied file settings", () => {
   });
 
   test("Agent revisions record applied permissions while runtime file edits wait for restart", async () => {
+    const recoveryFailures: Error[] = [];
     const events: Array<{ type: string; payload: unknown }> = [];
     const startup = snapshot();
     const agent = createTestAgent(new ToolCallMockProvider("unused"), {
+      onRecoveryCheckpointFailure: (error) => recoveryFailures.push(error),
       configurationSnapshot: startup,
       sessionsDir: path.join(root, "sessions"),
       permissions: { store: store() },
@@ -327,10 +335,155 @@ describe("applied file settings", () => {
       agent.streamChat(userSubmission("failed"), () => {}, {}),
     ).rejects.toThrow();
     expect(events.some((event) => event.type === "turn_failed")).toBe(true);
+    expect(recoveryFailures).toEqual([]);
+    const journals = fs
+      .readdirSync(path.join(root, "sessions"))
+      .filter(
+        (name) => name.startsWith("recovery-") && name.endsWith(".jsonl"),
+      );
+    expect(journals.length).toBeGreaterThan(0);
+    expect(
+      journals
+        .map((name) =>
+          fs.readFileSync(path.join(root, "sessions", name), "utf8"),
+        )
+        .join("\n"),
+    ).toContain("failed");
     expect(events.filter((event) => event.type === "run_started")).toHaveLength(
       3,
     );
   });
+  test("session import revises restored and cleared grants before requests", async () => {
+    const events: Array<{ type: string; payload: unknown }> = [];
+    const provider = new ToolCallMockProvider("unused");
+    const agent = createTestAgent(provider, {
+      configurationSnapshot: snapshot(),
+      sessionsDir: path.join(root, "sessions"),
+      permissions: { store: store() },
+      createTraceRun: (identity) => ({
+        recorder: {
+          identity,
+          record: (event) => {
+            events.push(event);
+          },
+        },
+      }),
+    });
+    await agent.permissions.refresh();
+    const original = agent.exportSession();
+    const granted = JSON.parse(original);
+    granted.metadata.sessionGrants = ["bash"];
+    const fingerprints = new Map<string, string>();
+    for (const session of [JSON.stringify(granted), original]) {
+      agent.importSession(session);
+      await agent.streamChat(userSubmission("resume"), () => {});
+      const configurations = events.flatMap((event) => {
+        const payload = event.payload as {
+          configuration?: { revisionId: string; settingsFingerprint: string };
+        };
+        return payload.configuration ? [payload.configuration] : [];
+      });
+      const latest = configurations.at(-1)!;
+      const startup = snapshot();
+      expect(latest.settingsFingerprint).toBe(
+        settingsProvenance({
+          ...base,
+          workspace,
+          home,
+          snapshot: startup,
+          runtime: startup.runtime,
+          roots: startup.skillRoots,
+          permissions: agent.permissions.appliedSettings(),
+        }).settingsFingerprint,
+      );
+      expect(fingerprints.has(latest.revisionId)).toBe(false);
+      expect(
+        provider.streamChatCalls.at(-1)?.trace?.configurationRevisionId,
+      ).toBe(latest.revisionId);
+      for (const configuration of configurations) {
+        const previous = fingerprints.get(configuration.revisionId);
+        if (previous) expect(configuration.settingsFingerprint).toBe(previous);
+        fingerprints.set(
+          configuration.revisionId,
+          configuration.settingsFingerprint,
+        );
+      }
+    }
+    expect(new Set(fingerprints.values()).size).toBe(2);
+  });
+
+  test("provider and MCP credential rotation leaves applied settings unchanged", async () => {
+    const fingerprints: string[] = [];
+    for (const secret of ["private-sentinel-one", "private-sentinel-two"]) {
+      const events: Array<{ payload: unknown }> = [];
+      const agent = createTestAgent(new ToolCallMockProvider("unused"), {
+        providersConfig: {
+          ...testProvidersConfig,
+          providers: testProvidersConfig.providers.map((provider) => ({
+            ...provider,
+            apiKey: secret,
+          })),
+        },
+        configurationSnapshot: snapshot(),
+        sessionsDir: path.join(root, secret),
+        permissions: { store: store() },
+        mcpConfig: {
+          mcpServers: {
+            private: {
+              command: "unused",
+              enabled: false,
+              env: { PRIVATE_TOKEN: secret },
+            },
+          },
+        },
+        createTraceRun: (identity) => ({
+          recorder: {
+            identity,
+            record: (event) => {
+              events.push(event);
+            },
+          },
+        }),
+      });
+      await agent.streamChat(userSubmission("credential comparison"), () => {});
+      const configuration = events
+        .map(
+          (event) =>
+            (
+              event.payload as {
+                configuration?: { settingsFingerprint: string };
+              }
+            ).configuration,
+        )
+        .find(Boolean);
+      fingerprints.push(configuration!.settingsFingerprint);
+      expect(JSON.stringify(events)).not.toContain(secret);
+    }
+    expect(fingerprints[0]).toBe(fingerprints[1]);
+  });
+
+  test("legacy configuration journals remain inspectable without settings provenance", () => {
+    const filename = path.join(root, "legacy.jsonl");
+    const journal = new JsonlTraceJournal(filename);
+    const recorder = new RunTraceRecorder(
+      { sessionId: "legacy", runId: "legacy-run" },
+      journal,
+    );
+    recorder.record({
+      component: "agent",
+      type: "run_started",
+      payload: {
+        configuration: {
+          revisionId: "legacy-revision",
+          fingerprint: "sha256:legacy",
+        },
+      },
+    });
+    recorder.record({ component: "agent", type: "run_completed", payload: {} });
+    journal.close();
+    expect(inspectTraceJournal(filename).warnings).toEqual([]);
+  });
+
   test("pending approval adopts a new deny before authorization returns", async () => {
     fs.writeFileSync(userSettingsPath, '{"permissions":{}}');
     const changes: string[] = [];
