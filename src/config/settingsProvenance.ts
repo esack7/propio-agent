@@ -1,3 +1,6 @@
+import { realpathSync } from "node:fs";
+import { parseRule } from "../policy/rules.js";
+import { RUNTIME_CONFIG_KEYS } from "./runtimeValues.js";
 import { createHash } from "node:crypto";
 import * as path from "node:path";
 import type { ConfigurationSnapshot } from "./configurationSources.js";
@@ -9,7 +12,7 @@ function canonical(value: unknown): string {
   if (value && typeof value === "object")
     return `{${Object.entries(value)
       .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
       .join(",")}}`;
   return JSON.stringify(value) ?? "null";
@@ -25,20 +28,44 @@ type ProvenanceInput = {
   roots?: readonly { source: string; skillRoot: string }[];
 };
 
+function canonicalBase(value: string): string {
+  try {
+    return realpathSync(value);
+  } catch {
+    return value;
+  }
+}
+
 function logicalPath(input: ProvenanceInput, value: string): string {
   for (const [base, label] of [
     [input.workspace, "$workspace"],
     [input.home, "$home"],
   ]) {
-    const relative = path.relative(base, value);
-    if (
-      !path.isAbsolute(relative) &&
-      relative !== ".." &&
-      !relative.startsWith(".." + path.sep)
-    )
-      return `${label}/${relative.split(path.sep).join("/")}`;
+    for (const candidate of [base, canonicalBase(base)]) {
+      const relative = path.relative(candidate, value);
+      if (
+        !path.isAbsolute(relative) &&
+        relative !== ".." &&
+        !relative.startsWith(".." + path.sep)
+      )
+        return `${label}/${relative.split(path.sep).join("/")}`;
+    }
   }
   return value;
+}
+
+function logicalRule(input: ProvenanceInput, text: string): string {
+  const { parsed, text: trimmed } = parseRule(text);
+  if (
+    parsed.kind !== "tool" ||
+    !parsed.pattern ||
+    !["read", "write", "edit", "ls", "grep", "find"].includes(parsed.name)
+  )
+    return trimmed;
+  const pattern = parsed.pattern.startsWith("~/")
+    ? path.join(input.home, parsed.pattern.slice(2))
+    : parsed.pattern;
+  return `${parsed.name}(${path.isAbsolute(pattern) ? logicalPath(input, pattern) : pattern})`;
 }
 
 function settingsProjection(input: ProvenanceInput) {
@@ -52,20 +79,19 @@ function settingsProjection(input: ProvenanceInput) {
   ];
   return {
     domain: "propio-settings/v1",
-    runtime: input.runtime,
+    runtime: Object.fromEntries(
+      RUNTIME_CONFIG_KEYS.map((key) => [key, input.runtime[key]]),
+    ),
     permissions: permissions && {
       preset: permissions.preset,
       mode: permissions.mode,
-      rules: permissions.rules
-        .map(({ effect, rule }) => ({
-          effect,
-          rule: rule
-            .split(input.workspace)
-            .join("$workspace")
-            .split(input.home)
-            .join("$home"),
-        }))
-        .sort((a, b) => canonical(a).localeCompare(canonical(b))),
+      rules: [
+        ...new Set(
+          permissions.rules.map(({ effect, rule }) =>
+            canonical({ effect, rule: logicalRule(input, rule) }),
+          ),
+        ),
+      ].sort(),
     },
     roots: roots.map((root) => ({
       scope: root.source,
@@ -76,7 +102,8 @@ function settingsProjection(input: ProvenanceInput) {
 
 function runtimeSources(input: ProvenanceInput): Record<string, unknown> {
   const sources: Record<string, unknown> = {};
-  for (const [key, scope] of Object.entries(input.runtimeOrigins)) {
+  for (const key of RUNTIME_CONFIG_KEYS) {
+    const scope = input.runtimeOrigins[key];
     const origin = input.snapshot?.origins[key as keyof RuntimeConfig];
     sources[`/runtime/${key}`] =
       origin && scope === (origin.scope === "user" ? "settings" : origin.scope)
@@ -88,7 +115,9 @@ function runtimeSources(input: ProvenanceInput): Record<string, unknown> {
                 : origin.scope,
             field: origin.field,
           }
-        : { scope, field: `/runtime/${key}` };
+        : scope === "settings"
+          ? { scope: "user", source: "user settings", field: `/runtime/${key}` }
+          : { scope };
   }
   return sources;
 }
@@ -96,17 +125,17 @@ function runtimeSources(input: ProvenanceInput): Record<string, unknown> {
 function permissionSources(input: ProvenanceInput): Record<string, unknown> {
   const permissions = input.permissions;
   const sources: Record<string, unknown> = {};
-  sources["/permissions/preset"] = {
-    scope:
-      input.snapshot?.permissions.preset !== undefined &&
-      input.snapshot.permissions.preset === permissions?.preset
-        ? "user"
-        : permissions?.preset === "ask"
-          ? "default"
-          : "application",
-    source: "user settings",
-    field: "/permissions/preset",
-  };
+  for (const [field, scope] of [
+    ["preset", permissions?.presetSource ?? "default"],
+    ["mode", permissions?.modeSource ?? "default"],
+  ]) {
+    sources[`/permissions/${field}`] = {
+      scope,
+      ...(scope === "user"
+        ? { source: "user settings", field: "/permissions/preset" }
+        : {}),
+    };
+  }
   sources["/permissions/rules"] =
     permissions?.rules.map(({ source, origin }) => ({
       scope: source,
@@ -127,8 +156,9 @@ export function settingsProvenance(input: ProvenanceInput) {
   for (const scope of ["project", "user"] as const)
     sources[`/skills/${scope}/roots`] = {
       scope: input.snapshot?.skills[scope] === undefined ? "default" : scope,
-      source: `${scope} settings`,
-      field: "/skills/roots",
+      ...(input.snapshot?.skills[scope] === undefined
+        ? {}
+        : { source: `${scope} settings`, field: "/skills/roots" }),
     };
   return {
     settingsFingerprint: `propio-settings/v1:sha256:${createHash("sha256").update(canonical(projection)).digest("hex")}`,

@@ -1731,15 +1731,17 @@ export class Agent {
     return {
       revisionId: this.configurationRevisionId,
       fingerprint: createTraceRevisionId(configuration),
-      ...settingsProvenance({
-        runtime: this.runtimeConfig,
-        runtimeOrigins: this.runtimeConfigOrigins,
-        snapshot: this.appliedConfigurationSnapshot,
-        permissions: this.toolPermissions.appliedSettings(),
-        workspace: this.skillContext.cwd,
-        home: this.skillContext.homeDir,
-        roots: this.skillContext.roots,
-      }),
+      ...(this.toolPermissions.appliedSettings()
+        ? settingsProvenance({
+            runtime: this.runtimeConfig,
+            runtimeOrigins: this.runtimeConfigOrigins,
+            snapshot: this.appliedConfigurationSnapshot,
+            permissions: this.toolPermissions.appliedSettings(),
+            workspace: this.skillContext.cwd,
+            home: this.skillContext.homeDir,
+            roots: this.skillContext.roots,
+          })
+        : {}),
       ...configuration,
     };
   }
@@ -2645,7 +2647,6 @@ export class Agent {
     let traceRun: AgentTraceRun | undefined;
     try {
       this.latestForegroundRunId = undefined;
-      await this.toolPermissions.refresh();
       traceRun = this.tryStartTraceRun(runId);
       if (traceRun) this.latestForegroundRunId = runId;
       const runtime = this.createRuntime(onToolStart);
@@ -2732,6 +2733,7 @@ export class Agent {
       integrations: {
         prepareTurn: (submission) => this.attachFileMentions(submission.text),
         startTurn: async () => {
+          await this.toolPermissions.refresh();
           this.startLocalTurn();
         },
         completeTurn: () => {

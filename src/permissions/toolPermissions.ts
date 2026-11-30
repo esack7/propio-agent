@@ -51,7 +51,7 @@ export interface ToolPermissionsOptions {
   readonly approvalChannel?: ApprovalChannel;
   /** Deprecated `PROPIO_ALLOW_GLOBAL_INSTALLS=1`: classified installs run unasked. */
   readonly allowGlobalInstallsWithoutPrompt?: boolean;
-  /** Called after the preset, mode, rules, or session grants are edited. */
+  /** Called when applied permissions load, reload, or are explicitly edited. */
   readonly onChange?: () => void;
   /**
    * Set when running inside the sandbox, where the project is mounted under
@@ -247,8 +247,10 @@ export class ToolPermissions {
   /** Replace the session's grants, as on resume. A grant that cannot be read throws. */
   restoreSessionGrants(ruleTexts: readonly string[] = []): void {
     for (const text of ruleTexts) parseRule(text);
-    if (this.engine) this.engine.restoreSessionGrants(ruleTexts);
-    else this.restoredGrants = [...ruleTexts];
+    if (this.engine) {
+      this.engine.restoreSessionGrants(ruleTexts);
+      this.appliedIdentity = JSON.stringify(this.engine.describe());
+    } else this.restoredGrants = [...ruleTexts];
   }
 
   /** The preset, mode, rules by source, session grants, and last decision. */
@@ -280,9 +282,13 @@ export class ToolPermissions {
 
   /** Remove a stored rule from whichever list holds it. */
   async removeRule(ruleText: string): Promise<boolean> {
-    const removed = await (await this.loadEngine()).removeRule(ruleText);
-    if (removed) this.notifyApplied();
-    return removed;
+    let removed = false;
+    try {
+      removed = await (await this.loadEngine()).removeRule(ruleText);
+      return removed;
+    } finally {
+      this.notifyApplied(removed);
+    }
   }
 
   async revokeSessionGrant(ruleText: string): Promise<boolean> {
@@ -294,13 +300,13 @@ export class ToolPermissions {
   /** Select a preset for this session; the stored preset is left alone. */
   async setPreset(name: string): Promise<void> {
     await (await this.loadEngine()).setPreset(name);
-    this.notifyApplied();
+    this.notifyApplied(true);
   }
 
   /** Override the preset's mode for this session. */
   async setMode(mode: PermissionMode): Promise<void> {
     (await this.loadEngine()).setMode(mode);
-    this.notifyApplied();
+    this.notifyApplied(true);
   }
 
   /**
@@ -317,8 +323,7 @@ export class ToolPermissions {
   async authorize(
     input: ToolAuthorizationInput,
   ): Promise<AgentToolPolicyDecision> {
-    const decision = await this.decide(input);
-    this.notifyApplied();
+    const decision = await this.decideAndNotify(input);
     this.lastDecision = {
       toolName: input.name,
       allowed: decision.allowed,
@@ -327,6 +332,16 @@ export class ToolPermissions {
       ...(decision.reason === undefined ? {} : { reason: decision.reason }),
     };
     return decision;
+  }
+
+  private async decideAndNotify(
+    input: ToolAuthorizationInput,
+  ): Promise<AgentToolPolicyDecision> {
+    try {
+      return await this.decide(input);
+    } finally {
+      this.notifyApplied();
+    }
   }
 
   private async decide(
@@ -506,7 +521,7 @@ export class ToolPermissions {
           this.restoredGrants = undefined;
         }
         this.engine = engine;
-        this.appliedIdentity = JSON.stringify(engine.describe());
+        this.notifyApplied();
         return engine;
       },
       (error) => {
