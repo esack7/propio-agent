@@ -108,4 +108,4 @@ symlinked home), the file is loaded only as user settings. This also applies to
 the sandbox workspace/home mounts. Explicit `auth login` remains independent of
 operational settings so credentials can be repaired.
 
-Permission targets resolve symbolic links. Absolute rules through a logical home alias do not match physical targets; use physical absolute paths or `~/` rules.
+Permission targets and the native home used for `~/` permission rules resolve symbolic links, so home-relative denies apply through both logical and physical home paths, including under bypass. Sandbox permission matching uses the physical host home. A missing native home retains its supplied path. Absolute rules through a logical home alias do not match physical targets; use physical absolute paths or `~/` rules. Logical default skill roots are unchanged.

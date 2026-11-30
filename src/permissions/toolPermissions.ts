@@ -167,6 +167,7 @@ export class ToolPermissions {
   private readonly store: PermissionStore;
   private readonly workspaceRoot: string;
   private readonly toolWorkspaceRoot: string;
+  private readonly homeDir: string;
   private readonly translatePath?: (resolvedPath: string) => string;
   private channel?: ApprovalChannel;
   private enginePromise?: Promise<PolicyEngine>;
@@ -181,6 +182,15 @@ export class ToolPermissions {
     this.toolWorkspaceRoot = options.workspaceRoot ?? process.cwd();
     this.workspaceRoot = fs.realpathSync(this.toolWorkspaceRoot);
     const hostPaths = options.sandbox?.hostPaths;
+    const nativeHome = options.homeDir ?? os.homedir();
+    this.homeDir = nativeHome;
+    if (!hostPaths) {
+      try {
+        this.homeDir = fs.realpathSync(nativeHome);
+      } catch {
+        // Embedded callers may supply a home that does not exist yet.
+      }
+    }
     this.translatePath = hostPaths
       ? createHostPathTranslator(
           sandboxMounts(
@@ -205,10 +215,7 @@ export class ToolPermissions {
     return {
       workspace:
         this.options.sandbox?.hostPaths?.workspace ?? this.workspaceRoot,
-      home:
-        this.options.sandbox?.hostPaths?.home ??
-        this.options.homeDir ??
-        os.homedir(),
+      home: this.options.sandbox?.hostPaths?.home ?? this.homeDir,
     };
   }
 
@@ -530,10 +537,7 @@ export class ToolPermissions {
       // rules, grants, and what the operator is shown all agree.
       workspaceRoot:
         this.options.sandbox?.hostPaths?.workspace ?? this.workspaceRoot,
-      homeDir:
-        this.options.sandbox?.hostPaths?.home ??
-        this.options.homeDir ??
-        os.homedir(),
+      homeDir: this.options.sandbox?.hostPaths?.home ?? this.homeDir,
       preset: this.options.preset,
       mode: this.options.mode,
     }).then(

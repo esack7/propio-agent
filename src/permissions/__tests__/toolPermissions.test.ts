@@ -230,6 +230,27 @@ describe("ask mode (a2)", () => {
 });
 
 describe("workspace confinement", () => {
+  it("enforces home-relative denies through a symlinked home under bypass", async () => {
+    const logicalHome = path.join(root, "home-alias");
+    fs.symlinkSync(outside, logicalHome);
+    const policy = permissions(
+      { homeDir: logicalHome, preset: "bypass" },
+      { deny: ["read(~/secret.txt)"] },
+    );
+
+    expect(policy.effectivePathBases().home).toBe(outside);
+    for (const home of [logicalHome, outside]) {
+      expect(
+        await policy.authorize(call.read(path.join(home, "secret.txt"))),
+      ).toMatchObject({ allowed: false, rule: "read(~/secret.txt)" });
+    }
+  });
+
+  it("retains a missing explicit home for permission path bases", () => {
+    const homeDir = path.join(root, "missing-home");
+    expect(permissions({ homeDir }).effectivePathBases().home).toBe(homeDir);
+  });
+
   it("asks before reading outside the workspace", async () => {
     const channel = scriptedChannel("deny");
     const policy = permissions({ approvalChannel: channel });
