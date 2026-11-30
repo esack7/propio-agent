@@ -76,8 +76,11 @@ Bedrock provider support has been removed. Legacy `type: "bedrock"` entries,
 including non-default entries, fail before provider requests. Remove the entry
 and update the default, or explicitly select a supported provider with its own
 credentials and model. There is no automatic credential or billing fallback.
-Historical sessions and traces remain readable. Generic AWS tools and resources
-are unaffected.
+Historical sessions and traces remain readable. Native AWS tools and AWS resources
+are unchanged. The sandbox wrapper no longer automatically forwards AWS
+credential, profile, or region environment variables. If you need these variables
+inside the sandbox, pass them explicitly with `docker compose run --rm -e VAR_NAME agent`,
+repeating `-e VAR_NAME` for each variable needed.
 
 ### Migrating from an older version
 
