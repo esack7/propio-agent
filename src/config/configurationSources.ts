@@ -1,0 +1,166 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import {
+  ConfigurationError,
+  resolveProjectConfig,
+  type ConfigurationInputs,
+  type SettingsSource,
+} from "./projectConfig.js";
+
+interface SourceOptions {
+  readonly workspace: string;
+  readonly home: string;
+  readonly userSettingsPath?: string;
+  /** Explicit opt-in only; CLI discovery is intentionally inactive. */
+  readonly projectSettingsPath?: string;
+}
+function readSettings(filePath: string): SettingsSource {
+  try {
+    fs.lstatSync(filePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return { source: filePath, data: {} };
+    throw new ConfigurationError(filePath, "/", "cannot read settings");
+  }
+  let text: string;
+  try {
+    text = fs.readFileSync(filePath, "utf8");
+  } catch {
+    throw new ConfigurationError(filePath, "/", "cannot read settings");
+  }
+  try {
+    return { source: filePath, data: JSON.parse(text) as unknown };
+  } catch {
+    throw new ConfigurationError(filePath, "/", "malformed JSON");
+  }
+}
+
+/** Read only explicitly selected files. Relative source paths are anchored once. */
+export function loadConfigurationSources(
+  options: SourceOptions,
+): ConfigurationInputs {
+  const workspace = path.resolve(options.workspace);
+  const home = path.resolve(options.home);
+  return {
+    workspace,
+    home,
+    user:
+      options.userSettingsPath === undefined
+        ? undefined
+        : readSettings(path.resolve(workspace, options.userSettingsPath)),
+    project:
+      options.projectSettingsPath === undefined
+        ? undefined
+        : readSettings(path.resolve(workspace, options.projectSettingsPath)),
+  };
+}
+function expandRoot(entry: string, home: string, source: string) {
+  const expanded =
+    entry === "~"
+      ? home
+      : entry.startsWith("~/")
+        ? path.join(home, entry.slice(2))
+        : entry;
+  return path.resolve(path.dirname(source), expanded);
+}
+function canonicalRoot(
+  root: string,
+  explicit: boolean,
+  source: string,
+  field: string,
+): string {
+  try {
+    const canonical = fs.realpathSync(root);
+    if (!fs.statSync(canonical).isDirectory()) throw new Error();
+    return canonical;
+  } catch {
+    if (explicit)
+      throw new ConfigurationError(
+        source,
+        field,
+        "explicit skill root must be an accessible directory",
+      );
+    return root;
+  }
+}
+function validateProjectRoot(
+  workspace: string,
+  canonical: string,
+  source: string,
+  field: string,
+) {
+  const relative = path.relative(fs.realpathSync(workspace), canonical);
+  if (
+    relative === ".." ||
+    relative.startsWith(".." + path.sep) ||
+    path.isAbsolute(relative)
+  )
+    throw new ConfigurationError(
+      source,
+      field,
+      "project skill root must remain inside workspace",
+    );
+}
+function skillRoots(
+  scope: "project" | "user",
+  roots: readonly string[] | undefined,
+  input: ConfigurationInputs,
+) {
+  const base = scope === "project" ? input.workspace : input.home;
+  const source =
+    input[scope]?.source ?? path.join(base, ".propio", "settings.json");
+  return (roots ?? [path.join(base, ".propio", "skills")]).map(
+    (entry, index) => {
+      const field = `/skills/roots/${index}`;
+      const root = expandRoot(entry, input.home, source);
+      const canonical = canonicalRoot(root, roots !== undefined, source, field);
+      if (scope === "project" && roots !== undefined)
+        validateProjectRoot(input.workspace, canonical, source, field);
+      return {
+        source: scope,
+        skillRoot: canonical,
+        origin: { scope, source, field },
+        explicit: roots !== undefined,
+      };
+    },
+  );
+}
+/** Validate roots before a consumer can activate the snapshot. */
+export function loadConfigurationSnapshot(
+  options: SourceOptions &
+    Pick<ConfigurationInputs, "environment" | "cli" | "application">,
+): ReturnType<typeof resolveProjectConfig> & {
+  readonly skillRoots: readonly Readonly<
+    Omit<ReturnType<typeof skillRoots>[number], "origin"> & {
+      readonly origin: Readonly<
+        ReturnType<typeof skillRoots>[number]["origin"]
+      >;
+    }
+  >[];
+} {
+  const input = {
+    ...loadConfigurationSources(options),
+    environment: options.environment,
+    cli: options.cli,
+    application: options.application,
+  };
+  const snapshot = resolveProjectConfig(input);
+  const roots = [
+    ...skillRoots("project", snapshot.skills.project, input),
+    ...skillRoots("user", snapshot.skills.user, input),
+  ];
+  const unique = roots.filter(
+    (root, index) =>
+      !roots
+        .slice(index + 1)
+        .some((other) => other.skillRoot === root.skillRoot),
+  );
+  return Object.freeze({
+    ...snapshot,
+    skillRoots: Object.freeze(
+      unique.map((root) =>
+        Object.freeze({ ...root, origin: Object.freeze(root.origin) }),
+      ),
+    ),
+  });
+}

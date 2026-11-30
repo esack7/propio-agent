@@ -71,14 +71,14 @@ describe("starting with a settings file that cannot be used", () => {
     [
       "a misspelled list",
       '{"permissions":{"denny":["bash"]}}',
-      /permissions: .*denny/,
+      /\/permissions\/denny: unsupported field/,
     ],
     [
       "a rule that cannot be read",
-      '{"permissions":{"deny":["bash("]}}',
-      /permissions\.deny\.0: Invalid permission rule/,
+      '{"permissions":{"deny":["private-rule-sentinel("]}}',
+      /\/permissions\/deny\/0: invalid rule/,
     ],
-    ["JSON that does not parse", "{ nope", /not valid JSON/],
+    ["JSON that does not parse", "{ nope", /\/: malformed JSON/],
   ])(
     "stops before the first turn on %s, naming the file and field",
     async (_label, content, detail) => {
@@ -87,8 +87,9 @@ describe("starting with a settings file that cannot be used", () => {
       const { code, output } = await runCli(home);
 
       expect(code).toBe(1);
-      expect(output).toContain(`Invalid permissions in ${settingsPath}`);
+      expect(output).toContain(`${settingsPath} /`);
       expect(output).toMatch(detail);
+      expect(output).not.toContain("private-rule-sentinel");
       // Startup stopped; no turn began and failed (a failed turn is reported
       // as "Error: Failed to get response ...").
       expect(output).not.toContain("Error:");
