@@ -200,6 +200,18 @@ export class ToolPermissions {
     return this.channel !== undefined;
   }
 
+  appliedSettings() {
+    return this.engine?.describe();
+  }
+
+  private appliedIdentity?: string;
+  private notifyApplied(): void {
+    const identity = JSON.stringify(this.engine?.describe());
+    if (identity === this.appliedIdentity) return;
+    this.appliedIdentity = identity;
+    this.options.onChange?.();
+  }
+
   /** The preset and mode in force, once the stored settings have loaded. */
   describe(): { preset: string; mode: PermissionMode } | undefined {
     if (!this.engine) return undefined;
@@ -211,10 +223,12 @@ export class ToolPermissions {
   async refresh(): Promise<void> {
     if (!this.engine) {
       await this.loadEngine();
+      this.notifyApplied();
       return;
     }
     await this.engine.reload();
     this.assertRulesApply(this.engine);
+    this.notifyApplied();
   }
 
   /**
@@ -303,6 +317,7 @@ export class ToolPermissions {
     input: ToolAuthorizationInput,
   ): Promise<AgentToolPolicyDecision> {
     const decision = await this.decide(input);
+    this.notifyApplied();
     this.lastDecision = {
       toolName: input.name,
       allowed: decision.allowed,

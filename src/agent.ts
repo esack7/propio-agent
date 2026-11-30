@@ -1,3 +1,4 @@
+import { settingsProvenance } from "./config/settingsProvenance.js";
 import {
   ProjectPermissionStore,
   snapshotPermissionStore,
@@ -515,6 +516,7 @@ export class Agent {
     readonly roots?: ConfigurationSnapshot["skillRoots"];
   };
   private readonly sessionId: string;
+  private readonly appliedConfigurationSnapshot?: ConfigurationSnapshot;
   private readonly runtimeConfig: RuntimeConfig;
   private readonly runtimeConfigOrigins: RuntimeConfigOrigins;
   private readonly configurationOrigins: MutableAgentConfigurationOrigins;
@@ -618,6 +620,7 @@ export class Agent {
 
     this.sessionId = randomUUID();
     const resolvedRuntimeConfig = Agent.resolveRuntimeConfig(options);
+    this.appliedConfigurationSnapshot = options.configurationSnapshot;
     this.runtimeConfig = resolvedRuntimeConfig.config;
     this.runtimeConfigOrigins = resolvedRuntimeConfig.origins;
     this.configurationOrigins = resolveInitialConfigurationOrigins(
@@ -1728,6 +1731,15 @@ export class Agent {
     return {
       revisionId: this.configurationRevisionId,
       fingerprint: createTraceRevisionId(configuration),
+      ...settingsProvenance({
+        runtime: this.runtimeConfig,
+        runtimeOrigins: this.runtimeConfigOrigins,
+        snapshot: this.appliedConfigurationSnapshot,
+        permissions: this.toolPermissions.appliedSettings(),
+        workspace: this.skillContext.cwd,
+        home: this.skillContext.homeDir,
+        roots: this.skillContext.roots,
+      }),
       ...configuration,
     };
   }
