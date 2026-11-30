@@ -131,68 +131,88 @@ describe("permission identity normalization", () => {
   });
 
   test("sandbox policy bases preserve host rules and exact session grants", async () => {
+    const root = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "permission-bases-")),
+    );
+    const nativeWorkspace = path.join(root, "project");
+    const sandboxWorkspace = path.join(root, "container-workspace");
+    const nativeHome = path.join(root, "home");
+    for (const directory of [nativeWorkspace, sandboxWorkspace, nativeHome])
+      fs.mkdirSync(directory);
     const identities: string[] = [];
-    for (const sandbox of [false, true]) {
-      const permissions = new ToolPermissions({
-        store: new InMemoryPermissionStore(),
-        workspaceRoot: sandbox ? "/workspace" : "/host/project",
-        homeDir: sandbox ? "/app" : "/host/home",
-        ...(sandbox
-          ? {
-              sandbox: {
-                hostPaths: { workspace: "/host/project", home: "/host/home" },
-              },
-            }
-          : {}),
-      });
-      await permissions.refresh();
-      permissions.restoreSessionGrants(["edit(/host/project/a.ts)"]);
-      const rules = [
-        "edit(/host/project/a.ts)",
-        "read(/host/home/.ssh/**)",
-        "read(~/notes/**)",
-      ];
-      const input = {
-        ...base,
-        permissionBases: permissions.effectivePathBases(),
-        permissions: {
-          ...base.permissions,
-          rules: [
-            ...rules.map((rule) => ({
-              rule,
-              source: "user" as const,
-              effect: "deny" as const,
-            })),
-            ...permissions
-              .appliedSettings()!
-              .rules.filter((rule) => rule.source === "session"),
-          ],
-        },
-      };
-      identities.push(settingsProvenance(input).settingsFingerprint);
-      expect(
-        settingsProvenance({
-          ...input,
+    try {
+      for (const sandbox of [false, true]) {
+        const permissions = new ToolPermissions({
+          store: new InMemoryPermissionStore(),
+          workspaceRoot: sandbox ? sandboxWorkspace : nativeWorkspace,
+          homeDir: sandbox ? "/app" : nativeHome,
+          ...(sandbox
+            ? {
+                sandbox: {
+                  hostPaths: { workspace: nativeWorkspace, home: nativeHome },
+                },
+              }
+            : {}),
+        });
+        await permissions.refresh();
+        permissions.restoreSessionGrants([`edit(${nativeWorkspace}/a.ts)`]);
+        const rules = [
+          `edit(${nativeWorkspace}/a.ts)`,
+          `read(${nativeHome}/.ssh/**)`,
+          "read(~/notes/**)",
+        ];
+        const input = {
+          ...base,
+          permissionBases: permissions.effectivePathBases(),
           permissions: {
-            ...input.permissions,
+            ...base.permissions,
             rules: [
-              { rule: "read(/workspace/x)", source: "user", effect: "deny" },
+              ...rules.map((rule) => ({
+                rule,
+                source: "user" as const,
+                effect: "deny" as const,
+              })),
+              ...permissions
+                .appliedSettings()!
+                .rules.filter((rule) => rule.source === "session"),
             ],
           },
-        }).settingsFingerprint,
-      ).not.toBe(
-        settingsProvenance({
-          ...input,
-          permissions: {
-            ...input.permissions,
-            rules: [
-              { rule: "read(/host/project/x)", source: "user", effect: "deny" },
-            ],
-          },
-        }).settingsFingerprint,
-      );
+        };
+        identities.push(settingsProvenance(input).settingsFingerprint);
+        expect(
+          settingsProvenance({
+            ...input,
+            permissions: {
+              ...input.permissions,
+              rules: [
+                {
+                  rule: `read(${sandboxWorkspace}/x)`,
+                  source: "user",
+                  effect: "deny",
+                },
+              ],
+            },
+          }).settingsFingerprint,
+        ).not.toBe(
+          settingsProvenance({
+            ...input,
+            permissions: {
+              ...input.permissions,
+              rules: [
+                {
+                  rule: `read(${nativeWorkspace}/x)`,
+                  source: "user",
+                  effect: "deny",
+                },
+              ],
+            },
+          }).settingsFingerprint,
+        );
+      }
+      expect(identities[0]).toBe(identities[1]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
-    expect(identities[0]).toBe(identities[1]);
   });
 
   test("duplicate contributions and unmanaged runtime keys do not change identity", () => {
