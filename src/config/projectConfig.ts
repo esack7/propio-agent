@@ -7,7 +7,7 @@ import {
 
 export type Scope =
   "default" | "user" | "project" | "environment" | "cli" | "application";
-export interface Origin {
+interface Origin {
   readonly scope: Scope;
   readonly source: string;
   readonly field: string;
@@ -62,6 +62,42 @@ const positive = new Set([
   "bashDefaultTimeoutMs",
   "bashMaxTimeoutMs",
 ]);
+function validateRuntimeField(
+  key: string,
+  entry: unknown,
+  source: string,
+  project: boolean,
+) {
+  const field = `/runtime/${key}`;
+  if (
+    project &&
+    ["traceCaptureLevel", "allowGlobalInstallsWithoutPrompt"].includes(key)
+  )
+    fail(source, field, "use user settings or explicit run controls");
+  const defaultValue = DEFAULTS[key as keyof RuntimeConfig];
+  if (key === "traceCaptureLevel") {
+    if (entry !== "standard" && entry !== "full")
+      fail(source, field, "must be standard or full");
+  } else if (typeof defaultValue === "boolean") {
+    if (typeof entry !== "boolean") fail(source, field, "expected boolean");
+  } else validateRuntimeNumber(key, entry, source);
+}
+function validateRuntimeNumber(key: string, entry: unknown, source: string) {
+  const minimum = positive.has(key) ? 1 : 0;
+  if (
+    typeof entry !== "number" ||
+    !Number.isSafeInteger(entry) ||
+    entry < minimum
+  )
+    fail(
+      source,
+      `/runtime/${key}`,
+      minimum === 1
+        ? "expected positive integer"
+        : "expected nonnegative integer",
+    );
+}
+
 function runtime(
   value: unknown,
   source: string,
@@ -70,31 +106,7 @@ function runtime(
   const fields = record(value, source, "/runtime");
   known(fields, RUNTIME_CONFIG_KEYS, source, "/runtime");
   for (const [key, entry] of Object.entries(fields)) {
-    const field = `/runtime/${key}`;
-    if (
-      project &&
-      ["traceCaptureLevel", "allowGlobalInstallsWithoutPrompt"].includes(key)
-    )
-      fail(source, field, "use user settings or explicit run controls");
-    const defaultValue = DEFAULTS[key as keyof RuntimeConfig];
-    if (key === "traceCaptureLevel") {
-      if (entry !== "standard" && entry !== "full")
-        fail(source, field, "must be standard or full");
-    } else if (typeof defaultValue === "boolean") {
-      if (typeof entry !== "boolean") fail(source, field, "expected boolean");
-    } else if (
-      typeof entry !== "number" ||
-      !Number.isSafeInteger(entry) ||
-      entry < (positive.has(key) ? 1 : 0)
-    ) {
-      fail(
-        source,
-        field,
-        positive.has(key)
-          ? "expected positive integer"
-          : "expected nonnegative integer",
-      );
-    }
+    validateRuntimeField(key, entry, source, project);
   }
   const result = fields as Partial<RuntimeConfig>;
   if (
@@ -120,16 +132,13 @@ interface Settings {
   permissions: Permissions;
   roots?: readonly string[];
 }
-function settings(
-  input: SettingsSource | undefined,
+function permissionSettings(
+  value: unknown,
+  source: string,
   project: boolean,
-): Settings {
-  const source =
-    input?.source ?? (project ? "project settings" : "user settings");
-  const root = record(input === undefined ? {} : input.data, source, "/");
-  if (project) known(root, ["runtime", "permissions", "skills"], source, "/");
+): Permissions {
   const permissions = record(
-    root.permissions === undefined ? {} : root.permissions,
+    value === undefined ? {} : value,
     source,
     "/permissions",
   );
@@ -159,9 +168,20 @@ function settings(
     (typeof preset !== "string" || !getPreset(preset))
   )
     fail(source, "/permissions/preset", "invalid preset");
+  return {
+    preset: preset as string | undefined,
+    allow: lists.allow,
+    ask: lists.ask,
+    deny: lists.deny,
+  };
+}
+function skillSettings(
+  value: unknown,
+  source: string,
+): readonly string[] | undefined {
   let roots: readonly string[] | undefined;
-  if (root.skills !== undefined) {
-    const skills = record(root.skills, source, "/skills");
+  if (value !== undefined) {
+    const skills = record(value, source, "/skills");
     known(skills, ["roots"], source, "/skills");
     if (skills.roots !== undefined) {
       if (!Array.isArray(skills.roots))
@@ -178,18 +198,25 @@ function settings(
       });
     }
   }
+  return roots;
+}
+function settings(
+  input: SettingsSource | undefined,
+  project: boolean,
+): Settings {
+  const source =
+    input?.source ?? (project ? "project settings" : "user settings");
+  const root = record(input === undefined ? {} : input.data, source, "/");
+  if (project) known(root, ["runtime", "permissions", "skills"], source, "/");
+  const permissions = permissionSettings(root.permissions, source, project);
+  const roots = skillSettings(root.skills, source);
   return {
     runtime: runtime(
       root.runtime === undefined ? {} : root.runtime,
       source,
       project,
     ),
-    permissions: {
-      preset: preset as string | undefined,
-      allow: lists.allow,
-      ask: lists.ask,
-      deny: lists.deny,
-    },
+    permissions,
     roots,
   };
 }
@@ -235,6 +262,64 @@ function explicitValues(values: Partial<RuntimeConfig> | undefined) {
     Object.entries(values ?? {}).filter(([, value]) => value !== undefined),
   );
 }
+interface RuntimeLayer {
+  scope: Scope;
+  source: string;
+  values: Partial<RuntimeConfig>;
+}
+function mergeRuntime(layers: readonly RuntimeLayer[]) {
+  const values: Record<string, unknown> = {};
+  const origins = {} as Record<keyof RuntimeConfig, Origin>;
+  for (const layer of layers)
+    for (const key of RUNTIME_CONFIG_KEYS) {
+      if (layer.values[key] === undefined) continue;
+      values[key] = layer.values[key];
+      origins[key] = {
+        scope: layer.scope,
+        source: layer.scope === "environment" ? envName(key) : layer.source,
+        field: `/runtime/${key}`,
+      };
+    }
+  if (
+    (values.bashDefaultTimeoutMs as number) >
+    (values.bashMaxTimeoutMs as number)
+  ) {
+    fail(
+      origins.bashDefaultTimeoutMs.source,
+      "/runtime/bashDefaultTimeoutMs",
+      "must not exceed bashMaxTimeoutMs",
+    );
+  }
+  return { runtime: values as unknown as RuntimeConfig, origins };
+}
+function mergePermissions(
+  user: Settings,
+  project: Settings,
+  input: ConfigurationInputs,
+) {
+  const ruleOrigins: Record<string, Origin[]> = {};
+  const permissions = {
+    preset: user.permissions.preset,
+    allow: [...new Set(user.permissions.allow)],
+    ask: [] as string[],
+    deny: [] as string[],
+  };
+  for (const key of ["allow", "ask", "deny"] as const) {
+    for (const [scope, contribution, source] of [
+      ["user", user, input.user?.source ?? "user settings"],
+      ["project", project, input.project?.source ?? "project settings"],
+    ] as const)
+      contribution.permissions[key].forEach((rule, index) => {
+        if (!permissions[key].includes(rule)) permissions[key].push(rule);
+        (ruleOrigins[`${key}:${rule}`] ??= []).push({
+          scope,
+          source,
+          field: `/permissions/${key}/${index}`,
+        });
+      });
+  }
+  return { permissions, ruleOrigins };
+}
 export function resolveProjectConfig(input: ConfigurationInputs) {
   const user = settings(input.user, false);
   const project = settings(input.project, true);
@@ -266,55 +351,12 @@ export function resolveProjectConfig(input: ConfigurationInputs) {
       values: runtime(explicitValues(input.application), "application"),
     },
   ] as const;
-  const values: Record<string, unknown> = {};
-  const origins = {} as Record<keyof RuntimeConfig, Origin>;
-  for (const layer of layers)
-    for (const key of RUNTIME_CONFIG_KEYS) {
-      if (layer.values[key] === undefined) continue;
-      values[key] = layer.values[key];
-      origins[key] = {
-        scope: layer.scope,
-        source: layer.scope === "environment" ? envName(key) : layer.source,
-        field: `/runtime/${key}`,
-      };
-    }
-  if (
-    (values.bashDefaultTimeoutMs as number) >
-    (values.bashMaxTimeoutMs as number)
-  ) {
-    fail(
-      origins.bashDefaultTimeoutMs.source,
-      "/runtime/bashDefaultTimeoutMs",
-      "must not exceed bashMaxTimeoutMs",
-    );
-  }
-  const resolved = values as unknown as RuntimeConfig;
-  const ruleOrigins: Record<string, Origin[]> = {};
-  const permissions = {
-    preset: user.permissions.preset,
-    allow: [...new Set(user.permissions.allow)],
-    ask: [] as string[],
-    deny: [] as string[],
-  };
-  for (const key of ["allow", "ask", "deny"] as const) {
-    for (const [scope, contribution, source] of [
-      ["user", user, input.user?.source ?? "user settings"],
-      ["project", project, input.project?.source ?? "project settings"],
-    ] as const)
-      contribution.permissions[key].forEach((rule, index) => {
-        if (!permissions[key].includes(rule)) permissions[key].push(rule);
-        (ruleOrigins[`${key}:${rule}`] ??= []).push({
-          scope,
-          source,
-          field: `/permissions/${key}/${index}`,
-        });
-      });
-  }
+  const resolved = mergeRuntime(layers);
+  const { permissions, ruleOrigins } = mergePermissions(user, project, input);
   return freeze({
     workspace: input.workspace,
     home: input.home,
-    runtime: resolved,
-    origins,
+    ...resolved,
     permissions,
     ruleOrigins,
     skills: {

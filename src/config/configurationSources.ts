@@ -54,6 +54,53 @@ export function loadConfigurationSources(
         : readSettings(path.resolve(workspace, options.projectSettingsPath)),
   };
 }
+function expandRoot(entry: string, home: string, source: string) {
+  const expanded =
+    entry === "~"
+      ? home
+      : entry.startsWith("~/")
+        ? path.join(home, entry.slice(2))
+        : entry;
+  return path.resolve(path.dirname(source), expanded);
+}
+function canonicalRoot(
+  root: string,
+  explicit: boolean,
+  source: string,
+  field: string,
+): string {
+  try {
+    const canonical = fs.realpathSync(root);
+    if (!fs.statSync(canonical).isDirectory()) throw new Error();
+    return canonical;
+  } catch {
+    if (explicit)
+      throw new ConfigurationError(
+        source,
+        field,
+        "explicit skill root must be an accessible directory",
+      );
+    return root;
+  }
+}
+function validateProjectRoot(
+  workspace: string,
+  canonical: string,
+  source: string,
+  field: string,
+) {
+  const relative = path.relative(fs.realpathSync(workspace), canonical);
+  if (
+    relative === ".." ||
+    relative.startsWith(".." + path.sep) ||
+    path.isAbsolute(relative)
+  )
+    throw new ConfigurationError(
+      source,
+      field,
+      "project skill root must remain inside workspace",
+    );
+}
 function skillRoots(
   scope: "project" | "user",
   roots: readonly string[] | undefined,
@@ -65,47 +112,10 @@ function skillRoots(
   return (roots ?? [path.join(base, ".propio", "skills")]).map(
     (entry, index) => {
       const field = `/skills/roots/${index}`;
-      const expanded =
-        entry === "~"
-          ? input.home
-          : entry.startsWith("~/")
-            ? path.join(input.home, entry.slice(2))
-            : entry;
-      const root = path.resolve(path.dirname(source), expanded);
-      let canonical: string;
-      try {
-        canonical = fs.realpathSync(root);
-        if (!fs.statSync(canonical).isDirectory()) throw new Error();
-      } catch {
-        if (roots !== undefined)
-          throw new ConfigurationError(
-            source,
-            field,
-            "explicit skill root must be an accessible directory",
-          );
-        return {
-          source: scope,
-          skillRoot: root,
-          origin: { scope, source, field },
-          explicit: false,
-        };
-      }
-      if (scope === "project" && roots !== undefined) {
-        const relative = path.relative(
-          fs.realpathSync(input.workspace),
-          canonical,
-        );
-        if (
-          relative === ".." ||
-          relative.startsWith(".." + path.sep) ||
-          path.isAbsolute(relative)
-        )
-          throw new ConfigurationError(
-            source,
-            field,
-            "project skill root must remain inside workspace",
-          );
-      }
+      const root = expandRoot(entry, input.home, source);
+      const canonical = canonicalRoot(root, roots !== undefined, source, field);
+      if (scope === "project" && roots !== undefined)
+        validateProjectRoot(input.workspace, canonical, source, field);
       return {
         source: scope,
         skillRoot: canonical,
