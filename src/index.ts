@@ -19,12 +19,15 @@ let setupProvidersConfig: ProvidersConfig | undefined;
 import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
+import {
+  loadConfigurationSnapshot,
+  type ConfigurationSnapshot,
+} from "./config/configurationSources.js";
 import type { Agent as AgentType } from "./agent.js";
 import { parseCliArgs } from "./cli/args.js";
 import { getPackageVersion } from "./packageVersion.js";
 import { maybeRunSandboxDelegation } from "./sandboxDelegation.js";
 import {
-  loadRuntimeConfigWithOrigins,
   type RuntimeConfig,
   type RuntimeConfigOrigins,
 } from "./config/runtimeConfig.js";
@@ -103,7 +106,7 @@ import {
 } from "./sessions/sessionCommands.js";
 import type { TerminalUi } from "./ui/terminal.js";
 import { handleMcpCommand } from "./ui/mcpMenu.js";
-import { getMcpConfigPath, loadMcpConfigAsync } from "./mcp/config.js";
+import { getMcpConfigPath } from "./mcp/config.js";
 import {
   isLlmDebugEnabled,
   formatDiagnosticLogLine,
@@ -1471,6 +1474,7 @@ function reportParseErrors(
 
 async function createInitializedAgent(
   parsedArgs: ParsedCliArgs,
+  configurationSnapshot: ConfigurationSnapshot,
   runtimeConfig: RuntimeConfig,
   runtimeConfigOrigins: RuntimeConfigOrigins,
   diagnosticsEnabled: boolean,
@@ -1481,19 +1485,16 @@ async function createInitializedAgent(
 ): Promise<{ agent: AgentType; configPath: string }> {
   const captureLevel = runtimeConfig.traceCaptureLevel;
   const configPath = getConfigPath();
-  const mcpConfigPath = getMcpConfigPath();
-  const [agentModule, providersConfig, mcpConfig, agentsMdContent] =
-    await Promise.all([
-      import("./agent.js"),
-      setupProvidersConfig
-        ? Promise.resolve(setupProvidersConfig)
-        : loadProvidersConfigAsync(configPath),
-      loadMcpConfigAsync(mcpConfigPath),
-      discoverAgentsMdFilesAsync(
-        undefined,
-        parsedArgs.flags.workspaceInstructionsOnly,
-      ).then((agentsMdFiles) => loadAgentsMdContentAsync(agentsMdFiles)),
-    ]);
+  const [agentModule, providersConfig, agentsMdContent] = await Promise.all([
+    import("./agent.js"),
+    setupProvidersConfig
+      ? Promise.resolve(setupProvidersConfig)
+      : loadProvidersConfigAsync(configPath),
+    discoverAgentsMdFilesAsync(
+      undefined,
+      parsedArgs.flags.workspaceInstructionsOnly,
+    ).then((agentsMdFiles) => loadAgentsMdContentAsync(agentsMdFiles)),
+  ]);
 
   const { providerRuntimeOptions, label } =
     await prepareProviderStartup(providersConfig);
@@ -1501,18 +1502,22 @@ async function createInitializedAgent(
   const settingsLocation = resolveSettingsLocation();
   const permissionStore = createProjectPermissionStore({
     owner: LOCAL_PERMISSION_OWNER,
-    workspace: process.cwd(),
-    home: homedir(),
+    workspace: configurationSnapshot.workspace,
+    home: configurationSnapshot.home,
+    projectSettingsPath: path.join(
+      configurationSnapshot.workspace,
+      ".propio",
+      "settings.json",
+    ),
     userSettingsPath: settingsLocation.filePath,
     readOnlyReason: settingsLocation.readOnlyReason,
     application: runtimeConfig,
   });
   const agent = new agentModule.Agent({
     sessionsDir,
+    configurationSnapshot,
     providersConfig,
     providerRuntimeOptions,
-    mcpConfig,
-    mcpConfigPath,
     agentsMdContent,
     diagnosticsEnabled,
     onDiagnosticEvent: diagnosticLogger.onEvent,
@@ -1650,6 +1655,7 @@ async function restoreSelectedStartupSession(
 
 async function runConfiguredSession(options: {
   parsedArgs: ParsedCliArgs;
+  configurationSnapshot: ConfigurationSnapshot;
   runtime: CliRuntimeOptions;
   ui: TerminalUi;
   diagnosticLogger: { onEvent: (event: AgentDiagnosticEvent) => void };
@@ -1668,17 +1674,15 @@ async function runConfiguredSession(options: {
   );
   if (!startupSession)
     await handleStaleMarkers(sessionsDir, options.ui, options.diagnosticLogger);
-  const resolvedRuntimeConfig = loadRuntimeConfigWithOrigins({
-    cliOverrides: {
-      traceCaptureLevel: options.parsedArgs.flags.traceCaptureLevel,
-      maxIterations: options.parsedArgs.flags.maxIterations,
-      maxRetries: options.parsedArgs.flags.maxRetries,
-      bashDefaultTimeoutMs: options.parsedArgs.flags.bashTimeoutMs,
-      streamIdleTimeoutMs: options.parsedArgs.flags.streamIdleTimeoutMs,
-    },
-  });
-  const { config: runtimeConfig, origins: runtimeConfigOrigins } =
-    resolvedRuntimeConfig;
+  const runtimeConfig = options.configurationSnapshot.runtime;
+  const runtimeConfigOrigins = Object.fromEntries(
+    Object.entries(options.configurationSnapshot.origins).map(
+      ([key, origin]) => [
+        key,
+        origin.scope === "user" ? "settings" : origin.scope,
+      ],
+    ),
+  ) as RuntimeConfigOrigins;
   if (!startupSession)
     await pruneSessionStorageWithWriters(
       sessionsDir,
@@ -1695,6 +1699,7 @@ async function runConfiguredSession(options: {
 
   const { agent, configPath } = await createInitializedAgent(
     options.parsedArgs,
+    options.configurationSnapshot,
     runtimeConfig,
     runtimeConfigOrigins,
     options.runtime.diagnosticsEnabled,
@@ -1765,6 +1770,7 @@ async function prepareStartupCommand(
   if (args[0] !== "setup") return { args };
   if (args[1] !== "openai" || args.length !== 2)
     throw new Error("Usage: propio setup openai");
+  loadStartupSnapshot(parseCliArgs([]));
   const setup = await runOpenAiSetup();
   if (!setup) return { args, exit: 0 };
   setupProvidersConfig = setup.config;
@@ -1779,6 +1785,23 @@ async function ensureStartupConfiguration(
   if (!setup) return false;
   setupProvidersConfig = setup.config;
   return true;
+}
+function loadStartupSnapshot(parsed: ParsedCliArgs): ConfigurationSnapshot {
+  return loadConfigurationSnapshot({
+    workspace: process.cwd(),
+    home: homedir(),
+    userSettingsPath: resolveSettingsLocation().filePath,
+    projectSettingsPath: path.join(process.cwd(), ".propio", "settings.json"),
+    userMcpPath: getMcpConfigPath(),
+    environment: process.env,
+    cli: {
+      traceCaptureLevel: parsed.flags.traceCaptureLevel,
+      maxIterations: parsed.flags.maxIterations,
+      maxRetries: parsed.flags.maxRetries,
+      bashDefaultTimeoutMs: parsed.flags.bashTimeoutMs,
+      streamIdleTimeoutMs: parsed.flags.streamIdleTimeoutMs,
+    },
+  });
 }
 async function main(): Promise<number> {
   const startup = await prepareStartupCommand(process.argv.slice(2));
@@ -1817,6 +1840,7 @@ async function main(): Promise<number> {
     return 1;
   }
 
+  const configurationSnapshot = loadStartupSnapshot(parsedArgs);
   if (!(await ensureStartupConfiguration(runtime.interactive))) {
     ui.cleanup();
     return 0;
@@ -1832,6 +1856,7 @@ async function main(): Promise<number> {
   try {
     return await runConfiguredSession({
       parsedArgs,
+      configurationSnapshot,
       runtime,
       ui,
       diagnosticLogger,

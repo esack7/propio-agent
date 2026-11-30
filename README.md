@@ -89,7 +89,7 @@ If you previously used a project-local `.propio/providers.json`:
 ```bash
 mkdir -p ~/.propio
 cp .propio/providers.json ~/.propio/providers.json
-rm -rf .propio  # optional cleanup
+rm .propio/providers.json  # remove only the legacy provider file after verifying the copy
 ```
 
 ---
@@ -151,7 +151,10 @@ docker compose build
 
 ## Configuration
 
-Agent configuration lives in `~/.propio/providers.json` and is shared across all projects.
+Provider credentials and account selection live in `~/.propio/providers.json` and remain user-owned.
+Operational settings load from user `~/.propio/settings.json` and optional tracked
+`<workspace>/.propio/settings.json`. See [project configuration](docs/configuration-consumers.md)
+for the schema, precedence, permission sources and restart lifecycle.
 
 | Platform   | Path                                   |
 | ---------- | -------------------------------------- |
@@ -638,7 +641,7 @@ list, preset, or session grant they come from. Nothing overrides a deny rule:
 not an allow rule, not a session grant, not `bypass`. An allow rule with a
 command pattern never covers a compound command (`;`, `&&`, `|`, redirections,
 substitutions), so approving one command cannot approve what is chained after
-it; a whole-tool rule such as `bash` does. Rules are user-wide for now.
+it; a whole-tool rule such as `bash` does. Project settings may add ask/deny constraints; `/permissions` shows each source. Project rules are read-only, and all permission saves update only the user file.
 
 Saving a rule replaces the settings file with one only you can read (mode
 `0600`, or stricter if the file already was). Saving needs the optional
@@ -915,7 +918,7 @@ These require no provider credentials or paid calls.
 
 ### Private full trace capture
 
-Capture resolves `--trace-capture` > `PROPIO_TRACE_CAPTURE_LEVEL` > `runtime.traceCaptureLevel` in `~/.propio/settings.json` > `standard`. Values must be exactly `standard` or `full`; invalid effective values stop startup. Runtime configuration records the selected value and its origin. For example:
+Capture resolves `--trace-capture` > `PROPIO_TRACE_CAPTURE_LEVEL` > `runtime.traceCaptureLevel` in `~/.propio/settings.json` > `standard`. Values must be exactly `standard` or `full`; every present value is validated, including shadowed values; invalid values stop startup. Runtime configuration records the selected value and its origin. For example:
 
 ```bash
 propio --trace-capture full
@@ -1623,7 +1626,7 @@ Prefer refactoring over `// fallow-ignore-next-line` comments. When a suppressio
 The sandbox runs the agent in Docker with filesystem isolation:
 
 - **Read-write**: The current working directory is mounted at `/workspace`.
-- **Read-only**: `~/.propio/` is mounted at `/app/.propio` (provider configs and credentials).
+- **Read-only**: A filtered user configuration view is mounted at `/app/.propio`; managed settings and permitted skill content are copied, while credential directories and opaque settings are excluded. Existing provider/broker transport remains separate.
 - **Blocked**: All other host paths.
 
 Configured skill roots can use the mounted workspace or the filtered user
@@ -2179,11 +2182,8 @@ node benchmarks/outcomes/report.mjs compare ../../evidence/scripted-baseline.jso
 node benchmarks/outcomes/report.mjs run /tmp/cache-live-outcomes.json 2 --provider-config /private/providers.json --label selected-live
 ```
 
-During the project-configuration rollout, the sandbox host validates the fixed
-workspace's `.propio/settings.json` before starting its broker for operational
-runs. Help, version and offline trace commands skip operational settings validation
-and omit settings from the filtered view. Native CLI project discovery remains
-inactive until the final integration slice. Sandbox user settings contain only
-validated runtime, permission and skill settings; opaque user fields are omitted.
-Configured skill roots must be available through the workspace or filtered user
-configuration mount. External roots fail startup and never add host mounts.
+Operational startup validates user/project settings, skill roots and the existing user
+MCP file before provider authentication, first-run setup, model requests or MCP
+startup. Help, version and offline trace commands remain independent of settings,
+including through the sandbox launcher. No repository-supplied MCP command is
+activated: project MCP definitions, trust and activation belong to Phase 12.

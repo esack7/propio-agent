@@ -1,0 +1,96 @@
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+let root: string;
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "project-startup-"));
+  fs.mkdirSync(path.join(root, ".propio"));
+  fs.writeFileSync(
+    path.join(root, ".propio", "settings.json"),
+    '{"runtime":{"maxIterations":0}}',
+  );
+});
+afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+function run(args: string[]) {
+  return spawnSync(
+    process.execPath,
+    [
+      "--import",
+      import.meta.resolve("tsx"),
+      fileURLToPath(new URL("../index.ts", import.meta.url)),
+      ...args,
+    ],
+    {
+      cwd: root,
+      env: { PATH: process.env.PATH, HOME: root },
+      input: "hello",
+      encoding: "utf8",
+      timeout: 30000,
+    },
+  );
+}
+it("validates project settings before provider setup, credentials or MCP startup", () => {
+  fs.writeFileSync(
+    path.join(root, ".propio", "providers.json"),
+    "invalid-provider-sentinel",
+  );
+  fs.writeFileSync(
+    path.join(root, ".propio", "mcp.json"),
+    '{"mcpServers":{"never":{"command":"never-launch"}}}',
+  );
+  const result = run(["--no-interactive"]);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("/runtime/maxIterations");
+  expect(result.stderr).not.toContain("invalid-provider-sentinel");
+  expect(fs.existsSync(path.join(root, ".propio", "sessions"))).toBe(false);
+});
+it.each([["--help"], ["--version"], ["trace", "--help"]])(
+  "keeps offline dispatch independent: %j",
+  (...args) => {
+    const result = run(args);
+    expect(result.status).toBe(0);
+    expect(result.stderr).not.toContain("maxIterations");
+  },
+);
+
+it.each(["directory", "dangling-parent", "mcp", "cli-runtime", "setup"])(
+  "fails safely before activation for %s",
+  (scenario) => {
+    const settings = path.join(root, ".propio", "settings.json");
+    fs.writeFileSync(settings, "{}");
+    let args = ["--no-interactive"];
+    let field = "/";
+    if (scenario === "directory") {
+      fs.unlinkSync(settings);
+      fs.mkdirSync(settings);
+    }
+    if (scenario === "dangling-parent") {
+      fs.rmSync(path.dirname(settings), { recursive: true });
+      fs.symlinkSync(path.join(root, "missing"), path.dirname(settings));
+    }
+    if (scenario === "mcp") {
+      fs.writeFileSync(
+        path.join(root, ".propio", "mcp.json"),
+        JSON.stringify({
+          mcpServers: { private: { command: "sentinel", args: 7 } },
+        }),
+      );
+      field = "/mcpServers/private/args";
+    }
+    if (scenario === "cli-runtime") {
+      args.push("--max-iterations", "0");
+      field = "--max-iterations requires a positive integer";
+    }
+    if (scenario === "setup") {
+      fs.writeFileSync(settings, "{");
+      args = ["setup", "openai"];
+    }
+    const result = run(args);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(field);
+    expect(result.stderr).not.toContain("sentinel");
+  },
+);

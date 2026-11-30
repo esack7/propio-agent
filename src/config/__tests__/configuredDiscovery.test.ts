@@ -62,7 +62,7 @@ it("resolves from the logical declaring file and deduplicates canonical roots wi
     userSettingsPath,
   });
   expect(snapshot.skillRoots.map((root) => root.skillRoot)).toEqual([
-    fs.realpathSync(path.join(workspace, ".propio", "skills")),
+    path.join(workspace, ".propio", "skills"),
     fs.realpathSync(path.join(home, ".propio", "skills")),
   ]);
   expect(snapshot.skillRoots[1].origin.field).toBe("/skills/roots/1");
@@ -198,4 +198,13 @@ it("honors explicit MCP config and persistence path over snapshot values", async
       await agent["mcpManager"].close();
     }
   }
+});
+
+it("preserves logical default roots through home aliases while deduplicating canonically", () => {
+  const alias = path.join(base, "home-alias");
+  fs.symlinkSync(home, alias);
+  const snapshot = loadConfigurationSnapshot({ workspace, home: alias });
+  expect(snapshot.skillRoots[1].skillRoot).toBe(
+    path.join(alias, ".propio", "skills"),
+  );
 });

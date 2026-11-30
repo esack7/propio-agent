@@ -1,7 +1,9 @@
 # Explicit configuration consumers
 
-Project file auto-discovery is inactive during the staged rollout. Applications
-can explicitly call `loadConfigurationSnapshot` from
+The CLI automatically selects `<startup working directory>/.propio/settings.json`
+without searching parents or inferring a Git root. It validates one startup snapshot
+before first-run setup, provider authentication, model IO or MCP startup. Help,
+version and offline trace commands skip operational discovery. Applications can explicitly call `loadConfigurationSnapshot` from
 `src/config/configurationSources.ts` with fixed absolute `workspace` and `home`,
 selected `userSettingsPath`, `projectSettingsPath`, and `userMcpPath`. Pass the
 result as `configurationSnapshot` to `Agent`. The reusable policy, skills and MCP
@@ -47,3 +49,56 @@ constraints the store already supplies.
 Project root validation checks the configured root's canonical location. Existing
 skill discovery still follows child skill-directory symlinks, which can point
 outside that root; this is discovery behavior, not filesystem confinement.
+
+## Checked-in schema and ownership
+
+```json
+{
+  "runtime": { "maxIterations": 30, "bashDefaultTimeoutMs": 60000 },
+  "permissions": { "ask": ["bash(git commit:*)"], "deny": ["bash(git push:*)"] },
+  "skills": { "roots": ["skills"] }
+}
+```
+
+`skills` above means `.propio/skills`, relative to the declaring settings file.
+Project files accept only these three namespaces, with strict managed fields.
+Projects cannot set `permissions.allow`, `permissions.preset`, capture level or
+global-install approval. Provider/account/credential selection remains private.
+User files retain unrelated root fields for compatibility; those fields are
+excluded from sandbox settings and settings provenance. Project MCP configuration
+is rejected; server trust, resources/prompts and project activation are Phase 12.
+
+Scalars use explicit application/CLI > supported environment > project > user >
+defaults. All selected files are validated even when overridden. Missing optional
+files use defaults; malformed JSON, unreadable files, dangling links and invalid
+fields fail with the logical file and JSON pointer, without private values.
+Empty numeric/boolean environment values now fail rather than falling back.
+Both environment timeout values must be internally ordered even if overridden;
+the effective default Bash timeout must also be <= its maximum. See
+[limits](limits.md) for runtime ranges and zero behavior.
+
+User and project ask/deny rules combine; empty project lists never clear user
+rules. Deny > ask > allow applies under every preset, including bypass and pending
+approval. Permission files are reread at next-turn and approval boundaries;
+invalid reloads fail closed. Runtime, MCP and skill-root file changes require a
+restart. A permission reload retains runtime values actually applied at startup.
+There is no general watcher. Always-allow and edit commands write only user
+settings with the existing atomic lock/symlink/private-mode protections. A project
+constraint cannot be removed through a user command. Sandbox saves instruct the
+operator to edit the host file.
+
+Native external user roots are supported. Sandbox roots must map through the
+existing workspace or filtered user view; no extra host mounts are added. Explicit
+roots omitted by filtering fail. Host aliases/symlink roots that do not resolve
+inside the container, and host paths colliding with container prefixes, are
+unsupported and fail clearly. Default user-skill symlinks are omitted from the
+filtered view; use ordinary directories or an available explicit root. Logical
+home/workspace aliases must refer to paths available through these mounts.
+Configured-root containment does not confine nested skill-entry symlinks; native
+loading follows them, while container filesystem restrictions still apply.
+
+Trace configuration revisions include `propio-settings/v1` fingerprints and logical
+field sources for applied settings. Formatting/key order and credential rotation
+do not change this identity; applied runtime, permissions or roots do. Raw private
+MCP/provider files, credentials, opaque user fields and arbitrary environment
+values are excluded. Old traces remain readable.
