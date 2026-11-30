@@ -132,7 +132,9 @@ export function loadConfigurationSnapshot(
 ): ReturnType<typeof resolveProjectConfig> & {
   readonly skillRoots: readonly Readonly<
     Omit<ReturnType<typeof skillRoots>[number], "origin"> & {
-      readonly origin: Readonly<ReturnType<typeof skillRoots>[number]["origin"]>;
+      readonly origin: Readonly<
+        ReturnType<typeof skillRoots>[number]["origin"]
+      >;
     }
   >[];
 } {
