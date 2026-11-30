@@ -126,22 +126,22 @@ describe("Agent Integration Tests", () => {
       expect(agent).toBeDefined();
     });
 
-    it("should support Bedrock configuration", () => {
+    it("should support Anthropic configuration", () => {
       const config: ProvidersConfig = {
-        default: "bedrock",
+        default: "anthropic",
         providers: [
           {
-            name: "bedrock",
-            type: "bedrock",
+            name: "anthropic",
+            type: "anthropic",
+            apiKey: "fixture-anthropic-key",
             models: [
               {
                 name: "Claude",
-                key: "anthropic.claude-3-sonnet-20240229-v1:0",
+                key: "claude-sonnet-4-5",
                 contextWindowTokens: 128_000,
               },
             ],
-            defaultModel: "anthropic.claude-3-sonnet-20240229-v1:0",
-            region: "us-west-2",
+            defaultModel: "claude-sonnet-4-5",
           },
         ],
       };

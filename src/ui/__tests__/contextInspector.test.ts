@@ -659,7 +659,7 @@ describe("formatPromptPlan", () => {
 describe("formatPromptPlanCompact", () => {
   it("produces a single line with key metrics", () => {
     const snapshot = promptPlanSnapshot({
-      provider: "bedrock",
+      provider: "anthropic",
       model: "model-id",
       iteration: 2,
       plan: {
@@ -676,7 +676,7 @@ describe("formatPromptPlanCompact", () => {
 
     const line = formatPromptPlanCompact(snapshot);
     expect(line.split("\n").length).toBe(1);
-    expect(line).toContain("bedrock/model-id");
+    expect(line).toContain("anthropic/model-id");
     expect(line).toContain("iter=2");
     expect(line).toContain("~5000 prompt tokens");
     expect(line).toContain("3 included, 1 omitted");

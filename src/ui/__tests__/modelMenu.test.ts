@@ -48,8 +48,8 @@ function writeConfig(filePath: string): void {
         defaultModel: "model-a",
       },
       {
-        name: "bedrock",
-        type: "bedrock",
+        name: "anthropic",
+        type: "anthropic",
         models: [
           { name: "Claude", key: "claude", contextWindowTokens: 128_000 },
         ],
@@ -133,7 +133,7 @@ describe("showModelMenu", () => {
       );
       expect(output).toContain("Providers");
       expect(output).toContain("openrouter");
-      expect(output).toContain("bedrock");
+      expect(output).toContain("anthropic");
     });
   });
 
@@ -147,7 +147,7 @@ describe("showModelMenu", () => {
   it("skips the model prompt when the provider has only one configured model", async () => {
     await withModelMenu(["2", "1"], ({ agent, composer }) => {
       expect(agent.switchCalls).toEqual([
-        { providerName: "bedrock", modelKey: "claude" },
+        { providerName: "anthropic", modelKey: "claude" },
       ]);
       expect(composer.prompts).toEqual([
         "Enter provider number or blank to cancel: ",

@@ -142,3 +142,64 @@ describe("Cloudflare gateway configuration wiring", () => {
     },
   );
 });
+
+// Use real files and both public agent loaders: even an unused legacy entry
+// must fail validation before selection can construct a provider.
+describe("legacy Bedrock configuration migration", () => {
+  it.each(["legacy", "supported"])(
+    "rejects legacy entries when the default is %s without network I/O",
+    async (defaultProvider) => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), "propio-legacy-"),
+      );
+      const file = path.join(directory, "providers.json");
+      const fetch = jest
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValue(new Error("unexpected network I/O"));
+      try {
+        fs.writeFileSync(
+          file,
+          JSON.stringify({
+            default: defaultProvider,
+            providers: [
+              {
+                name: "supported",
+                type: "anthropic",
+                apiKey: "fixture",
+                defaultModel: "claude-sonnet-4-5",
+                models: [
+                  {
+                    name: "Claude",
+                    key: "claude-sonnet-4-5",
+                    contextWindowTokens: 200000,
+                  },
+                ],
+              },
+              {
+                name: "legacy",
+                type: "bedrock",
+                region: "us-west-2",
+                defaultModel: "historical-model",
+                models: [
+                  {
+                    name: "Historical",
+                    key: "historical-model",
+                    contextWindowTokens: 128000,
+                  },
+                ],
+              },
+            ],
+          }),
+        );
+        const migration =
+          /Bedrock provider support has been removed.*Remove.*supported provider/;
+        expect(() => loadProvidersConfig(file)).toThrow(migration);
+        await expect(loadProvidersConfigAsync(file)).rejects.toThrow(migration);
+        expect(fetch).not.toHaveBeenCalled();
+      } finally {
+        fetch.mockRestore();
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
+});

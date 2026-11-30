@@ -32,17 +32,17 @@ export const testProvidersConfig: ProvidersConfig = {
       host: "http://localhost:11434",
     },
     {
-      name: "bedrock",
-      type: "bedrock",
+      name: "anthropic",
+      type: "anthropic",
+      apiKey: "fixture-anthropic-key",
       models: [
         {
           name: "Claude 3.5 Sonnet",
-          key: "anthropic.claude-3-5-sonnet-20241022-v2:0",
+          key: "claude-sonnet-4-5",
           contextWindowTokens: 128_000,
         },
       ],
-      defaultModel: "anthropic.claude-3-5-sonnet-20241022-v2:0",
-      region: "us-west-2",
+      defaultModel: "claude-sonnet-4-5",
     },
   ],
 };

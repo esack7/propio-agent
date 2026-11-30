@@ -33,7 +33,6 @@ flowchart TB
     subgraph Providers["LLMProvider Interface (@propio-ai/providers package)"]
         IFace[streamChat]
         Ollama[Ollama]
-        Bedrock[Bedrock]
         OR[OpenRouter]
         Gem[Gemini]
         XAI[xAI]
@@ -46,7 +45,7 @@ flowchart TB
         McpSrv[(External MCP Servers<br/>e.g. playwright)]
     end
 
-    LLMs[(LLM Backends<br/>Ollama / AWS / OpenRouter /<br/>Google / xAI)]
+    LLMs[(LLM Backends<br/>Ollama / OpenRouter /<br/>Google / xAI)]
     Sandbox[Docker Sandbox<br/>bin/propio-sandbox]
 
     User -->|prompt| Prompt
@@ -67,11 +66,10 @@ flowchart TB
     PB -->|ChatRequest| IFace
 
     IFace --> Ollama
-    IFace --> Bedrock
     IFace --> OR
     IFace --> Gem
     IFace --> XAI
-    Ollama & Bedrock & OR & Gem & XAI -->|HTTP / SDK| LLMs
+    Ollama & OR & Gem & XAI -->|HTTP / SDK| LLMs
     LLMs -.streamed chunks.-> IFace
     IFace -->|ChatResponse<br/>text + tool_calls| Loop
 
@@ -95,7 +93,7 @@ The main loop in one sentence: User prompt → `Agent` appends it to `ContextMan
 - **CLI Layer** (`src/index.ts`, `src/cli/`) — argument parsing, prompt composer, slash commands, streaming output renderer.
 - **Agent Core** (`src/agent.ts`) — drives the agentic loop: send → tool calls → repeat → final response.
 - **Context Management** (`src/context/`) — `ContextManager` owns turn state; `PromptBuilder` assembles provider payloads with budgeting and retry levels; tool outputs stored as artifacts; older history compacted via rolling summary plus pinned memory.
-- **LLMProvider Interface** (`@propio-ai/providers` package) — single `streamChat()` method abstracts five backends (Ollama, Bedrock, OpenRouter, Gemini, xAI). Provider-agnostic types in `types.ts`.
+- **LLMProvider Interface** (`@propio-ai/providers` package) — single `streamChat()` method abstracts configured backends (Ollama, OpenRouter, Gemini, xAI). Provider-agnostic types in `types.ts`.
 - **Tool Layer** (`src/tools/`, `src/mcp/`) — registry of built-in tools plus an MCP manager that proxies external stdio MCP servers; both return results into the agent loop the same way.
 - **Configuration** (`~/.propio/`) — `providers.json`, `mcp.json`, session snapshots; workspace-local `AGENTS.md` feeds the system prompt.
 - **Sandbox Mode** (`bin/propio-sandbox`) — optional Docker wrapper that runs the agent with filesystem access scoped to the current working directory.

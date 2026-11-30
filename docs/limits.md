@@ -20,7 +20,6 @@ All providers use the shared `withRetry` helper in `@propio-ai/providers` to ret
 | Provider | Retryable conditions | Extra behavior |
 | --- | --- | --- |
 | OpenRouter | Any `ProviderError` except auth / not-found / context-length | On final retry, drops tools from request (`onFinalRetry`) |
-| Bedrock | `ThrottlingException`, `ServiceUnavailableException`, `InternalServerException` | — |
 | xAI / Gemini / Ollama | Provider-specific rate-limit / server errors | — |
 
 `maxRetries` (default 10 from `runtimeConfig`; providers fall back to 3 when constructed without a config) and `consecutive529FallbackLimit` (default 3) are configurable via `runtimeConfig` / `PROPIO_MAX_RETRIES`.

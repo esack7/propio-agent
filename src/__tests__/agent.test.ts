@@ -231,7 +231,7 @@ describe("Agent with Multi-Provider Configuration", () => {
       const agent = new Agent({
         providersConfig: testProvidersConfig,
         permissions: BYPASS_PERMISSIONS,
-        providerName: "bedrock",
+        providerName: "anthropic",
       });
       expect(agent).toBeDefined();
     });
@@ -478,7 +478,7 @@ describe("Agent with Multi-Provider Configuration", () => {
       const agent = new Agent({
         providersConfig: testProvidersConfig,
         permissions: BYPASS_PERMISSIONS,
-        providerName: "bedrock",
+        providerName: "anthropic",
       });
       expect(agent).toBeDefined();
     });
@@ -544,7 +544,7 @@ describe("Agent with Multi-Provider Configuration", () => {
       const originalProvider = (agent as any).provider;
 
       expect(() => {
-        agent.switchProvider("bedrock");
+        agent.switchProvider("anthropic");
       }).not.toThrow();
 
       const newProvider = (agent as any).provider;
@@ -571,11 +571,9 @@ describe("Agent with Multi-Provider Configuration", () => {
         modelKey: "llama3.2:90b",
       });
 
-      agent.switchProvider("bedrock");
+      agent.switchProvider("anthropic");
 
-      expect((agent as any).model).toBe(
-        "anthropic.claude-3-5-sonnet-20241022-v2:0",
-      );
+      expect((agent as any).model).toBe("claude-sonnet-4-5");
     });
 
     it("should preserve session context when switching provider", async () => {
@@ -585,7 +583,7 @@ describe("Agent with Multi-Provider Configuration", () => {
       await agent.streamChat(userSubmission("First message"), () => {});
       const contextBefore = agent.getContext();
 
-      agent.switchProvider("bedrock");
+      agent.switchProvider("anthropic");
 
       const contextAfter = agent.getContext();
       expect(contextAfter.length).toBe(contextBefore.length);
@@ -610,7 +608,7 @@ describe("Agent with Multi-Provider Configuration", () => {
       });
 
       expect(() => {
-        agent.switchProvider("bedrock", "invalid-model");
+        agent.switchProvider("anthropic", "invalid-model");
       }).toThrow(/invalid.*model|not found/i);
     });
 

@@ -1,6 +1,6 @@
 # @propio-ai/agent
 
-A TypeScript CLI agent that supports multiple LLM providers (Ollama, Amazon Bedrock, OpenRouter, OpenAI, Meta, Gemini, xAI, Cloudflare Workers AI, and Anthropic) through a unified interface, with tool calling, an agentic loop, and optional Docker sandbox isolation. Install it as `@propio-ai/agent`, then run the `propio` command.
+A TypeScript CLI agent that supports multiple LLM providers (Ollama, OpenRouter, OpenAI, Meta, Gemini, xAI, Cloudflare Workers AI, and Anthropic) through a unified interface, with tool calling, an agentic loop, and optional Docker sandbox isolation. Install it as `@propio-ai/agent`, then run the `propio` command.
 
 ## Table of Contents
 
@@ -69,6 +69,18 @@ mkdir -p ~/.propio
 ```
 
 Then add MCP servers to `~/.propio/mcp.json`. See the [MCP](#mcp) section below for the v1 config shape and the Playwright example.
+
+### Bedrock removal
+
+Bedrock provider support has been removed. Legacy `type: "bedrock"` entries,
+including non-default entries, fail before provider requests. Remove the entry
+and update the default, or explicitly select a supported provider with its own
+credentials and model. There is no automatic credential or billing fallback.
+Historical sessions and traces remain readable. Native AWS tools and AWS resources
+are unchanged. The sandbox wrapper no longer automatically forwards AWS
+credential, profile, or region environment variables. If you need these variables
+inside the sandbox, pass them explicitly with `docker compose run --rm -e VAR_NAME agent`,
+repeating `-e VAR_NAME` for each variable needed.
 
 ### Migrating from an older version
 
@@ -161,7 +173,7 @@ MCP server configuration lives in `~/.propio/mcp.json`:
   "providers": [
     {
       "name": "string — unique identifier for this entry",
-      "type": "ollama | bedrock | openrouter | openai | meta | gemini | xai | cloudflare | anthropic",
+      "type": "ollama | openrouter | openai | meta | gemini | xai | cloudflare | anthropic",
       "models": [
         {
           "name": "Human label",
@@ -208,30 +220,6 @@ ollama serve
 ```
 
 > **Tip:** Not all Ollama models support tool calling well. If you see XML-like output (`<function=...>`) instead of real tool calls, switch to `llama3.1:8b` or `mistral:7b-instruct-v0.3`. See [Troubleshooting](#troubleshooting).
-
-### Amazon Bedrock
-
-```json
-{
-  "name": "bedrock",
-  "type": "bedrock",
-  "region": "us-east-1",
-  "models": [
-    {
-      "name": "Claude Sonnet 4.5",
-      "key": "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
-      "contextWindowTokens": 200000
-    }
-  ],
-  "defaultModel": "global.anthropic.claude-sonnet-4-5-20250929-v1:0"
-}
-```
-
-> **Important:** Claude 4.x models require **inference profile IDs** (e.g. `global.anthropic.claude-sonnet-4-5-...`). Direct model IDs will fail with an "on-demand throughput isn't supported" error. To list available profiles:
->
-> ```bash
-> aws bedrock list-inference-profiles --region us-east-1
-> ```
 
 ### OpenRouter
 
@@ -390,7 +378,7 @@ guarantee a prompt cache hit.
 
 ### Anthropic (Claude API)
 
-Calls the Claude API directly through the official `@anthropic-ai/sdk`. Unlike running Claude via Bedrock, this provider supports **extended thinking** (visible reasoning tokens replayed across tool-call rounds).
+Calls the Claude API directly through the official `@anthropic-ai/sdk`. This provider supports **extended thinking** (visible reasoning tokens replayed across tool-call rounds).
 
 ```json
 {
@@ -966,7 +954,7 @@ In interactive chat mode, you can drag or paste **local image file paths** into 
 ### How images reach the model
 
 1. **Prompt pills** — `[Image #N]` in the buffer is what you see; on submit it expands to `[Attached image: filename]` in the text sent to the agent, with image bytes attached separately as `images` on the user turn.
-2. **Providers** — **Bedrock**, **OpenAI**, **Meta**, **Gemini**, **Ollama**, and **Anthropic** send multimodal user messages (`content` plus `images` as data URLs or bytes). **OpenRouter** and **xAI** currently forward text only (`images` are accepted in the prompt and stored in sessions but not sent upstream). The live transcript shows pills (`displayText`), not expanded bodies or base64.
+2. **Providers** — **OpenAI**, **Meta**, **Gemini**, **Ollama**, and **Anthropic** send multimodal user messages (`content` plus `images` as data URLs or bytes). **OpenRouter** and **xAI** currently forward text only (`images` are accepted in the prompt and stored in sessions but not sent upstream). The live transcript shows pills (`displayText`), not expanded bodies or base64.
 3. **Session files** — Saved sessions under `~/.propio/sessions/` store expanded marker text in `userMessage.content` and attachments in `userMessage.images`. Image-heavy sessions can grow large; pasted images may contain sensitive data.
 4. **One-shot / piped stdin** — Non-interactive runs (`echo "hi" | propio`) do not accept pasted or dropped images; use the interactive TTY prompt for image input.
 
@@ -1642,16 +1630,14 @@ The sandbox runs the agent in Docker with filesystem isolation:
 
 `bin/propio-sandbox` automatically forwards these variables when set in your shell:
 
-| Variable                                                          | Provider   |
-| ----------------------------------------------------------------- | ---------- |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Bedrock    |
-| `AWS_PROFILE`, `AWS_DEFAULT_REGION`, `AWS_REGION`                 | Bedrock    |
-| `GEMINI_API_KEY`, `GOOGLE_API_KEY`                                | Gemini     |
-| `OPENROUTER_API_KEY`                                              | OpenRouter |
-| `OPENAI_API_KEY`                                                  | OpenAI     |
-| `XAI_API_KEY`                                                     | xAI        |
-| `ANTHROPIC_API_KEY`                                               | Anthropic  |
-| `META_API_KEY`                                                    | Meta       |
+| Variable                           | Provider   |
+| ---------------------------------- | ---------- |
+| `GEMINI_API_KEY`, `GOOGLE_API_KEY` | Gemini     |
+| `OPENROUTER_API_KEY`               | OpenRouter |
+| `OPENAI_API_KEY`                   | OpenAI     |
+| `XAI_API_KEY`                      | xAI        |
+| `ANTHROPIC_API_KEY`                | Anthropic  |
+| `META_API_KEY`                     | Meta       |
 
 > **Note:** When using `docker compose run --rm agent` directly, variables are not forwarded automatically — pass them with `-e VAR_NAME`.
 
@@ -1721,18 +1707,6 @@ hostname -I
 Alternatively, add `--network=host` to the docker run command.
 
 ---
-
-### AWS Bedrock auth fails in sandbox
-
-Ensure credentials are exported in your shell before running `bin/propio-sandbox`:
-
-```bash
-export AWS_ACCESS_KEY_ID=...
-export AWS_SECRET_ACCESS_KEY=...
-bin/propio-sandbox
-```
-
-Or run `aws configure` and export `AWS_PROFILE`.
 
 ### Reusable agent core API (provisional)
 
@@ -1834,9 +1808,9 @@ if (parsed.ok) reply(session.dispatch(parsed.command));
   Escape dispatches `interrupt`, which discards it.
 - Images in a `submit` are strings as providers accept them, normally data
   URLs. `encodeCommandImage` encodes bytes as a data URL whose type is read
-  from the bytes, since adapters treat bare base64 as PNG and Bedrock drops
-  it. In the CLI the agent receives the images as the terminal held them,
-  bytes included; the command carries the data URL form.
+  from the bytes, since adapters can treat bare base64 as PNG. In the CLI the
+  agent receives the images as the terminal held them, bytes included; the
+  command carries the data URL form.
 - A session holds one conversation's steering state and nothing at module
   level, so many can run in one process. There is no session id in a
   command: routing to the right session is the transport's job.
@@ -2134,7 +2108,7 @@ such a resource automatically. A custom integration using one must provision the
 matching instructions/tools and put volatile facts in user messages; it must not
 forward the agent's runtime system blocks alongside the resource.
 
-Providers 0.7.0 preserve explicit Ollama hosts literally, including localhost,
+Providers 0.9.0 preserve explicit Ollama hosts literally, including localhost,
 and explicit hosts take precedence over `OLLAMA_HOST`. The agent resolves legacy
 sandbox configuration before constructing providers: a nonempty `OLLAMA_HOST`
 overrides every configured host, including remote hosts, and selects the container
@@ -2179,7 +2153,7 @@ An optional third argument selects a private JSON file containing the typed
 controls: OpenAI/Meta cache key and retention, OpenRouter sessionId, xAI
 conversationId, or Cloudflare sessionAffinity. Native checkpoint placement is
 selected from model capabilities by the runtime. Omit controls for ordinary
-implicit caching, including Nova. Gemini caller-owned resources own system/tools
+implicit caching. Gemini caller-owned resources own system/tools
 and cannot be used with this synthetic-prefix probe. Plan access requires an
 application-owned credential source: call `runCacheUsageProbe` with that explicitly
 constructed provider instead of the CLI loader. No API-billing fallback is used.

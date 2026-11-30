@@ -28,9 +28,9 @@ const visibility = () => ({
   showPromptPlan: false,
 });
 
-type Sent = { anthropic?: string; bedrock?: unknown };
+type Sent = { body?: string };
 
-function adapters(sent: Sent): Record<string, LLMProvider> {
+function adapters(): Record<string, LLMProvider> {
   const anthropic = createProvider({
     name: "anthropic",
     type: "anthropic",
@@ -38,45 +38,28 @@ function adapters(sent: Sent): Record<string, LLMProvider> {
     models: [model],
     defaultModel: "m",
   });
-  const bedrock = createProvider({
-    name: "bedrock",
-    type: "bedrock",
-    region: "us-east-1",
+  const gemini = createProvider({
+    name: "gemini",
+    type: "gemini",
+    apiKey: "k",
     models: [model],
     defaultModel: "m",
   });
-  // The Bedrock adapter sends through an AWS client rather than fetch.
-  (bedrock as unknown as { client: { send: unknown } }).client.send =
-    async (command: { input: unknown }) => {
-      sent.bedrock = command.input;
-      throw Object.assign(new Error("stubbed"), {
-        name: "ValidationException",
-        $metadata: { httpStatusCode: 400 },
-      });
-    };
-  return { anthropic, bedrock };
+  return { anthropic, gemini };
 }
 
-function bedrockImages(input: unknown) {
-  const messages = (input as { messages: Array<{ content: unknown[] }> })
-    .messages;
-  return messages
-    .flatMap((message) => message.content)
-    .flatMap((block) =>
-      (block as { image?: unknown }).image
-        ? [
-            (
-              block as {
-                image: { format: string; source: { bytes: Uint8Array } };
-              }
-            ).image,
-          ]
-        : [],
+function geminiImages(body: string) {
+  const request = JSON.parse(body) as {
+    messages: Array<{
+      content: Array<{ type: string; image_url?: { url: string } }>;
+    }>;
+  };
+  return request.messages
+    .flatMap((message) =>
+      Array.isArray(message.content) ? message.content : [],
     )
-    .map((image) => ({
-      format: image.format,
-      bytes: Buffer.from(image.source.bytes).toString("base64"),
-    }));
+    .filter((block) => block.type === "image_url")
+    .map((block) => block.image_url?.url);
 }
 
 function anthropicImages(body: string) {
@@ -100,7 +83,7 @@ describe("image attachments at the provider boundary", () => {
       _input: unknown,
       init?: { body?: unknown },
     ) => {
-      sent.anthropic = String(init?.body);
+      sent.body = String(init?.body);
       return new Response(JSON.stringify({ error: { message: "stubbed" } }), {
         status: 400,
         headers: { "content-type": "application/json" },
@@ -159,31 +142,31 @@ describe("image attachments at the provider boundary", () => {
   }
 
   it("keeps JPEG bytes from the terminal a JPEG for Anthropic", async () => {
-    await runThroughCli(adapters(sent).anthropic!, [JPEG]);
-    expect(anthropicImages(sent.anthropic!)).toEqual([
+    await runThroughCli(adapters().anthropic!, [JPEG]);
+    expect(anthropicImages(sent.body!)).toEqual([
       { type: "base64", media_type: "image/jpeg", data: JPEG_BASE64 },
     ]);
   });
 
-  it("keeps bytes from the terminal an image block for Bedrock", async () => {
-    await runThroughCli(adapters(sent).bedrock!, [JPEG]);
+  it("keeps bytes from the terminal an image block for Gemini", async () => {
+    await runThroughCli(adapters().gemini!, [JPEG]);
     // The adapter's own handling of bytes, unchanged by the session.
-    expect(bedrockImages(sent.bedrock)).toEqual([
-      { format: "png", bytes: JPEG_BASE64 },
+    expect(geminiImages(sent.body!)).toEqual([
+      `data:image/png;base64,${JPEG_BASE64}`,
     ]);
   });
 
   it("delivers a JPEG sent as a command from outside as a JPEG to Anthropic", async () => {
-    await runFromOutside(adapters(sent).anthropic!, JPEG);
-    expect(anthropicImages(sent.anthropic!)).toEqual([
+    await runFromOutside(adapters().anthropic!, JPEG);
+    expect(anthropicImages(sent.body!)).toEqual([
       { type: "base64", media_type: "image/jpeg", data: JPEG_BASE64 },
     ]);
   });
 
-  it("delivers a JPEG sent as a command from outside to Bedrock", async () => {
-    await runFromOutside(adapters(sent).bedrock!, JPEG);
-    expect(bedrockImages(sent.bedrock)).toEqual([
-      { format: "jpeg", bytes: JPEG_BASE64 },
+  it("delivers a JPEG sent as a command from outside to Gemini", async () => {
+    await runFromOutside(adapters().gemini!, JPEG);
+    expect(geminiImages(sent.body!)).toEqual([
+      `data:image/jpeg;base64,${JPEG_BASE64}`,
     ]);
   });
 });
