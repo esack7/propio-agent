@@ -88,3 +88,30 @@ Startup pruning (`pruneStaleSessionStorage` in `src/sessions/sessionStoragePrune
 ## Tuning notes
 
 If a real run is misbehaving, the dial that matters most is **`maxIterations`** — raise it with `PROPIO_MAX_ITERATIONS=100` or `--max-iterations 100`. The tool output inline limit and persist threshold are the next most common tuning points (`PROPIO_TOOL_OUTPUT_INLINE_LIMIT`, `PROPIO_TOOL_OUTPUT_PERSIST_THRESHOLD`). All knobs listed above accept env-var overrides without a code edit.
+
+### Settings resolver validation
+
+The runtime compatibility loader still reads only user settings; automatic project
+settings discovery is not enabled yet. The shared resolver accepts explicit
+user/project sources for staged integrations. It validates every supplied layer
+before merging, including fields hidden by overrides. Managed namespaces reject
+unknown fields; unrelated user root fields remain opaque. Errors name the source
+and JSON field path without printing values. Missing files are empty settings;
+present unreadable files, dangling links and malformed JSON are errors.
+
+Runtime precedence is explicit CLI/application input, environment, project, user,
+then defaults. If both explicit input types are supplied, application wins.
+Numbers must be safe integers: iterations and Bash timeouts are positive; other
+counts and caps are nonnegative. Zero retains the consumer's existing behavior
+(for example no retries, no stream idle timer, or a zero content cap). The default
+Bash timeout cannot exceed its maximum. Environment integers use decimal digits
+only; booleans accept exactly `true`, `false`, `1`, or `0`. Invalid inputs fail even
+when a higher layer would override them.
+
+Explicit skill lists replace only their own scope's default; an empty list disables
+that scope. Relative roots use the logical declaring file directory, and `~` uses
+the supplied home. The Node facade requires explicit roots to exist, canonicalizes
+and deduplicates roots retaining the last occurrence, and confines project roots
+(including symlink targets) to the fixed workspace. Missing default roots are
+empty discovery. Project permissions add ask/deny contributions; empty arrays
+never clear user rules. Capture and global-install controls remain user-only.

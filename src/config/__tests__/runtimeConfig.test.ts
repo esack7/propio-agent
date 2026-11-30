@@ -85,10 +85,9 @@ describe("RuntimeConfig", () => {
     expect(config.maxRetries).toBe(20);
   });
 
-  it("ignores invalid environment variable values", () => {
+  it("rejects invalid environment variable values", () => {
     process.env.PROPIO_MAX_ITERATIONS = "not-a-number";
-    const config = loadRuntimeConfig();
-    expect(config.maxIterations).toBe(50); // falls back to default
+    expect(() => loadRuntimeConfig()).toThrow("PROPIO_MAX_ITERATIONS");
   });
 
   it("parses boolean environment variables", () => {
@@ -188,20 +187,20 @@ describe("trace capture configuration", () => {
         JSON.stringify({ runtime: { traceCaptureLevel: value } }),
       );
       expect(() => loadRuntimeConfigWithOrigins({ settingsPath })).toThrow(
-        "traceCaptureLevel (settings) must be standard or full",
+        "/runtime/traceCaptureLevel: must be standard or full",
       );
     },
   );
-  it("rejects invalid environment input and allows an explicit CLI override", () => {
+  it("rejects invalid environment input even with an explicit CLI override", () => {
     process.env.PROPIO_TRACE_CAPTURE_LEVEL = "off";
     expect(() => loadRuntimeConfigWithOrigins({ settingsPath })).toThrow(
-      "environment",
+      "PROPIO_TRACE_CAPTURE_LEVEL",
     );
-    expect(
+    expect(() =>
       loadRuntimeConfigWithOrigins({
         settingsPath,
         cliOverrides: { traceCaptureLevel: "standard" },
-      }).config.traceCaptureLevel,
-    ).toBe("standard");
+      }),
+    ).toThrow("PROPIO_TRACE_CAPTURE_LEVEL");
   });
 });

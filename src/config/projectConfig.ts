@@ -1,0 +1,325 @@
+import { parseRule, getPreset } from "../policy/index.js";
+import {
+  DEFAULTS,
+  RUNTIME_CONFIG_KEYS,
+  type RuntimeConfig,
+} from "./runtimeValues.js";
+
+export type Scope =
+  "default" | "user" | "project" | "environment" | "cli" | "application";
+export interface Origin {
+  readonly scope: Scope;
+  readonly source: string;
+  readonly field: string;
+}
+export interface SettingsSource {
+  readonly source: string;
+  readonly data: unknown;
+}
+export interface ConfigurationInputs {
+  readonly workspace: string;
+  readonly home: string;
+  readonly user?: SettingsSource;
+  readonly project?: SettingsSource;
+  readonly environment?: Readonly<Record<string, string | undefined>>;
+  readonly cli?: Partial<RuntimeConfig>;
+  readonly application?: Partial<RuntimeConfig>;
+}
+export class ConfigurationError extends Error {
+  constructor(source: string, field: string, detail: string) {
+    super(`${source} ${field}: ${detail}`);
+    this.name = "ConfigurationError";
+  }
+}
+function fail(source: string, field: string, detail = "invalid value"): never {
+  throw new ConfigurationError(source, field, detail);
+}
+function record(
+  value: unknown,
+  source: string,
+  field: string,
+): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    fail(source, field, "expected object");
+  return value as Record<string, unknown>;
+}
+function known(
+  value: Record<string, unknown>,
+  keys: readonly string[],
+  source: string,
+  field: string,
+) {
+  for (const key of Object.keys(value))
+    if (!keys.includes(key))
+      fail(
+        source,
+        `${field === "/" ? "" : field}/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`,
+        "unsupported field; use user settings for user-only controls",
+      );
+}
+const positive = new Set([
+  "maxIterations",
+  "bashDefaultTimeoutMs",
+  "bashMaxTimeoutMs",
+]);
+function runtime(
+  value: unknown,
+  source: string,
+  project = false,
+): Partial<RuntimeConfig> {
+  const fields = record(value, source, "/runtime");
+  known(fields, RUNTIME_CONFIG_KEYS, source, "/runtime");
+  for (const [key, entry] of Object.entries(fields)) {
+    const field = `/runtime/${key}`;
+    if (
+      project &&
+      ["traceCaptureLevel", "allowGlobalInstallsWithoutPrompt"].includes(key)
+    )
+      fail(source, field, "use user settings or explicit run controls");
+    const defaultValue = DEFAULTS[key as keyof RuntimeConfig];
+    if (key === "traceCaptureLevel") {
+      if (entry !== "standard" && entry !== "full")
+        fail(source, field, "must be standard or full");
+    } else if (typeof defaultValue === "boolean") {
+      if (typeof entry !== "boolean") fail(source, field, "expected boolean");
+    } else if (
+      typeof entry !== "number" ||
+      !Number.isSafeInteger(entry) ||
+      entry < (positive.has(key) ? 1 : 0)
+    ) {
+      fail(
+        source,
+        field,
+        positive.has(key)
+          ? "expected positive integer"
+          : "expected nonnegative integer",
+      );
+    }
+  }
+  const result = fields as Partial<RuntimeConfig>;
+  if (
+    result.bashDefaultTimeoutMs !== undefined &&
+    result.bashMaxTimeoutMs !== undefined &&
+    result.bashDefaultTimeoutMs > result.bashMaxTimeoutMs
+  )
+    fail(
+      source,
+      "/runtime/bashDefaultTimeoutMs",
+      "must not exceed bashMaxTimeoutMs",
+    );
+  return result;
+}
+interface Permissions {
+  readonly preset?: string;
+  readonly allow: readonly string[];
+  readonly ask: readonly string[];
+  readonly deny: readonly string[];
+}
+interface Settings {
+  runtime: Partial<RuntimeConfig>;
+  permissions: Permissions;
+  roots?: readonly string[];
+}
+function settings(
+  input: SettingsSource | undefined,
+  project: boolean,
+): Settings {
+  const source =
+    input?.source ?? (project ? "project settings" : "user settings");
+  const root = record(input === undefined ? {} : input.data, source, "/");
+  if (project) known(root, ["runtime", "permissions", "skills"], source, "/");
+  const permissions = record(
+    root.permissions === undefined ? {} : root.permissions,
+    source,
+    "/permissions",
+  );
+  known(
+    permissions,
+    project ? ["ask", "deny"] : ["preset", "allow", "ask", "deny"],
+    source,
+    "/permissions",
+  );
+  const lists: Record<string, string[]> = {};
+  for (const key of ["allow", "ask", "deny"]) {
+    const entries = permissions[key] === undefined ? [] : permissions[key];
+    if (!Array.isArray(entries))
+      fail(source, `/permissions/${key}`, "expected array");
+    lists[key] = entries.map((entry, index) => {
+      try {
+        parseRule(entry);
+      } catch {
+        fail(source, `/permissions/${key}/${index}`, "invalid rule");
+      }
+      return entry as string;
+    });
+  }
+  const preset = permissions.preset;
+  if (
+    preset !== undefined &&
+    (typeof preset !== "string" || !getPreset(preset))
+  )
+    fail(source, "/permissions/preset", "invalid preset");
+  let roots: readonly string[] | undefined;
+  if (root.skills !== undefined) {
+    const skills = record(root.skills, source, "/skills");
+    known(skills, ["roots"], source, "/skills");
+    if (skills.roots !== undefined) {
+      if (!Array.isArray(skills.roots))
+        fail(source, "/skills/roots", "expected array");
+      roots = skills.roots.map((entry, index) => {
+        if (
+          typeof entry !== "string" ||
+          !entry.trim() ||
+          /[\x00-\x1f]/.test(entry) ||
+          (entry.startsWith("~") && entry !== "~" && !entry.startsWith("~/"))
+        )
+          fail(source, `/skills/roots/${index}`, "invalid path");
+        return entry;
+      });
+    }
+  }
+  return {
+    runtime: runtime(
+      root.runtime === undefined ? {} : root.runtime,
+      source,
+      project,
+    ),
+    permissions: {
+      preset: preset as string | undefined,
+      allow: lists.allow,
+      ask: lists.ask,
+      deny: lists.deny,
+    },
+    roots,
+  };
+}
+function freeze<T>(value: T): T {
+  if (value && typeof value === "object") {
+    for (const entry of Object.values(value)) freeze(entry);
+    Object.freeze(value);
+  }
+  return value;
+}
+function envName(key: string): string {
+  if (key === "consecutive529FallbackLimit")
+    return "PROPIO_CONSECUTIVE_529_FALLBACK_LIMIT";
+  if (key === "allowGlobalInstallsWithoutPrompt")
+    return "PROPIO_ALLOW_GLOBAL_INSTALLS";
+  return (
+    "PROPIO_" + key.replace(/[A-Z]/g, (letter) => "_" + letter).toUpperCase()
+  );
+}
+function environmentValues(
+  environment: ConfigurationInputs["environment"],
+): Partial<RuntimeConfig> {
+  const values: Record<string, unknown> = {};
+  for (const key of RUNTIME_CONFIG_KEYS) {
+    const name = envName(key);
+    const text = environment?.[name];
+    if (text === undefined) continue;
+    if (typeof DEFAULTS[key] === "number") {
+      if (!/^[0-9]+$/.test(text))
+        fail(name, `/runtime/${key}`, "expected integer environment input");
+      values[key] = Number(text);
+    } else if (typeof DEFAULTS[key] === "boolean") {
+      if (!["true", "false", "1", "0"].includes(text))
+        fail(name, `/runtime/${key}`, "expected boolean environment input");
+      values[key] = text === "true" || text === "1";
+    } else values[key] = text;
+    runtime({ [key]: values[key] }, name);
+  }
+  return values as Partial<RuntimeConfig>;
+}
+function explicitValues(values: Partial<RuntimeConfig> | undefined) {
+  return Object.fromEntries(
+    Object.entries(values ?? {}).filter(([, value]) => value !== undefined),
+  );
+}
+export function resolveProjectConfig(input: ConfigurationInputs) {
+  const user = settings(input.user, false);
+  const project = settings(input.project, true);
+  const layers = [
+    { scope: "default", source: "defaults", values: DEFAULTS },
+    {
+      scope: "user",
+      source: input.user?.source ?? "user settings",
+      values: user.runtime,
+    },
+    {
+      scope: "project",
+      source: input.project?.source ?? "project settings",
+      values: project.runtime,
+    },
+    {
+      scope: "environment",
+      source: "environment",
+      values: environmentValues(input.environment),
+    },
+    {
+      scope: "cli",
+      source: "cli",
+      values: runtime(explicitValues(input.cli), "cli"),
+    },
+    {
+      scope: "application",
+      source: "application",
+      values: runtime(explicitValues(input.application), "application"),
+    },
+  ] as const;
+  const values: Record<string, unknown> = {};
+  const origins = {} as Record<keyof RuntimeConfig, Origin>;
+  for (const layer of layers)
+    for (const key of RUNTIME_CONFIG_KEYS) {
+      if (layer.values[key] === undefined) continue;
+      values[key] = layer.values[key];
+      origins[key] = {
+        scope: layer.scope,
+        source: layer.scope === "environment" ? envName(key) : layer.source,
+        field: `/runtime/${key}`,
+      };
+    }
+  if (
+    (values.bashDefaultTimeoutMs as number) >
+    (values.bashMaxTimeoutMs as number)
+  ) {
+    fail(
+      origins.bashDefaultTimeoutMs.source,
+      "/runtime/bashDefaultTimeoutMs",
+      "must not exceed bashMaxTimeoutMs",
+    );
+  }
+  const resolved = values as unknown as RuntimeConfig;
+  const ruleOrigins: Record<string, Origin[]> = {};
+  const permissions = {
+    preset: user.permissions.preset,
+    allow: [...new Set(user.permissions.allow)],
+    ask: [] as string[],
+    deny: [] as string[],
+  };
+  for (const key of ["allow", "ask", "deny"] as const) {
+    for (const [scope, contribution, source] of [
+      ["user", user, input.user?.source ?? "user settings"],
+      ["project", project, input.project?.source ?? "project settings"],
+    ] as const)
+      contribution.permissions[key].forEach((rule, index) => {
+        if (!permissions[key].includes(rule)) permissions[key].push(rule);
+        (ruleOrigins[`${key}:${rule}`] ??= []).push({
+          scope,
+          source,
+          field: `/permissions/${key}/${index}`,
+        });
+      });
+  }
+  return freeze({
+    workspace: input.workspace,
+    home: input.home,
+    runtime: resolved,
+    origins,
+    permissions,
+    ruleOrigins,
+    skills: {
+      project: project.roots === undefined ? undefined : [...project.roots],
+      user: user.roots === undefined ? undefined : [...user.roots],
+    },
+  });
+}
