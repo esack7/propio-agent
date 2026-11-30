@@ -1,3 +1,8 @@
+import {
+  ProjectPermissionStore,
+  snapshotPermissionStore,
+} from "./config/projectPermissions.js";
+import type { ConfigurationSnapshot } from "./config/configurationSources.js";
 import { formatOperatorGuidance } from "./agent-core/runtime.js";
 import * as path from "node:path";
 import { acquireSessionWriter } from "./sessions/sessionWriter.js";
@@ -507,6 +512,7 @@ export class Agent {
   private readonly skillContext: {
     readonly cwd: string;
     readonly homeDir: string;
+    readonly roots?: ConfigurationSnapshot["skillRoots"];
   };
   private readonly sessionId: string;
   private readonly runtimeConfig: RuntimeConfig;
@@ -565,6 +571,8 @@ export class Agent {
       sessionsDir?: string;
       diagnosticsEnabled?: boolean;
       onDiagnosticEvent?: (event: AgentDiagnosticEvent) => void;
+      /** Explicit startup snapshot; does not enable project discovery. */
+      configurationSnapshot?: ConfigurationSnapshot;
       runtimeConfig?: RuntimeConfig;
       runtimeConfigOrigins?: Partial<RuntimeConfigOrigins>;
       configurationOrigins?: Partial<AgentConfigurationOrigins>;
@@ -603,24 +611,13 @@ export class Agent {
     );
     this.diagnosticsEnabled = options.diagnosticsEnabled ?? false;
     this.diagnosticsListener = options.onDiagnosticEvent;
-    this.skillContext = {
-      cwd: options.cwd ?? process.cwd(),
-      homeDir: options.homeDir ?? os.homedir(),
-    };
+    this.skillContext = Agent.resolveSkillContext(options);
     this.configuredSessionsDir = options.sessionsDir;
     this.createTraceRun = options.createTraceRun;
     this.onRecoveryCheckpointFailure = options.onRecoveryCheckpointFailure;
 
     this.sessionId = randomUUID();
-    const resolvedRuntimeConfig = options.runtimeConfig
-      ? {
-          config: options.runtimeConfig,
-          origins: createRuntimeConfigOrigins(
-            "application",
-            options.runtimeConfigOrigins,
-          ),
-        }
-      : loadRuntimeConfigWithOrigins();
+    const resolvedRuntimeConfig = Agent.resolveRuntimeConfig(options);
     this.runtimeConfig = resolvedRuntimeConfig.config;
     this.runtimeConfigOrigins = resolvedRuntimeConfig.origins;
     this.configurationOrigins = resolveInitialConfigurationOrigins(
@@ -629,6 +626,11 @@ export class Agent {
     );
     this.toolPermissions = new ToolPermissions({
       ...options.permissions,
+      workspaceRoot: options.configurationSnapshot?.workspace,
+      store: Agent.resolvePermissionStore(
+        options.configurationSnapshot,
+        options.permissions,
+      ),
       onChange: () =>
         this.recordConfigurationChange("permissions_changed", "approval"),
       homeDir: this.skillContext.homeDir,
@@ -648,6 +650,7 @@ export class Agent {
         this.runtimeConfig.pinnedMemoryMaxContentLength,
     });
     this.toolRegistry = createDefaultToolRegistry({
+      workspaceRoot: options.configurationSnapshot?.workspace,
       runtimeConfig: this.runtimeConfig,
       skillToolInvoker: {
         invokeSkill: async (
@@ -664,12 +667,87 @@ export class Agent {
         },
       },
     });
-    this.mcpManager = new McpManager(Agent.buildMcpManagerOptions(options));
+    this.mcpManager = new McpManager(
+      Agent.buildMcpManagerOptions(Agent.resolveMcpOptions(options)),
+    );
     this.summaryManager = new SummaryManager();
     this.summaryPolicy = {
       ...DEFAULT_SUMMARY_POLICY,
       summaryTargetTokens: this.runtimeConfig.rollingSummaryTargetTokens,
     };
+  }
+
+  private static resolveSkillContext(options: {
+    cwd?: string;
+    homeDir?: string;
+    configurationSnapshot?: ConfigurationSnapshot;
+  }): Agent["skillContext"] {
+    return {
+      cwd:
+        options.cwd ??
+        options.configurationSnapshot?.workspace ??
+        process.cwd(),
+      homeDir:
+        options.homeDir ?? options.configurationSnapshot?.home ?? os.homedir(),
+      roots: options.configurationSnapshot?.skillRoots,
+    };
+  }
+
+  private static resolveMcpOptions(options: {
+    mcpConfig?: McpConfigFile;
+    mcpConfigPath?: string;
+    configurationSnapshot?: ConfigurationSnapshot;
+  }): { mcpConfig?: McpConfigFile; mcpConfigPath?: string } {
+    return {
+      mcpConfig:
+        options.mcpConfig ??
+        (options.mcpConfigPath
+          ? undefined
+          : options.configurationSnapshot?.mcp?.config),
+      mcpConfigPath:
+        options.mcpConfigPath ?? options.configurationSnapshot?.mcp?.configPath,
+    };
+  }
+
+  private static resolveRuntimeConfig(options: {
+    runtimeConfig?: RuntimeConfig;
+    runtimeConfigOrigins?: Partial<RuntimeConfigOrigins>;
+    configurationSnapshot?: ConfigurationSnapshot;
+  }): { config: RuntimeConfig; origins: RuntimeConfigOrigins } {
+    return options.runtimeConfig
+      ? {
+          config: options.runtimeConfig,
+          origins: createRuntimeConfigOrigins(
+            "application",
+            options.runtimeConfigOrigins,
+          ),
+        }
+      : options.configurationSnapshot
+        ? {
+            config: options.configurationSnapshot.runtime,
+            origins: Object.fromEntries(
+              Object.entries(options.configurationSnapshot.origins).map(
+                ([key, origin]) => [
+                  key,
+                  origin.scope === "user" ? "settings" : origin.scope,
+                ],
+              ),
+            ) as RuntimeConfigOrigins,
+          }
+        : loadRuntimeConfigWithOrigins();
+  }
+
+  private static resolvePermissionStore(
+    snapshot: ConfigurationSnapshot | undefined,
+    permissions: Pick<ToolPermissionsOptions, "store" | "owner"> | undefined,
+  ): ToolPermissionsOptions["store"] {
+    if (!snapshot) return permissions?.store;
+    if (permissions?.store instanceof ProjectPermissionStore)
+      return permissions.store;
+    if (permissions?.store) {
+      return new ProjectPermissionStore(permissions.store, () => snapshot);
+    }
+    return snapshotPermissionStore(snapshot, permissions?.owner ?? "local");
   }
 
   private static normalizeProvidersConfig(

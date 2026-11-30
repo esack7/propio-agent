@@ -1,3 +1,4 @@
+import { InMemoryPermissionStore } from "../policy/index.js";
 import type {
   OwnerScope,
   PermissionSettings,
@@ -43,7 +44,10 @@ export class ProjectPermissionStore implements PermissionStore {
           }));
       },
     );
-    return { ...user, constraints };
+    return {
+      ...user,
+      constraints: [...(user.constraints ?? []), ...constraints],
+    };
   }
 
   async load(owner: OwnerScope): Promise<PermissionSettings> {
@@ -107,4 +111,26 @@ export function createProjectPermissionStore(options: {
         application,
       }),
   );
+}
+
+/** In-memory explicit snapshots do not acquire ambient filesystem ownership. */
+export function snapshotPermissionStore(
+  snapshot: Snapshot,
+  owner: OwnerScope,
+): PermissionStore {
+  const userRules = (effect: "allow" | "ask" | "deny") =>
+    snapshot.permissions[effect].filter((rule) =>
+      snapshot.ruleOrigins[`${effect}:${rule}`]?.some(
+        (origin) => origin.scope === "user",
+      ),
+    );
+  const user = new InMemoryPermissionStore({
+    [owner]: {
+      preset: snapshot.permissions.preset,
+      allow: userRules("allow"),
+      ask: userRules("ask"),
+      deny: userRules("deny"),
+    },
+  });
+  return new ProjectPermissionStore(user, () => snapshot);
 }

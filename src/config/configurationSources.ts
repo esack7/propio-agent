@@ -7,10 +7,15 @@ import {
   type SettingsSource,
 } from "./projectConfig.js";
 
+import { validateMcpConfig } from "../mcp/config.js";
+import type { McpConfigFile } from "../mcp/types.js";
+
 interface SourceOptions {
   readonly workspace: string;
   readonly home: string;
   readonly userSettingsPath?: string;
+  /** Existing user MCP source; never a project server definition. */
+  readonly userMcpPath?: string;
   /** Explicit opt-in only; CLI discovery is intentionally inactive. */
   readonly projectSettingsPath?: string;
 }
@@ -144,6 +149,7 @@ export function loadConfigurationSnapshot(
   options: SourceOptions &
     Pick<ConfigurationInputs, "environment" | "cli" | "application">,
 ): ReturnType<typeof resolveProjectConfig> & {
+  readonly mcp?: Readonly<{ configPath: string; config: McpConfigFile }>;
   readonly skillRoots: readonly Readonly<
     Omit<ReturnType<typeof skillRoots>[number], "origin"> & {
       readonly origin: Readonly<
@@ -171,10 +177,46 @@ export function loadConfigurationSnapshot(
   );
   return Object.freeze({
     ...snapshot,
+    ...(options.userMcpPath === undefined
+      ? {}
+      : {
+          mcp: Object.freeze({
+            configPath: path.resolve(input.workspace, options.userMcpPath),
+            config: readMcpSnapshot(
+              path.resolve(input.workspace, options.userMcpPath),
+            ),
+          }),
+        }),
     skillRoots: Object.freeze(
       unique.map((root) =>
         Object.freeze({ ...root, origin: Object.freeze(root.origin) }),
       ),
     ),
   });
+}
+
+export type ConfigurationSnapshot = ReturnType<
+  typeof loadConfigurationSnapshot
+>;
+
+function readMcpSnapshot(filePath: string): McpConfigFile {
+  const data = readSettings(filePath).data;
+  let config: McpConfigFile;
+  try {
+    config = validateMcpConfig(data);
+  } catch {
+    throw new ConfigurationError(
+      filePath,
+      "/mcpServers",
+      "invalid MCP configuration",
+    );
+  }
+  return freezeMcp(config);
+}
+function freezeMcp<T>(value: T): T {
+  if (value && typeof value === "object") {
+    for (const child of Object.values(value)) freezeMcp(child);
+    Object.freeze(value);
+  }
+  return value;
 }
