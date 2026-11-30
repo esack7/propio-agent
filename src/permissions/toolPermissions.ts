@@ -200,6 +200,17 @@ export class ToolPermissions {
     return this.channel !== undefined;
   }
 
+  effectivePathBases() {
+    return {
+      workspace:
+        this.options.sandbox?.hostPaths?.workspace ?? this.workspaceRoot,
+      home:
+        this.options.sandbox?.hostPaths?.home ??
+        this.options.homeDir ??
+        os.homedir(),
+    };
+  }
+
   appliedSettings() {
     return this.engine?.describe();
   }
@@ -226,8 +237,11 @@ export class ToolPermissions {
       return;
     }
     await this.engine.reload();
-    this.assertRulesApply(this.engine);
-    this.notifyApplied();
+    try {
+      this.assertRulesApply(this.engine);
+    } finally {
+      this.notifyApplied();
+    }
   }
 
   /**

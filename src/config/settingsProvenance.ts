@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
-import { parseRule } from "../policy/rules.js";
+import { PATH_TOOLS } from "../permissions/targets.js";
+import { literalPathPattern, parseRule } from "../policy/rules.js";
 import { RUNTIME_CONFIG_KEYS } from "./runtimeValues.js";
 import { createHash } from "node:crypto";
 import * as path from "node:path";
@@ -25,6 +26,7 @@ type ProvenanceInput = {
   permissions?: PolicyDescription;
   workspace: string;
   home: string;
+  permissionBases?: { workspace: string; home: string };
   roots?: readonly { source: string; skillRoot: string }[];
 };
 
@@ -56,16 +58,29 @@ function logicalPath(input: ProvenanceInput, value: string): string {
 
 function logicalRule(input: ProvenanceInput, text: string): string {
   const { parsed, text: trimmed } = parseRule(text);
-  if (
-    parsed.kind !== "tool" ||
-    !parsed.pattern ||
-    !["read", "write", "edit", "ls", "grep", "find"].includes(parsed.name)
-  )
+  if (parsed.kind !== "tool" || !parsed.pattern || !PATH_TOOLS.has(parsed.name))
     return trimmed;
-  const pattern = parsed.pattern.startsWith("~/")
-    ? path.join(input.home, parsed.pattern.slice(2))
-    : parsed.pattern;
-  return `${parsed.name}(${path.isAbsolute(pattern) ? logicalPath(input, pattern) : pattern})`;
+  const bases = input.permissionBases ?? input;
+  const pattern = parsed.pattern;
+  const absolute =
+    pattern.startsWith("~/") || pattern === "~"
+      ? `${literalPathPattern(bases.home)}/${pattern.slice(2)}`
+      : pattern.startsWith("/")
+        ? pattern
+        : `${literalPathPattern(bases.workspace)}/${pattern.replace(/^\.\//, "")}`;
+  for (const [base, label] of [
+    [bases.workspace, "$workspace"],
+    [bases.home, "$home"],
+  ]) {
+    for (const candidate of [base, canonicalBase(base)]) {
+      const escaped = literalPathPattern(candidate);
+      for (const prefix of [escaped, candidate]) {
+        if (absolute === prefix || absolute.startsWith(prefix + "/"))
+          return `${parsed.name}(${label}/${absolute.slice(prefix.length).replace(/^\//, "")})`;
+      }
+    }
+  }
+  return `${parsed.name}(${absolute})`;
 }
 
 function settingsProjection(input: ProvenanceInput) {

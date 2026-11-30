@@ -379,6 +379,7 @@ function resolveInitialConfigurationOrigins(
     modelKey?: string;
     mcpConfig?: McpConfigFile;
     mcpConfigPath?: string;
+    configurationSnapshot?: ConfigurationSnapshot;
     systemPrompt?: string;
     agentsMdContent?: string;
     cwd?: string;
@@ -397,7 +398,12 @@ function resolveInitialConfigurationOrigins(
       options.systemPrompt === undefined ? "default" : "application",
     agentsMd: options.agentsMdContent === undefined ? "default" : "application",
     tools: "default",
-    mcp: options.mcpConfig || options.mcpConfigPath ? "application" : "default",
+    mcp:
+      options.mcpConfig || options.mcpConfigPath
+        ? "application"
+        : options.configurationSnapshot
+          ? "settings"
+          : "default",
     workspace: options.cwd === undefined ? "workspace" : "application",
     planApproval: "default",
     approvalChannel: approvalChannelOrigin(options.permissions),
@@ -1737,6 +1743,7 @@ export class Agent {
             runtimeOrigins: this.runtimeConfigOrigins,
             snapshot: this.appliedConfigurationSnapshot,
             permissions: this.toolPermissions.appliedSettings(),
+            permissionBases: this.toolPermissions.effectivePathBases(),
             workspace: this.skillContext.cwd,
             home: this.skillContext.homeDir,
             roots: this.skillContext.roots,

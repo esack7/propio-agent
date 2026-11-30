@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { loadConfigurationSnapshot } from "../config/configurationSources.js";
 import { createProjectPermissionStore } from "../config/projectPermissions.js";
+import { InMemoryPermissionStore } from "../policy/index.js";
 import { ToolPermissions } from "../permissions/toolPermissions.js";
 import {
   createTestAgent,
@@ -114,6 +115,84 @@ describe("permission identity normalization", () => {
     expect(fingerprint("/w", "/h", ["read(~/x)"])).toBe(
       fingerprint("/w", "/h", ["read(/h/x)"]),
     );
+  });
+
+  test("relative patterns and escaped checkout bases normalize consistently", () => {
+    const expected = fingerprint("/w[1]{x}", "/h", ["edit(src/**)"]);
+    for (const rule of [
+      "edit(./src/**)",
+      "edit(/w[1]{x}/src/**)",
+      "edit(/w\\[1\\]\\{x\\}/src/**)",
+    ])
+      expect(fingerprint("/w[1]{x}", "/h", [rule])).toBe(expected);
+    expect(fingerprint("/w", "/h", ["read($workspace/x)"])).not.toBe(
+      fingerprint("/w", "/h", ["read(/w/x)"]),
+    );
+  });
+
+  test("sandbox policy bases preserve host rules and exact session grants", async () => {
+    const identities: string[] = [];
+    for (const sandbox of [false, true]) {
+      const permissions = new ToolPermissions({
+        store: new InMemoryPermissionStore(),
+        workspaceRoot: sandbox ? "/workspace" : "/host/project",
+        homeDir: sandbox ? "/app" : "/host/home",
+        ...(sandbox
+          ? {
+              sandbox: {
+                hostPaths: { workspace: "/host/project", home: "/host/home" },
+              },
+            }
+          : {}),
+      });
+      await permissions.refresh();
+      permissions.restoreSessionGrants(["edit(/host/project/a.ts)"]);
+      const rules = [
+        "edit(/host/project/a.ts)",
+        "read(/host/home/.ssh/**)",
+        "read(~/notes/**)",
+      ];
+      const input = {
+        ...base,
+        permissionBases: permissions.effectivePathBases(),
+        permissions: {
+          ...base.permissions,
+          rules: [
+            ...rules.map((rule) => ({
+              rule,
+              source: "user" as const,
+              effect: "deny" as const,
+            })),
+            ...permissions
+              .appliedSettings()!
+              .rules.filter((rule) => rule.source === "session"),
+          ],
+        },
+      };
+      identities.push(settingsProvenance(input).settingsFingerprint);
+      expect(
+        settingsProvenance({
+          ...input,
+          permissions: {
+            ...input.permissions,
+            rules: [
+              { rule: "read(/workspace/x)", source: "user", effect: "deny" },
+            ],
+          },
+        }).settingsFingerprint,
+      ).not.toBe(
+        settingsProvenance({
+          ...input,
+          permissions: {
+            ...input.permissions,
+            rules: [
+              { rule: "read(/host/project/x)", source: "user", effect: "deny" },
+            ],
+          },
+        }).settingsFingerprint,
+      );
+    }
+    expect(identities[0]).toBe(identities[1]);
   });
 
   test("duplicate contributions and unmanaged runtime keys do not change identity", () => {
@@ -291,6 +370,7 @@ describe("applied file settings", () => {
             fingerprint: string;
             settingsFingerprint?: string;
             settingsSources: Record<string, unknown>;
+            sources: { mcp: string };
           };
         };
         return payload.configuration?.settingsFingerprint
@@ -298,6 +378,7 @@ describe("applied file settings", () => {
           : [];
       });
     const first = configurations().at(-1)!;
+    expect(first.sources.mcp).toBe("settings");
     expect(first.settingsSources["/permissions/preset"]).toMatchObject({
       scope: "user",
     });

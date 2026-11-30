@@ -568,7 +568,7 @@ export class PolicyEngine {
           source,
           ...(source === "user"
             ? {
-                origin: {
+                origin: settings.ruleOrigins?.[`${effect}:${text}`] ?? {
                   source: "user settings",
                   field: `/permissions/${effect}/${index}`,
                 },
