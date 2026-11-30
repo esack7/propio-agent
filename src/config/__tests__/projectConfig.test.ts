@@ -50,3 +50,39 @@ it("keeps session identities and default scopes isolated", () => {
   expect(first.skills).toEqual({ project: undefined, user: undefined });
   expect(first.runtime.maxIterations).toBe(50);
 });
+
+it.each([
+  ["user", 12, "user.json"],
+  ["project", 20, "project.json"],
+  ["environment", 30, "PROPIO_MAX_ITERATIONS"],
+  ["cli", 40, "cli"],
+  ["application", 45, "application"],
+] as const)(
+  "resolves adjacent layers through %s with origins",
+  (scope, value, source) => {
+    const layers = {
+      user: { source: "user.json", data: { runtime: { maxIterations: 12 } } },
+      project: {
+        source: "project.json",
+        data: { runtime: { maxIterations: 20 } },
+      },
+      environment: { PROPIO_MAX_ITERATIONS: "30" },
+      cli: { maxIterations: 40 },
+      application: { maxIterations: 45 },
+    };
+    const selected = Object.fromEntries(
+      Object.entries(layers).slice(0, Object.keys(layers).indexOf(scope) + 1),
+    );
+    const snapshot = resolveProjectConfig({
+      workspace: "/",
+      home: "/",
+      ...selected,
+    });
+    expect(snapshot.runtime.maxIterations).toBe(value);
+    expect(snapshot.origins.maxIterations).toEqual({
+      scope,
+      source,
+      field: "/runtime/maxIterations",
+    });
+  },
+);

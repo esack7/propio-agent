@@ -284,10 +284,20 @@ function mergeRuntime(layers: readonly RuntimeLayer[]) {
     (values.bashDefaultTimeoutMs as number) >
     (values.bashMaxTimeoutMs as number)
   ) {
+    const contributors = [
+      origins.bashDefaultTimeoutMs,
+      origins.bashMaxTimeoutMs,
+    ];
+    const origin = contributors.reduce((selected, candidate) =>
+      layers.findIndex((layer) => layer.scope === candidate.scope) >
+      layers.findIndex((layer) => layer.scope === selected.scope)
+        ? candidate
+        : selected,
+    );
     fail(
-      origins.bashDefaultTimeoutMs.source,
-      "/runtime/bashDefaultTimeoutMs",
-      "must not exceed bashMaxTimeoutMs",
+      origin.source,
+      origin.field,
+      "default timeout must not exceed maximum",
     );
   }
   return { runtime: values as unknown as RuntimeConfig, origins };
