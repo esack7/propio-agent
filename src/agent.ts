@@ -440,8 +440,6 @@ function buildRedactedProviderConfig(
   switch (provider.type) {
     case "ollama":
       return { ...common, host: redactUrlCredentials(provider.host) };
-    case "bedrock":
-      return { ...common, region: provider.region };
     case "openrouter":
       return {
         ...common,
@@ -1531,12 +1529,6 @@ export class Agent {
       Record<ProviderConfig["type"], ReadonlyArray<string>>
     > = {
       anthropic: ["ANTHROPIC_API_KEY"],
-      bedrock: [
-        "AWS_ACCESS_KEY_ID",
-        "AWS_PROFILE",
-        "AWS_WEB_IDENTITY_TOKEN_FILE",
-        "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
-      ],
       cloudflare: [
         "CLOUDFLARE_API_TOKEN",
         "CLOUDFLARE_AUTH_TOKEN",
@@ -1552,9 +1544,6 @@ export class Agent {
       Boolean(process.env[name]),
     );
     if (present) return { present: true, source: "environment" };
-    if (provider.type === "bedrock") {
-      return { present: false, source: "provider_chain_or_absent" };
-    }
     return { present: false, source: "absent" };
   }
 

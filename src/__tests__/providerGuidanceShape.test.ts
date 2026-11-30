@@ -22,7 +22,6 @@ import { formatOperatorGuidance } from "../agent-core/runtime.js";
 const model = { name: "Model", key: "m", contextWindowTokens: 100000 };
 const adapters: Array<[string, Record<string, unknown>]> = [
   ["anthropic", { type: "anthropic", apiKey: "k" }],
-  ["bedrock", { type: "bedrock", region: "us-east-1" }],
   ["ollama", { type: "ollama", host: "http://127.0.0.1:9" }],
   ["openrouter", { type: "openrouter", apiKey: "k" }],
   ["xai", { type: "xai", apiKey: "k" }],
@@ -144,19 +143,6 @@ describe.each(adapters)("%s adapter", (_label, config) => {
           }),
         },
       );
-      // The Bedrock adapter sends through an AWS client rather than fetch.
-      const client = (provider as unknown as { client?: { send?: unknown } })
-        .client;
-      if (typeof client?.send === "function") {
-        client.send = async (command: { input: unknown }) => {
-          sent = JSON.stringify(command.input);
-          throw Object.assign(new Error("stubbed"), {
-            name: "ValidationException",
-            $metadata: { httpStatusCode: 400 },
-          });
-        };
-      }
-
       // The stubbed transport refuses the request; what matters is that the
       // adapter got as far as building one.
       await (async () => {
