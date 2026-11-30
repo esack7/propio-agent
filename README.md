@@ -1629,8 +1629,6 @@ The sandbox runs the agent in Docker with filesystem isolation:
 
 | Variable                                                          | Provider   |
 | ----------------------------------------------------------------- | ---------- |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | AWS tools  |
-| `AWS_PROFILE`, `AWS_DEFAULT_REGION`, `AWS_REGION`                 | AWS tools  |
 | `GEMINI_API_KEY`, `GOOGLE_API_KEY`                                | Gemini     |
 | `OPENROUTER_API_KEY`                                              | OpenRouter |
 | `OPENAI_API_KEY`                                                  | OpenAI     |
