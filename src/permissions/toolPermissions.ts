@@ -205,9 +205,9 @@ export class ToolPermissions {
   }
 
   private appliedIdentity?: string;
-  private notifyApplied(): void {
+  private notifyApplied(force = false): void {
     const identity = JSON.stringify(this.engine?.describe());
-    if (identity === this.appliedIdentity) return;
+    if (!force && identity === this.appliedIdentity) return;
     this.appliedIdentity = identity;
     this.options.onChange?.();
   }
@@ -273,7 +273,9 @@ export class ToolPermissions {
   /** Store a rule for the owner, moving it out of the other lists. */
   async addRule(effect: RuleEffect, ruleText: string): Promise<void> {
     await (await this.loadEngine()).addRule(effect, ruleText);
-    this.notifyApplied();
+    // A successful explicit save still notifies callers when the rule already
+    // exists. Refreshes use identity comparison to avoid spurious revisions.
+    this.notifyApplied(true);
   }
 
   /** Remove a stored rule from whichever list holds it. */
