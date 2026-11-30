@@ -56,31 +56,45 @@ function logicalPath(input: ProvenanceInput, value: string): string {
   return value;
 }
 
+function absoluteRulePattern(
+  bases: { workspace: string; home: string },
+  pattern: string,
+): string {
+  if (pattern.startsWith("~/") || pattern === "~")
+    return `${literalPathPattern(bases.home)}/${pattern.slice(2)}`;
+  if (pattern.startsWith("/")) return pattern;
+  return `${literalPathPattern(bases.workspace)}/${pattern.replace(/^\.\//, "")}`;
+}
+
+function logicalRulePattern(
+  bases: { workspace: string; home: string },
+  absolute: string,
+): string {
+  for (const [base, label] of [
+    [bases.workspace, "$workspace"],
+    [bases.home, "$home"],
+  ]) {
+    const prefixes = [base, canonicalBase(base)].flatMap((candidate) => [
+      literalPathPattern(candidate),
+      candidate,
+    ]);
+    const prefix = prefixes.find(
+      (candidate) =>
+        absolute === candidate || absolute.startsWith(candidate + "/"),
+    );
+    if (prefix !== undefined)
+      return `${label}/${absolute.slice(prefix.length).replace(/^\//, "")}`;
+  }
+  return absolute;
+}
+
 function logicalRule(input: ProvenanceInput, text: string): string {
   const { parsed, text: trimmed } = parseRule(text);
   if (parsed.kind !== "tool" || !parsed.pattern || !PATH_TOOLS.has(parsed.name))
     return trimmed;
   const bases = input.permissionBases ?? input;
-  const pattern = parsed.pattern;
-  const absolute =
-    pattern.startsWith("~/") || pattern === "~"
-      ? `${literalPathPattern(bases.home)}/${pattern.slice(2)}`
-      : pattern.startsWith("/")
-        ? pattern
-        : `${literalPathPattern(bases.workspace)}/${pattern.replace(/^\.\//, "")}`;
-  for (const [base, label] of [
-    [bases.workspace, "$workspace"],
-    [bases.home, "$home"],
-  ]) {
-    for (const candidate of [base, canonicalBase(base)]) {
-      const escaped = literalPathPattern(candidate);
-      for (const prefix of [escaped, candidate]) {
-        if (absolute === prefix || absolute.startsWith(prefix + "/"))
-          return `${parsed.name}(${label}/${absolute.slice(prefix.length).replace(/^\//, "")})`;
-      }
-    }
-  }
-  return `${parsed.name}(${absolute})`;
+  const absolute = absoluteRulePattern(bases, parsed.pattern);
+  return `${parsed.name}(${logicalRulePattern(bases, absolute)})`;
 }
 
 function settingsProjection(input: ProvenanceInput) {

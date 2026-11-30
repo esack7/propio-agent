@@ -372,6 +372,15 @@ function approvalChannelOrigin(permissions?: {
   return permissions?.approvalChannel ? "application" : "default";
 }
 
+function initialMcpOrigin(options: {
+  mcpConfig?: McpConfigFile;
+  mcpConfigPath?: string;
+  configurationSnapshot?: ConfigurationSnapshot;
+}): AgentConfigurationValueSource {
+  if (options.mcpConfig || options.mcpConfigPath) return "application";
+  return options.configurationSnapshot ? "settings" : "default";
+}
+
 function resolveInitialConfigurationOrigins(
   options: {
     providersConfig: ProvidersConfig | string;
@@ -398,12 +407,7 @@ function resolveInitialConfigurationOrigins(
       options.systemPrompt === undefined ? "default" : "application",
     agentsMd: options.agentsMdContent === undefined ? "default" : "application",
     tools: "default",
-    mcp:
-      options.mcpConfig || options.mcpConfigPath
-        ? "application"
-        : options.configurationSnapshot
-          ? "settings"
-          : "default",
+    mcp: initialMcpOrigin(options),
     workspace: options.cwd === undefined ? "workspace" : "application",
     planApproval: "default",
     approvalChannel: approvalChannelOrigin(options.permissions),
