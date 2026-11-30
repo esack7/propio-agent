@@ -996,12 +996,17 @@ describe("what /permissions reads and edits", () => {
       },
     });
     policy.restoreSessionGrants(["bash"]);
+    await policy.refresh();
+    expect(changes).toBe(0);
 
     await policy.addRule("ask", "bash(git:*)");
     await policy.removeRule("bash(git:*)");
     await policy.revokeSessionGrant("bash");
     await policy.setPreset("accept-edits");
     await policy.setMode("ask");
+    expect(changes).toBe(5);
+    await policy.refresh();
+    await policy.authorize(call.bash());
     expect(changes).toBe(5);
 
     await policy.removeRule("bash(git:*)");

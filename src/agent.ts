@@ -2645,6 +2645,7 @@ export class Agent {
     let traceRun: AgentTraceRun | undefined;
     try {
       this.latestForegroundRunId = undefined;
+      await this.toolPermissions.refresh();
       traceRun = this.tryStartTraceRun(runId);
       if (traceRun) this.latestForegroundRunId = runId;
       const runtime = this.createRuntime(onToolStart);
@@ -2732,8 +2733,6 @@ export class Agent {
         prepareTurn: (submission) => this.attachFileMentions(submission.text),
         startTurn: async () => {
           this.startLocalTurn();
-          // Rules edited since the last turn apply from this one.
-          await this.toolPermissions.refresh();
         },
         completeTurn: () => {
           this.checkAndScheduleSummary();

@@ -223,7 +223,6 @@ export class ToolPermissions {
   async refresh(): Promise<void> {
     if (!this.engine) {
       await this.loadEngine();
-      this.notifyApplied();
       return;
     }
     await this.engine.reload();
@@ -274,32 +273,32 @@ export class ToolPermissions {
   /** Store a rule for the owner, moving it out of the other lists. */
   async addRule(effect: RuleEffect, ruleText: string): Promise<void> {
     await (await this.loadEngine()).addRule(effect, ruleText);
-    this.options.onChange?.();
+    this.notifyApplied();
   }
 
   /** Remove a stored rule from whichever list holds it. */
   async removeRule(ruleText: string): Promise<boolean> {
     const removed = await (await this.loadEngine()).removeRule(ruleText);
-    if (removed) this.options.onChange?.();
+    if (removed) this.notifyApplied();
     return removed;
   }
 
   async revokeSessionGrant(ruleText: string): Promise<boolean> {
     const revoked = (await this.loadEngine()).revokeSessionGrant(ruleText);
-    if (revoked) this.options.onChange?.();
+    if (revoked) this.notifyApplied();
     return revoked;
   }
 
   /** Select a preset for this session; the stored preset is left alone. */
   async setPreset(name: string): Promise<void> {
     await (await this.loadEngine()).setPreset(name);
-    this.options.onChange?.();
+    this.notifyApplied();
   }
 
   /** Override the preset's mode for this session. */
   async setMode(mode: PermissionMode): Promise<void> {
     (await this.loadEngine()).setMode(mode);
-    this.options.onChange?.();
+    this.notifyApplied();
   }
 
   /**
@@ -505,6 +504,7 @@ export class ToolPermissions {
           this.restoredGrants = undefined;
         }
         this.engine = engine;
+        this.appliedIdentity = JSON.stringify(engine.describe());
         return engine;
       },
       (error) => {
