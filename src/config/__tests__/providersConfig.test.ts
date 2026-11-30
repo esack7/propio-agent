@@ -1,6 +1,10 @@
+import { jest } from "@jest/globals";
+import * as fs from "fs";
+import { createProvider, resolveProvider } from "@propio-ai/providers";
 import * as path from "path";
 import * as os from "os";
 import {
+  resolveAgentProviderConfig,
   getConfigPath,
   loadProvidersConfig,
   loadProvidersConfigAsync,
@@ -51,4 +55,90 @@ describe("Providers Config", () => {
       );
     });
   });
+});
+
+// Exercise the same loader -> selection -> sandbox resolver -> factory path as Agent.
+describe("Cloudflare gateway configuration wiring", () => {
+  let directory: string;
+  const model = "cf/deepseek-ai/deepseek-v4.1-flash-1017";
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "propio-gateway-"));
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  function writeConfig(gatewayId: unknown): string {
+    const file = path.join(directory, "providers.json");
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        default: "gateway",
+        providers: [
+          {
+            name: "gateway",
+            type: "cloudflare",
+            apiKey: "fixture-token",
+            accountId: "fixture-account",
+            gatewayId,
+            defaultModel: model,
+            models: [
+              { name: "DeepSeek", key: model, contextWindowTokens: 1048576 },
+            ],
+          },
+        ],
+      }),
+    );
+    return file;
+  }
+
+  it.each([false, true])(
+    "preserves gateway routing through the async=%s loader and public factory",
+    async (asyncLoader) => {
+      const fetch = jest.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response("data: [DONE]\n\n", {
+          headers: { "content-type": "text/event-stream" },
+        }),
+      );
+      const file = writeConfig("prepaid_gateway-1");
+      const loaded = asyncLoader
+        ? await loadProvidersConfigAsync(file)
+        : loadProvidersConfig(file);
+      const config = resolveAgentProviderConfig(resolveProvider(loaded), {
+        IS_SANDBOX: "true",
+      });
+      const provider = createProvider(config);
+      for await (const _event of provider.streamChat({
+        model,
+        messages: [{ role: "user", content: "fixture" }],
+      })) {
+        /* consume fixture stream */
+      }
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = fetch.mock.calls[0];
+      expect(url).toBe(
+        "https://api.cloudflare.com/client/v4/accounts/fixture-account/ai/v1/chat/completions",
+      );
+      const headers = new Headers(init?.headers);
+      expect(headers.get("cf-aig-gateway-id")).toBe("prepaid_gateway-1");
+      expect(headers.get("Authorization")).toBe("Bearer fixture-token");
+      expect(JSON.parse(String(init?.body)).model).toBe(`@${model}`);
+    },
+  );
+
+  it.each(["", "bad/gateway", "a".repeat(65), 123])(
+    "rejects invalid gateway %s before network I/O",
+    async (gatewayId) => {
+      const fetch = jest
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValue(new Error("unexpected I/O"));
+      const file = writeConfig(gatewayId);
+      expect(() => loadProvidersConfig(file)).toThrow(/gatewayId/);
+      await expect(loadProvidersConfigAsync(file)).rejects.toThrow(/gatewayId/);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
 });
