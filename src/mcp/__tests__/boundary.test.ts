@@ -274,11 +274,12 @@ it("closes a pending connection and prevents later resurrection", async () => {
   await waitFor(() => fs.existsSync(pidFile), 10_000);
   const pid = readPid(pidFile);
   await Promise.all([manager.close(), starting]);
-  await waitFor(() => !isAlive(pid));
+  // Process exit observation can also be delayed by full-suite contention.
+  await waitFor(() => !isAlive(pid), 10_000);
   expect(manager.getServerSummaries()[0]?.status).toBe("disabled");
   await expect(manager.initialize()).rejects.toThrow("closed");
   await expect(manager.reconnectServer("fixture")).rejects.toThrow("closed");
-}, 20_000);
+}, 30_000);
 
 it("handles unexpected exit and reconnects", async () => {
   const { manager, pidFile } = fixture();
