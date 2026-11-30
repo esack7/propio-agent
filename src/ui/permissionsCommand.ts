@@ -117,6 +117,14 @@ const SUBCOMMANDS: Readonly<Record<string, Subcommand>> = {
   remove: async (argument, permissions, ui) => {
     if (await permissions.removeRule(argument)) {
       ui.success(`Removed rule ${visibleText(argument)}.`);
+      const remaining = (await permissions.overview()).rules.filter(
+        (rule) => rule.source === "project" && rule.rule === argument.trim(),
+      );
+      for (const rule of remaining) {
+        ui.info(
+          `Project constraint remains: ${visibleText(`${rule.origin?.source} ${rule.origin?.field}`)} (read-only).`,
+        );
+      }
     } else {
       ui.error(`No stored rule ${visibleText(argument)}.`);
     }
@@ -182,7 +190,9 @@ export async function handlePermissionsCommand(
   } catch (error) {
     // A rule that cannot be read, an unknown preset, or a settings file that
     // could not be written: nothing was changed.
-    ui.error(error instanceof Error ? error.message : String(error));
+    ui.error(
+      visibleText(error instanceof Error ? error.message : String(error)),
+    );
     ui.command("");
   }
 }

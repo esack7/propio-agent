@@ -16,7 +16,7 @@ it("isolates owners, serializes rotated refresh, and rejects late responses afte
         },
       },
       clientIdentity: { name: "test", version: "1" },
-      connectTimeoutMs: 5000,
+      connectTimeoutMs: 100,
       loginTimeoutMs,
       oauth: {
         owner,

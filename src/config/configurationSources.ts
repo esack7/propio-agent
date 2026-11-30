@@ -25,8 +25,13 @@ function readSettings(filePath: string): SettingsSource {
       } catch {
         /* An absent ordinary parent is optional. */
       }
-      if (linkedParent)
-        throw new ConfigurationError(filePath, "/", "cannot read settings");
+      if (linkedParent) {
+        try {
+          fs.statSync(path.dirname(filePath));
+        } catch {
+          throw new ConfigurationError(filePath, "/", "cannot read settings");
+        }
+      }
       return { source: filePath, data: {} };
     }
     throw new ConfigurationError(filePath, "/", "cannot read settings");

@@ -1,3 +1,5 @@
+import { ProjectPermissionStore } from "../../config/projectPermissions.js";
+import { resolveProjectConfig } from "../../config/projectConfig.js";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -84,6 +86,35 @@ describe("/permissions", () => {
       "  (no tool call has been decided yet)",
       "",
     ]);
+  });
+
+  it("shows project origins and reports constraints remaining after user removal", async () => {
+    await store.update(LOCAL_PERMISSION_OWNER, (current) => ({
+      ...current,
+      allow: [...current.allow, "bash"],
+    }));
+    permissions = new ToolPermissions({
+      store: new ProjectPermissionStore(store, () =>
+        resolveProjectConfig({
+          workspace,
+          home: workspace,
+          project: {
+            source: "project/.propio/settings.json",
+            data: { permissions: { ask: ["bash"] } },
+          },
+        }),
+      ),
+      workspaceRoot: workspace,
+      homeDir: workspace,
+    });
+    const lines = await run("/permissions");
+    expect(lines.join("\n")).toContain(
+      "project/.propio/settings.json /permissions/ask/0 (read-only)",
+    );
+    expect((await run("/permissions remove bash")).join("\n")).toContain(
+      "Project constraint remains:",
+    );
+    expect((await stored()).allow).not.toContain("bash");
   });
 
   it("shows preset rules with their source, and the last decision with its rule and actor", async () => {
