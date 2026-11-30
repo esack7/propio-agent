@@ -359,18 +359,34 @@ The `apiKey` can also be set via the `XAI_API_KEY` environment variable.
   "type": "cloudflare",
   "models": [
     {
-      "name": "Kimi K2.6",
-      "key": "cf/moonshotai/kimi-k2.6",
-      "contextWindowTokens": 262144
+      "name": "DeepSeek V4.1 Flash 1017",
+      "key": "cf/deepseek-ai/deepseek-v4.1-flash-1017",
+      "contextWindowTokens": 1048576
     }
   ],
-  "defaultModel": "cf/moonshotai/kimi-k2.6",
+  "defaultModel": "cf/deepseek-ai/deepseek-v4.1-flash-1017",
   "apiKey": "cf-...",
-  "accountId": "your-account-id"
+  "accountId": "your-account-id",
+  "gatewayId": "propio"
 }
 ```
 
 The `accountId` can also be set via the `CLOUDFLARE_ACCOUNT_ID` environment variable. The API token can be set via `CLOUDFLARE_API_TOKEN`, with `CLOUDFLARE_AUTH_TOKEN` and `CLOUDFLARE_API_KEY` as fallbacks. Model keys prefixed with `cf/` in config are normalized to `@cf/...` when sent to the Cloudflare API.
+
+`gatewayId` is optional and comes from this provider entry in
+`~/.propio/providers.json`; it accepts 1–64 ASCII letters, digits, underscores or
+hyphens. Set it to an existing gateway in the configured account. The agent
+preserves it through configuration loading and provider selection; the provider
+sends `cf-aig-gateway-id` on requests, tool continuations and retries, using the
+same account-scoped endpoint and Bearer token. Omit it for direct Workers AI
+routing. Gateway errors do not fall back to direct billing.
+
+To spend prepaid credits, enable **Unified billing** for Workers AI on that
+gateway and fund its prepaid balance. See the
+[Workers AI gateway guide](https://developers.cloudflare.com/ai-gateway/usage/providers/workersai/).
+Gateway response caching is separate from model prompt caching; disable response
+caching when collecting model cache evidence. Routing through a gateway does not
+guarantee a prompt cache hit.
 
 ### Anthropic (Claude API)
 
