@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import { InMemoryPermissionStore } from "../policy/index.js";
 import type {
   OwnerScope,
@@ -103,12 +104,18 @@ export function createProjectPermissionStore(options: {
   readonly application?: Readonly<Partial<RuntimeConfig>>;
 }): ProjectPermissionStore {
   const application = options.application && { ...options.application };
-  const sources = loadConfigurationSources(options);
+  const workspace = path.resolve(options.workspace);
   const selected = {
     ...options,
-    userSettingsPath: sources.user!.source,
-    projectSettingsPath: sources.project?.source,
+    workspace,
+    home: path.resolve(options.home),
+    userSettingsPath: path.resolve(workspace, options.userSettingsPath),
+    projectSettingsPath:
+      options.projectSettingsPath === undefined
+        ? undefined
+        : path.resolve(workspace, options.projectSettingsPath),
   };
+  loadConfigurationSources(selected);
   return new ProjectPermissionStore(
     new FilePermissionStore({
       owner: options.owner,
