@@ -155,8 +155,12 @@ it.each([false, true])(
       }),
       mcpConfig: {},
     });
-    expect(agent.listSkills()).toHaveLength(1);
-    expect(agent.listSkills()[0].source).toBe("user");
+    expect(agent.listSkills().map((skill) => skill.source)).toEqual(
+      disabled ? ["user"] : ["project", "user"],
+    );
+    const invocable = agent.listUserInvocableSkills();
+    expect(invocable).toHaveLength(1);
+    expect(invocable[0].source).toBe("user");
     expect(agent["skillDiagnostics"].length > 0).toBe(!disabled);
   },
 );
