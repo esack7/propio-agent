@@ -273,6 +273,27 @@ async function mappedSkillRoots(
   return roots;
 }
 
+async function startSandboxBroker(view: string, operational: boolean) {
+  const path = join(view, "providers.json");
+  const config =
+    operational && existsSync(path) ? loadSandboxConfig(path) : undefined;
+  const accountId = config?.default
+    ? subscriptionAccountId(resolveProvider(config))
+    : undefined;
+  if (!accountId) return undefined;
+  if (process.platform !== "darwin")
+    throw new Error(
+      "Subscription sandbox is currently a macOS transport preview; this host platform needs transport verification.",
+    );
+  const auth = await authForAccount(accountId);
+  await auth.getAccessToken();
+  return startCredentialBroker({
+    accountId,
+    label: auth.profile,
+    getAccessToken: (signal) => auth.getAccessToken(signal),
+  });
+}
+
 async function run(): Promise<void> {
   const channel = process.argv[2];
   if (!channel) throw new Error("Sandbox channel directory is required.");
@@ -302,24 +323,8 @@ async function run(): Promise<void> {
     await rm(channel, { recursive: true, force: true });
   };
   try {
-    const path = join(view, "providers.json");
-    const config =
-      operational && existsSync(path) ? loadSandboxConfig(path) : undefined;
-    const accountId = config?.default
-      ? subscriptionAccountId(resolveProvider(config))
-      : undefined;
-    if (accountId) {
-      if (process.platform !== "darwin")
-        throw new Error(
-          "Subscription sandbox is currently a macOS transport preview; this host platform needs transport verification.",
-        );
-      const auth = await authForAccount(accountId);
-      await auth.getAccessToken();
-      broker = await startCredentialBroker({
-        accountId,
-        label: auth.profile,
-        getAccessToken: (signal) => auth.getAccessToken(signal),
-      });
+    broker = await startSandboxBroker(view, operational);
+    if (broker) {
       await writeFile(
         join(channel, "broker.json"),
         JSON.stringify(broker.descriptor),
