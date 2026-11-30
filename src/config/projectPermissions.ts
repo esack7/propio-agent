@@ -6,6 +6,7 @@ import type {
 } from "../policy/index.js";
 import { loadConfigurationSources } from "./configurationSources.js";
 import { resolveProjectConfig } from "./projectConfig.js";
+import type { RuntimeConfig } from "./runtimeValues.js";
 import { FilePermissionStore } from "./permissionStore.js";
 
 type Snapshot = ReturnType<typeof resolveProjectConfig>;
@@ -66,7 +67,13 @@ export class ProjectPermissionStore implements PermissionStore {
       },
       options,
     );
-    return this.compose(updated, this.snapshot());
+    try {
+      return this.compose(updated, this.snapshot());
+    } catch {
+      throw new Error(
+        "User permissions were saved, but settings could not be reloaded. Fix the settings files before continuing.",
+      );
+    }
   }
 }
 
@@ -78,7 +85,10 @@ export function createProjectPermissionStore(options: {
   readonly userSettingsPath: string;
   readonly projectSettingsPath?: string;
   readonly readOnlyReason?: string;
+  /** Runtime values actually applied by the caller, fixed for this session. */
+  readonly application?: Readonly<Partial<RuntimeConfig>>;
 }): ProjectPermissionStore {
+  const application = options.application && { ...options.application };
   const sources = loadConfigurationSources(options);
   const selected = {
     ...options,
@@ -91,6 +101,10 @@ export function createProjectPermissionStore(options: {
       filePath: selected.userSettingsPath,
       readOnlyReason: options.readOnlyReason,
     }),
-    () => resolveProjectConfig(loadConfigurationSources(selected)),
+    () =>
+      resolveProjectConfig({
+        ...loadConfigurationSources(selected),
+        application,
+      }),
   );
 }

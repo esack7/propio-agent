@@ -101,10 +101,26 @@ type Subcommand = (
   ui: PermissionsUi,
 ) => Promise<boolean>;
 
+async function showRemainingConstraints(
+  argument: string,
+  permissions: Permissions,
+  ui: PermissionsUi,
+): Promise<void> {
+  const remaining = (await permissions.overview()).rules.filter(
+    (rule) => rule.source === "project" && rule.rule === argument.trim(),
+  );
+  for (const rule of remaining) {
+    ui.info(
+      `Project constraint remains: ${visibleText(`${rule.origin?.source} ${rule.origin?.field}`)} (read-only).`,
+    );
+  }
+}
+
 function saveRule(effect: RuleEffect): Subcommand {
   return async (argument, permissions, ui) => {
     await permissions.addRule(effect, argument);
     ui.success(`Saved ${effect} rule ${visibleText(argument)}.`);
+    await showRemainingConstraints(argument, permissions, ui);
     return true;
   };
 }
@@ -117,14 +133,7 @@ const SUBCOMMANDS: Readonly<Record<string, Subcommand>> = {
   remove: async (argument, permissions, ui) => {
     if (await permissions.removeRule(argument)) {
       ui.success(`Removed rule ${visibleText(argument)}.`);
-      const remaining = (await permissions.overview()).rules.filter(
-        (rule) => rule.source === "project" && rule.rule === argument.trim(),
-      );
-      for (const rule of remaining) {
-        ui.info(
-          `Project constraint remains: ${visibleText(`${rule.origin?.source} ${rule.origin?.field}`)} (read-only).`,
-        );
-      }
+      await showRemainingConstraints(argument, permissions, ui);
     } else {
       ui.error(`No stored rule ${visibleText(argument)}.`);
     }
@@ -188,8 +197,7 @@ export async function handlePermissionsCommand(
     }
     ui.command("");
   } catch (error) {
-    // A rule that cannot be read, an unknown preset, or a settings file that
-    // could not be written: nothing was changed.
+    // Reload failures may occur after a successful user-store write.
     ui.error(
       visibleText(error instanceof Error ? error.message : String(error)),
     );

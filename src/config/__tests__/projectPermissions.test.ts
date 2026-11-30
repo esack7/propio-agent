@@ -85,6 +85,55 @@ describe("file-backed explicit sources", () => {
   });
   afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
 
+  it.each([
+    {
+      runtime: { bashMaxTimeoutMs: 60000 },
+      application: { bashDefaultTimeoutMs: 30000, bashMaxTimeoutMs: 60000 },
+    },
+    {
+      runtime: { bashDefaultTimeoutMs: 900000 },
+      application: { bashDefaultTimeoutMs: 900000, bashMaxTimeoutMs: 1200000 },
+    },
+  ])(
+    "uses applied runtime values at every permission boundary: %j",
+    async ({ runtime, application }) => {
+      fs.writeFileSync(userPath, JSON.stringify({ runtime }));
+      const policy = await PolicyEngine.create({
+        store: createProjectPermissionStore({
+          owner: "local",
+          workspace: directory,
+          home: directory,
+          userSettingsPath: userPath,
+          projectSettingsPath: projectPath,
+          application,
+        }),
+        owner: "local",
+        workspaceRoot: directory,
+      });
+      await policy.reload();
+      await policy.addRule("allow", "read");
+      expect(policy.describe().rules).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ rule: "read", source: "user" }),
+        ]),
+      );
+      for (const file of [userPath, projectPath]) {
+        const before = fs.readFileSync(file, "utf8");
+        fs.writeFileSync(
+          file,
+          JSON.stringify({ runtime: { bashMaxTimeoutMs: "PRIVATE" } }),
+        );
+        await expect(policy.reload()).rejects.toThrow(
+          "/runtime/bashMaxTimeoutMs",
+        );
+        await expect(policy.addRule("allow", "bash")).rejects.not.toThrow(
+          "PRIVATE",
+        );
+        fs.writeFileSync(file, before);
+      }
+    },
+  );
+
   it.each(["deny", "ask"] as const)(
     "enforces project %s over bypass, user allow and grants",
     async (effect) => {
@@ -192,53 +241,3 @@ describe("file-backed explicit sources", () => {
     },
   );
 });
-
-it.each(["deny", "ask"] as const)(
-  "applies project %s over user allows, grants and bypass",
-  async (effect) => {
-    const directory = fs.mkdtempSync(
-      path.join(os.tmpdir(), "constraint-order-"),
-    );
-    try {
-      const userSettingsPath = path.join(directory, "user.json");
-      const projectSettingsPath = path.join(directory, "project.json");
-      fs.writeFileSync(
-        userSettingsPath,
-        JSON.stringify({ permissions: { allow: ["bash"] } }),
-      );
-      fs.writeFileSync(
-        projectSettingsPath,
-        JSON.stringify({ permissions: { [effect]: ["bash"] } }),
-      );
-      const policy = await PolicyEngine.create({
-        store: createProjectPermissionStore({
-          owner: "local",
-          workspace: directory,
-          home: directory,
-          userSettingsPath,
-          projectSettingsPath,
-        }),
-        owner: "local",
-        workspaceRoot: directory,
-      });
-      policy.addSessionGrant("bash");
-      policy.setMode("bypass");
-      expect(policy.evaluate(request).outcome).toBe(effect);
-      fs.writeFileSync(
-        projectSettingsPath,
-        JSON.stringify({ permissions: { deny: [] } }),
-      );
-      await policy.reload();
-      expect(policy.evaluate(request).outcome).toBe("allow");
-      for (const forbidden of [{ allow: ["bash"] }, { preset: "bypass" }]) {
-        fs.writeFileSync(
-          projectSettingsPath,
-          JSON.stringify({ permissions: forbidden }),
-        );
-        await expect(policy.reload()).rejects.toThrow(projectSettingsPath);
-      }
-    } finally {
-      fs.rmSync(directory, { recursive: true, force: true });
-    }
-  },
-);

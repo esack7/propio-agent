@@ -1505,6 +1505,7 @@ async function createInitializedAgent(
     home: homedir(),
     userSettingsPath: settingsLocation.filePath,
     readOnlyReason: settingsLocation.readOnlyReason,
+    application: runtimeConfig,
   });
   const agent = new agentModule.Agent({
     sessionsDir,

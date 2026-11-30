@@ -465,7 +465,9 @@ export class PolicyEngine {
     );
     if (
       constraint &&
-      !EFFECTS.some((effect) => this.settings[effect].includes(text))
+      !EFFECTS.some((effect) =>
+        this.settings[effect].some((rule) => rule.trim() === text),
+      )
     )
       throw new Error(
         `Read-only project constraint: ${constraint.source} ${constraint.field}`,

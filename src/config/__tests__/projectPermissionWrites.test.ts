@@ -81,7 +81,14 @@ describe("composed file writes", () => {
       owner: "local",
       workspaceRoot: directory,
     });
-    await policy.addRule("deny", "bash");
+    fs.writeFileSync(
+      target,
+      JSON.stringify({
+        opaque: { keep: true },
+        permissions: { deny: [" bash "] },
+      }),
+      { mode: 0o600 },
+    );
     expect(await policy.removeRule("bash")).toBe(true);
     await expect(policy.removeRule("bash")).rejects.toThrow(
       "Read-only project constraint",
