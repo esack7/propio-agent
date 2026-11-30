@@ -9,6 +9,15 @@ import { importPocAccount } from "../migration.js";
 import { ChatGptCredentialStore } from "../store.js";
 import { guidedOpenAiSetup } from "../setup.js";
 
+// Observe real native attempts; never replace cross-process exclusion with a stub.
+const nativeLock = jest.requireActual<typeof import("os-lock")>("os-lock");
+let onLockAttempt: (() => void) | undefined;
+jest.unstable_mockModule("os-lock", () => ({
+  ...nativeLock,
+  lock: (...args: Parameters<typeof nativeLock.lock>) =>
+    nativeLock.lock(...args).finally(() => onLockAttempt?.()),
+}));
+
 let directory: string;
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "propio-storage-test-"));
@@ -17,10 +26,14 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-function waitForOwnership(child: ChildProcess, token: string): Promise<void> {
+function waitForMessage(
+  child: ChildProcess,
+  token: string,
+  description: string,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
-      () => finish(new Error("Lock owner readiness timed out")),
+      () => finish(new Error(`Timed out waiting for ${description}`)),
       5000,
     );
     const onMessage = (message: unknown) => {
@@ -29,7 +42,7 @@ function waitForOwnership(child: ChildProcess, token: string): Promise<void> {
     const onError = (error: Error) => finish(error);
     const onExit = (code: number | null, signal: string | null) =>
       finish(
-        new Error(`Lock owner exited before readiness: ${code}/${signal}`),
+        new Error(`Child exited before ${description}: ${code}/${signal}`),
       );
     function finish(error?: Error) {
       clearTimeout(timer);
@@ -82,9 +95,9 @@ function spawnOwner(script: string, exposeGc = false) {
 it("does not treat startup output or unrelated IPC as lock ownership", async () => {
   const child = spawnOwner(`console.log('locked'); process.send('startup');`);
   try {
-    await expect(waitForOwnership(child, "owned")).rejects.toThrow(
-      "exited before readiness",
-    );
+    await expect(
+      waitForMessage(child, "owned", "lock ownership"),
+    ).rejects.toThrow("exited before lock ownership");
   } finally {
     await stopOwner(child);
   }
@@ -106,20 +119,27 @@ it.each([false, true])(
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await waitForOwnership(child, token);
+      await waitForMessage(child, token, "lock ownership");
       if (forceGc) {
         // Let several explicit collections and event-loop turns run while the
         // callback stays pending. The owner must retain the actual FileHandle.
         for (let cycle = 0; cycle < 3; cycle++)
-          await waitForOwnership(child, gcToken);
+          await waitForMessage(child, gcToken, "forced GC tick");
       }
       expect(child.exitCode).toBeNull();
       expect(child.signalCode).toBeNull();
       const operation = jest.fn(async () => "unexpected");
+      const attempted = jest.fn(() => {
+        // Start cancellation only after a real native attempt has settled;
+        // slow setup must not let an untested contender pass by aborting early.
+        timer ??= setTimeout(() => controller.abort(), 150);
+      });
+      onLockAttempt = attempted;
       const blocked = withCredentialLock(path, operation, controller.signal);
-      timer = setTimeout(() => controller.abort(), 150);
       await expect(blocked).rejects.toMatchObject({ name: "AbortError" });
+      expect(attempted).toHaveBeenCalled();
       expect(operation).not.toHaveBeenCalled();
+      onLockAttempt = undefined;
       expect(child.exitCode).toBeNull();
       expect(child.signalCode).toBeNull();
       await stopOwner(child);
@@ -137,6 +157,7 @@ it.each([false, true])(
         clearTimeout(recoveryTimer);
       }
     } finally {
+      onLockAttempt = undefined;
       clearTimeout(timer);
       controller.abort();
       await stopOwner(child);
