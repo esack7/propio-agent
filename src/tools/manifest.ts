@@ -12,6 +12,7 @@ export interface BuiltinToolDefinition {
 export interface BuiltinToolManifestOptions {
   readonly skillToolInvoker: SkillToolInvoker;
   readonly runtimeConfig?: RuntimeConfig;
+  readonly workspaceRoot?: string;
 }
 
 export function createBuiltinToolManifest(
@@ -22,7 +23,7 @@ export function createBuiltinToolManifest(
 
   return [
     ...createLocalToolDefinitions({
-      workspaceRoot: process.cwd(),
+      workspaceRoot: options.workspaceRoot ?? process.cwd(),
       shellExecutor: executeNodeShell,
       outputInlineLimit: toolOutputInlineLimit,
       shell: {

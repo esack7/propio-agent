@@ -9,6 +9,7 @@ import type { RuntimeConfig } from "../config/runtimeConfig.js";
 export function createDefaultToolRegistry(options?: {
   readonly skillToolInvoker: SkillToolInvoker;
   readonly runtimeConfig?: RuntimeConfig;
+  readonly workspaceRoot?: string;
 }): ToolRegistry {
   const registry = new ToolRegistry();
 
@@ -19,6 +20,7 @@ export function createDefaultToolRegistry(options?: {
       },
     },
     runtimeConfig: options?.runtimeConfig,
+    workspaceRoot: options?.workspaceRoot,
   })) {
     registry.register(definition.tool, definition.enabledByDefault);
   }

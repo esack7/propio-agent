@@ -46,6 +46,7 @@ export interface RuntimeConfig {
 export type RuntimeConfigSource =
   | "default"
   | "settings"
+  | "project"
   | "environment"
   | "cli"
   | "application"
