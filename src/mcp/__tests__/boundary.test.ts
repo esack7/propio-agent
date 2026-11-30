@@ -21,7 +21,10 @@ beforeAll(() => {
     `
 import fs from "node:fs";
 const [mode, pidFile, readyFile] = process.argv.slice(2);
-fs.writeFileSync(pidFile, String(process.pid));
+// Publish a complete PID: existsSync can observe writeFileSync's empty file
+// before its contents are written, causing the parent to probe PID zero.
+fs.writeFileSync(pidFile + ".tmp", String(process.pid));
+fs.renameSync(pidFile + ".tmp", pidFile);
 if (mode === "connect-hang") {
   process.on("SIGTERM", () => {});
   setInterval(() => {}, 1000);
