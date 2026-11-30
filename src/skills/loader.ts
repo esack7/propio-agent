@@ -1,4 +1,5 @@
 /** Propio CLI discovery conventions. Keep these outside the public skills entry point. */
+import { defaultUserSkillRoot } from "../config/sandboxRoots.js";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -25,7 +26,7 @@ export function loadLocalSkills(
     workspaceRoot: cwd,
     roots: options.roots ?? [
       { source: "project", skillRoot: path.join(cwd, ".propio", "skills") },
-      { source: "user", skillRoot: path.join(homeDir, ".propio", "skills") },
+      { source: "user", skillRoot: defaultUserSkillRoot(homeDir) },
     ],
   });
 }

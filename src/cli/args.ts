@@ -392,10 +392,10 @@ export function parseCliArgs(args: ReadonlyArray<string>): ParsedCliArgs {
       parseErrors,
     );
     if (intResult.matched) {
-      if (intResult.consumed) {
-        i++;
-      }
       forwardedArgs.push(arg);
+      if (intResult.consumed) {
+        forwardedArgs.push(args[++i]!);
+      }
       continue;
     }
 

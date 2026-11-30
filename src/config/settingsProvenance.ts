@@ -1,3 +1,5 @@
+import { defaultUserSkillRoot } from "./sandboxRoots.js";
+import { readHostPaths, sandboxMounts } from "../permissions/sandboxPaths.js";
 import { realpathSync } from "node:fs";
 import { PATH_TOOLS } from "../permissions/targets.js";
 import { literalPathPattern, parseRule } from "../policy/rules.js";
@@ -38,10 +40,33 @@ function canonicalBase(value: string): string {
   }
 }
 
+function provenancePath(input: ProvenanceInput, value: string) {
+  const host =
+    process.env.IS_SANDBOX === "true" ? readHostPaths(process.env) : undefined;
+  if (host) {
+    const mounts = sandboxMounts(input.workspace, host, "/app/.propio").sort(
+      (a, b) => b.container.length - a.container.length,
+    );
+    const mount = mounts.find(
+      ({ container }) =>
+        value === container || value.startsWith(container + path.sep),
+    );
+    if (mount)
+      value = path.join(mount.host, path.relative(mount.container, value));
+  }
+  return {
+    workspace: host?.workspace ?? input.workspace,
+    home: host?.home ?? input.home,
+    translated: value,
+  };
+}
+
 function logicalPath(input: ProvenanceInput, value: string): string {
+  const { workspace, home, translated } = provenancePath(input, value);
+  value = translated;
   for (const [base, label] of [
-    [input.workspace, "$workspace"],
-    [input.home, "$home"],
+    [workspace, "$workspace"],
+    [home, "$home"],
   ]) {
     for (const candidate of [base, canonicalBase(base)]) {
       const relative = path.relative(candidate, value);
@@ -104,7 +129,7 @@ function settingsProjection(input: ProvenanceInput) {
       source: "project",
       skillRoot: path.join(input.workspace, ".propio/skills"),
     },
-    { source: "user", skillRoot: path.join(input.home, ".propio/skills") },
+    { source: "user", skillRoot: defaultUserSkillRoot(input.home) },
   ];
   return {
     domain: "propio-settings/v1",

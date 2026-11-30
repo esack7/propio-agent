@@ -662,7 +662,7 @@ with a deny or ask rule that uses one, since that rule would match nothing.
 
 `settings.json` may be a symbolic link, for example into a dotfiles checkout.
 It is read through the link, and saving rewrites the file it points to and
-keeps the link. Sandbox mode copies in only its `permissions` object and `runtime.traceCaptureLevel`, and
+keeps the link. Sandbox mode validates and copies only managed `permissions`, `runtime` and `skills` settings, and
 refuses to start if the link leads into a directory that holds credentials
 (`~/.propio/mcp-auth`, `~/.propio/auth/openai`, `~/.propio/poc`, or `~/.local/share/propio/openai-secrets`). A link that leads nowhere,
 or to something that is not a settings object, is an error natively and stops
@@ -926,7 +926,7 @@ propio --trace-capture standard # override a persistent full setting
 { "runtime": { "traceCaptureLevel": "standard" } }
 ```
 
-Both visibility names (`--show-turn-details` and deprecated `--show-trace`) enable status and reasoning summaries without changing capture. They emit no deprecation warning into answers or JSON. Standard capture and standard export remain the privacy defaults. The sandbox forwards the CLI flag, environment fallback, and persistent capture setting, including linked settings files.
+Both visibility names (`--show-turn-details` and deprecated `--show-trace`) enable status and reasoning summaries without changing capture. They emit no deprecation warning into answers or JSON. Standard capture and standard export remain the privacy defaults. The sandbox forwards the CLI flag, environment fallback, and persistent capture setting, including linked settings files. All supported runtime environment overrides are forwarded, including empty inputs so validation remains strict.
 
 Select full capture explicitly when starting the CLI to capture the application-visible request, per-attempt provider-adapter payload, streamed provider events, tool arguments and complete tool results, and workspace files. The sandbox wrapper forwards this setting. Each run stores content-addressed material beside its journal in a private `*.materials/` directory. The per-attempt payload is the HTTP JSON body or SDK input object before SDK serialization; it reflects retry-time changes, but it is not a byte-for-byte wire capture and does not include authentication headers. A workspace baseline is captured before the turn, with cumulative changes captured after each committed tool result and at run end. Unchanged files are reused by hash. The workspace scope includes Git-tracked and untracked files that are not ignored; without Git it walks the workspace except `.git`, `node_modules`, `dist`, and `coverage`. Credential-shaped paths such as `.env`, `.npmrc`, and private key files are omitted and reported. A missing or omitted file makes the full export partial.
 
@@ -1626,6 +1626,16 @@ The sandbox runs the agent in Docker with filesystem isolation:
 - **Read-only**: `~/.propio/` is mounted at `/app/.propio` (provider configs and credentials).
 - **Blocked**: All other host paths.
 
+Configured skill roots can use the mounted workspace or the filtered user
+configuration directory. Host absolute roots are translated to the existing
+container mounts; external roots fail before credential-broker startup rather
+than adding mounts. Credential directories and user-configuration symbolic links
+remain excluded. A configured root omitted by that filtering is an error.
+Project settings stay in the fixed workspace mount. Managed user settings are
+read-only in the container; edit them on the host and restart for runtime or
+skill-root changes. Nested skill-entry symlinks in the workspace keep existing
+container filesystem restrictions; links in the filtered user view are excluded.
+
 ### Environment variable passthrough
 
 `bin/propio-sandbox` automatically forwards these variables when set in your shell:
@@ -2168,3 +2178,12 @@ node benchmarks/outcomes/report.mjs compare ../../evidence/scripted-baseline.jso
 # Explicit opt-in real-model comparison (still pending):
 node benchmarks/outcomes/report.mjs run /tmp/cache-live-outcomes.json 2 --provider-config /private/providers.json --label selected-live
 ```
+
+During the project-configuration rollout, the sandbox host validates the fixed
+workspace's `.propio/settings.json` before starting its broker for operational
+runs. Help, version and offline trace commands skip operational settings validation
+and omit settings from the filtered view. Native CLI project discovery remains
+inactive until the final integration slice. Sandbox user settings contain only
+validated runtime, permission and skill settings; opaque user fields are omitted.
+Configured skill roots must be available through the workspace or filtered user
+configuration mount. External roots fail startup and never add host mounts.

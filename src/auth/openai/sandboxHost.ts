@@ -1,3 +1,5 @@
+import { parseCliArgs } from "../../cli/args.js";
+import type { RuntimeConfig } from "../../config/runtimeValues.js";
 import {
   cp,
   mkdtemp,
@@ -10,8 +12,16 @@ import {
 } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { loadProvidersConfig, resolveProvider } from "@propio-ai/providers";
+import {
+  loadConfigurationSnapshot,
+  loadConfigurationSources,
+} from "../../config/configurationSources.js";
+import {
+  ConfigurationError,
+  resolveProjectConfig,
+} from "../../config/projectConfig.js";
 import { defaultOpenAiSecretDirectory } from "./auth.js";
 import { authForAccount, subscriptionAccountId } from "./runtime.js";
 import { startCredentialBroker } from "./broker.js";
@@ -71,36 +81,15 @@ async function credentialLocations(source: string): Promise<string[]> {
   ];
 }
 
-/** Only these settings may enter the linked-settings sandbox view. */
-function containerSettingsView(settings: object): {
-  permissions?: unknown;
-  runtime?: { traceCaptureLevel: unknown };
-} {
-  const { permissions, runtime } = settings as {
-    permissions?: unknown;
-    runtime?: { traceCaptureLevel?: unknown };
-  };
-  return {
-    ...(permissions !== undefined ? { permissions } : {}),
-    ...(runtime?.traceCaptureLevel !== undefined
-      ? { runtime: { traceCaptureLevel: runtime.traceCaptureLevel } }
-      : {}),
-  };
-}
-
 /**
  * Links are left out of the view so that one cannot carry an arbitrary host
  * file into the container. A linked settings file is the exception that has
  * to be handled: natively its permission rules apply, and a sandbox run
  * without them would have no deny rules. So the link is followed, but never
- * into a place that holds credentials. Only permission rules and the trace
- * capture setting are copied. Anything that
+ * into a place that holds credentials. Managed settings are validated and projected separately. Anything that
  * does not hold up stops the sandbox before it starts.
  */
-async function includeLinkedSettings(
-  source: string,
-  view: string,
-): Promise<void> {
+async function includeLinkedSettings(source: string): Promise<void> {
   const linked = join(source, SETTINGS_FILE);
   const isLink = await lstat(linked).then(
     (stats) => stats.isSymbolicLink(),
@@ -140,17 +129,20 @@ async function includeLinkedSettings(
         "The sandbox will not start without your permission rules.",
     );
   }
-  const copied = containerSettingsView(settings);
-  await writeFile(
-    join(view, SETTINGS_FILE),
-    `${JSON.stringify(copied, null, 2)}\n`,
-    { mode: 0o600 },
-  );
 }
 
 /** A config view excludes both renewable production secrets and legacy POC tokens. */
-export async function createSandboxConfigView(source: string): Promise<string> {
-  const view = await mkdtemp(join(homedir(), ".propio-sandbox-config-"));
+export async function createSandboxConfigView(
+  source: string,
+  workspace = process.cwd(),
+  temporaryDirectory = homedir(),
+  mountPaths?: { workspace: string; config: string },
+  cli?: Partial<RuntimeConfig>,
+  operational = true,
+): Promise<string> {
+  const view = await mkdtemp(
+    join(temporaryDirectory, ".propio-sandbox-config-"),
+  );
   try {
     if (existsSync(source))
       await cp(source, view, {
@@ -159,6 +151,7 @@ export async function createSandboxConfigView(source: string): Promise<string> {
         filter: async (path) => {
           const part = relative(source, path).replace(/\\/g, "/");
           return (
+            part !== SETTINGS_FILE &&
             !(await lstat(path)).isSymbolicLink() &&
             !EXCLUDED_CONFIG_PARTS.some(
               (excluded) =>
@@ -167,7 +160,10 @@ export async function createSandboxConfigView(source: string): Promise<string> {
           );
         },
       });
-    await includeLinkedSettings(source, view);
+    if (operational) {
+      await includeLinkedSettings(source);
+      await projectSandboxSettings(source, view, workspace, mountPaths, cli);
+    }
     await chmod(view, 0o700);
     return view;
   } catch (error) {
@@ -176,11 +172,149 @@ export async function createSandboxConfigView(source: string): Promise<string> {
   }
 }
 
+/** Validate before broker startup; opaque user fields never enter settings.json. */
+async function projectSandboxSettings(
+  source: string,
+  view: string,
+  workspace: string,
+  mountPaths?: { workspace: string; config: string },
+  cli?: Partial<RuntimeConfig>,
+) {
+  const options = {
+    workspace,
+    home: dirname(source),
+    environment: process.env,
+    cli,
+    userSettingsPath: join(source, SETTINGS_FILE),
+    projectSettingsPath: join(workspace, ".propio", SETTINGS_FILE),
+  };
+  const inputs = loadConfigurationSources(options);
+  resolveProjectConfig({ ...inputs, environment: options.environment, cli });
+  const snapshot = loadConfigurationSnapshot(options);
+  const roots = await mappedSkillRoots(
+    snapshot,
+    source,
+    view,
+    workspace,
+    mountPaths,
+  );
+  const data = inputs.user?.data as Record<string, unknown> | undefined;
+  const projected = managedSettings(
+    data,
+    snapshot.skills.user === undefined ? undefined : roots,
+  );
+  if (!existsSync(join(source, SETTINGS_FILE))) return;
+  await writeFile(
+    join(view, SETTINGS_FILE),
+    JSON.stringify(projected, null, 2) + "\n",
+    { mode: 0o600 },
+  );
+}
+
+function managedSettings(
+  data: Record<string, unknown> | undefined,
+  roots: string[] | undefined,
+) {
+  const projected = {
+    ...(data?.runtime === undefined ? {} : { runtime: data.runtime }),
+    ...(data?.permissions === undefined
+      ? {}
+      : { permissions: data.permissions }),
+    ...(data?.skills === undefined
+      ? {}
+      : { skills: roots === undefined ? {} : { roots } }),
+  };
+  return projected;
+}
+
+async function mappedSkillRoots(
+  snapshot: ReturnType<typeof loadConfigurationSnapshot>,
+  source: string,
+  view: string,
+  workspace: string,
+  mountPaths = { workspace: "/workspace", config: "/app/.propio" },
+): Promise<string[]> {
+  const locations = await credentialLocations(source);
+  const roots: string[] = [];
+  for (const root of snapshot.skillRoots) {
+    if (!root.explicit) continue;
+    const mounts = [
+      {
+        host: await physical(workspace),
+        container: mountPaths.workspace,
+      },
+      {
+        host: await physical(source),
+        container: mountPaths.config,
+      },
+    ];
+    const mount = mounts.find(({ host }) => isWithin(root.skillRoot, host));
+    if (
+      !mount ||
+      locations.some((location) => isWithin(root.skillRoot, location))
+    )
+      throw new ConfigurationError(
+        root.origin.source,
+        root.origin.field,
+        "skill root is unavailable in sandbox; use the workspace or filtered ~/.propio directory",
+      );
+    const suffix = relative(mount.host, root.skillRoot);
+    if (
+      mount.container === mountPaths.config &&
+      !(await lstat(join(view, suffix)).catch(() => undefined))?.isDirectory()
+    )
+      throw new ConfigurationError(
+        root.origin.source,
+        root.origin.field,
+        "skill root is unavailable in filtered sandbox configuration (symbolic links are excluded)",
+      );
+    if (root.source === "user") roots.push(join(mount.container, suffix));
+  }
+  return roots;
+}
+
+async function startSandboxBroker(view: string, operational: boolean) {
+  const path = join(view, "providers.json");
+  const config =
+    operational && existsSync(path) ? loadSandboxConfig(path) : undefined;
+  const accountId = config?.default
+    ? subscriptionAccountId(resolveProvider(config))
+    : undefined;
+  if (!accountId) return undefined;
+  if (process.platform !== "darwin")
+    throw new Error(
+      "Subscription sandbox is currently a macOS transport preview; this host platform needs transport verification.",
+    );
+  const auth = await authForAccount(accountId);
+  await auth.getAccessToken();
+  return startCredentialBroker({
+    accountId,
+    label: auth.profile,
+    getAccessToken: (signal) => auth.getAccessToken(signal),
+  });
+}
+
 async function run(): Promise<void> {
   const channel = process.argv[2];
   if (!channel) throw new Error("Sandbox channel directory is required.");
   const source = join(homedir(), ".propio");
-  const view = await createSandboxConfigView(source);
+  const args = process.argv.slice(3);
+  const { flags } = parseCliArgs(args);
+  const operational = args[0] !== "trace" && !flags.help && !flags.version;
+  const view = await createSandboxConfigView(
+    source,
+    process.cwd(),
+    homedir(),
+    undefined,
+    {
+      traceCaptureLevel: flags.traceCaptureLevel,
+      maxIterations: flags.maxIterations,
+      maxRetries: flags.maxRetries,
+      bashDefaultTimeoutMs: flags.bashTimeoutMs,
+      streamIdleTimeoutMs: flags.streamIdleTimeoutMs,
+    },
+    operational,
+  );
   let broker: Awaited<ReturnType<typeof startCredentialBroker>> | undefined;
   const shutdown = new AbortController();
   const close = async () => {
@@ -189,23 +323,8 @@ async function run(): Promise<void> {
     await rm(channel, { recursive: true, force: true });
   };
   try {
-    const path = join(view, "providers.json");
-    const config = existsSync(path) ? loadSandboxConfig(path) : undefined;
-    const accountId = config?.default
-      ? subscriptionAccountId(resolveProvider(config))
-      : undefined;
-    if (accountId) {
-      if (process.platform !== "darwin")
-        throw new Error(
-          "Subscription sandbox is currently a macOS transport preview; this host platform needs transport verification.",
-        );
-      const auth = await authForAccount(accountId);
-      await auth.getAccessToken();
-      broker = await startCredentialBroker({
-        accountId,
-        label: auth.profile,
-        getAccessToken: (signal) => auth.getAccessToken(signal),
-      });
+    broker = await startSandboxBroker(view, operational);
+    if (broker) {
       await writeFile(
         join(channel, "broker.json"),
         JSON.stringify(broker.descriptor),
@@ -252,7 +371,8 @@ export async function waitForSandboxOwner(signal?: AbortSignal): Promise<void> {
 if (/\/sandboxHost\.(?:js|ts)$/.test(process.argv[1] ?? ""))
   run().catch((error: unknown) => {
     const message =
-      error instanceof SandboxConfigurationError
+      error instanceof SandboxConfigurationError ||
+      error instanceof ConfigurationError
         ? error.message
         : "Check host sign-in and configuration.";
     process.stderr.write(

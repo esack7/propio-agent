@@ -15,20 +15,31 @@ import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
-  createSandboxConfigView,
+  createSandboxConfigView as createHostConfigView,
   waitForSandboxOwner,
 } from "../sandboxHost.js";
 
-function startSandboxHost(home: string, channel: string) {
+function createSandboxConfigView(source: string) {
+  return createHostConfigView(source, process.cwd(), tmpdir());
+}
+
+function startSandboxHost(
+  home: string,
+  channel: string,
+  cwd?: string,
+  args: string[] = [],
+) {
   const host = spawn(
     process.execPath,
     [
       "--import",
-      "tsx",
+      fileURLToPath(import.meta.resolve("tsx")),
       fileURLToPath(new URL("../sandboxHost.ts", import.meta.url)),
       channel,
+      ...args,
     ],
     {
+      cwd,
       env: { ...process.env, HOME: home },
       stdio: ["ignore", "ignore", "pipe"],
     },
@@ -95,7 +106,7 @@ describe("a settings file that is a symbolic link on the host", () => {
     });
   });
 
-  it("copies permissions and capture without unrelated runtime or secret fields", async () => {
+  it("copies managed runtime and permissions without opaque secret fields", async () => {
     const target = join(directory, "dotfiles-settings.json");
     await writeFile(
       target,
@@ -113,7 +124,7 @@ describe("a settings file that is a symbolic link on the host", () => {
       JSON.parse(await readFile(join(view, "settings.json"), "utf8")),
     ).toEqual({
       permissions: { deny: ["bash"] },
-      runtime: { traceCaptureLevel: "full" },
+      runtime: { maxIterations: 4, traceCaptureLevel: "full" },
     });
   });
 
@@ -364,6 +375,61 @@ it.each(["missing-default", "invalid-json", "invalid-settings"])(
         expect(errors()).toContain('Correct its "default" field');
       } else expect(errors()).toContain("Check its JSON and provider settings");
       expect(await readdir(home)).toEqual([".propio"]);
+    } finally {
+      host.kill("SIGTERM");
+      await exited;
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
+
+it("escapes untrusted project field names before printing host startup errors", async () => {
+  const home = await mkdtemp(join(tmpdir(), "propio-project-diagnostic-"));
+  const workspace = join(home, "workspace");
+  const channel = join(home, "channel");
+  await mkdir(join(workspace, ".propio"), { recursive: true });
+  await mkdir(join(home, ".propio"));
+  await mkdir(channel);
+  await writeFile(
+    join(workspace, ".propio", "settings.json"),
+    JSON.stringify({ ["bad\u001b[31m"]: true }),
+  );
+  const { exited, errors } = startSandboxHost(home, channel, workspace);
+  try {
+    expect(await exited).toBe(1);
+    expect(errors()).not.toContain("\u001b");
+    expect(errors()).toContain("bad\\u001b[31m");
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+it.each([["--help"], ["--version"], ["trace", "list"]])(
+  "starts nonoperational sandbox host for %p with invalid settings",
+  async (...args) => {
+    const home = await mkdtemp(join(tmpdir(), "propio-offline-host-"));
+    const channel = join(home, "channel");
+    const workspace = join(home, "workspace");
+    await mkdir(channel);
+    await mkdir(join(home, ".propio"));
+    await mkdir(join(workspace, ".propio"), { recursive: true });
+    await writeFile(join(home, ".propio/settings.json"), "{bad");
+    await writeFile(join(workspace, ".propio/settings.json"), "{bad");
+    const { host, exited, errors } = startSandboxHost(
+      home,
+      channel,
+      workspace,
+      args,
+    );
+    try {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if ((await readdir(channel)).includes("ready")) break;
+        await delay(50);
+      }
+      expect(errors()).toBe("");
+      expect(await readdir(channel)).toContain("ready");
+      const view = await readFile(join(channel, "config-path"), "utf8");
+      expect(await readdir(view)).not.toContain("settings.json");
     } finally {
       host.kill("SIGTERM");
       await exited;
