@@ -4,7 +4,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { loadConfigurationSnapshot } from "../configurationSources.js";
 import { loadLocalSkills } from "../../skills/loader.js";
-import { McpManager } from "../../mcp/manager.js";
+import { Agent } from "../../agent.js";
+import { testProvidersConfig } from "../../__tests__/testHelpers.js";
 
 let base: string;
 let workspace: string;
@@ -110,10 +111,11 @@ it("bridges user MCP loading and toggle persistence without changing private def
     JSON.stringify({ mcpServers: { example: definition } }),
   );
   const snapshot = loadConfigurationSnapshot({ workspace, home, userMcpPath });
-  const manager = new McpManager({
-    config: snapshot.mcp!.config,
-    configPath: snapshot.mcp!.configPath,
+  const agent = new Agent({
+    providersConfig: testProvidersConfig,
+    configurationSnapshot: snapshot,
   });
+  const manager = agent["mcpManager"];
   try {
     await manager.setServerEnabled("example", false);
     expect(
@@ -124,5 +126,72 @@ it("bridges user MCP loading and toggle persistence without changing private def
     );
   } finally {
     await manager.close();
+  }
+});
+
+it.each([false, true])(
+  "wires ordered skill roots through Agent (project disabled: %s)",
+  (disabled) => {
+    for (const root of [workspace, home]) {
+      fs.mkdirSync(path.join(root, ".propio", "custom", "example"), {
+        recursive: true,
+      });
+      fs.writeFileSync(
+        path.join(root, ".propio", "custom", "example", "SKILL.md"),
+        `---\ndescription: ${root === home ? "User" : "Project"} skill\n---\nBody`,
+      );
+    }
+    const projectSettingsPath = settings(workspace, {
+      skills: { roots: disabled ? [] : ["custom"] },
+    });
+    const userSettingsPath = settings(home, { skills: { roots: ["custom"] } });
+    const agent = new Agent({
+      providersConfig: testProvidersConfig,
+      configurationSnapshot: loadConfigurationSnapshot({
+        workspace,
+        home,
+        projectSettingsPath,
+        userSettingsPath,
+      }),
+      mcpConfig: {},
+    });
+    expect(agent.listSkills()).toHaveLength(1);
+    expect(agent.listSkills()[0].source).toBe("user");
+    expect(agent["skillDiagnostics"].length > 0).toBe(!disabled);
+  },
+);
+
+it("honors explicit MCP config and persistence path over snapshot values", async () => {
+  const userMcpPath = path.join(home, ".propio", "mcp.json");
+  const overridePath = path.join(home, "override.json");
+  const original = {
+    mcpServers: { original: { command: "unused-original", enabled: true } },
+  };
+  const override = {
+    mcpServers: { explicit: { command: "unused-explicit", enabled: true } },
+  };
+  fs.writeFileSync(userMcpPath, JSON.stringify(original));
+  fs.writeFileSync(overridePath, JSON.stringify(override));
+  const snapshot = loadConfigurationSnapshot({ workspace, home, userMcpPath });
+  for (const mcpConfig of [undefined, override]) {
+    fs.writeFileSync(overridePath, JSON.stringify(override));
+    const agent = new Agent({
+      providersConfig: testProvidersConfig,
+      configurationSnapshot: snapshot,
+      mcpConfig,
+      mcpConfigPath: overridePath,
+    });
+    try {
+      await agent["mcpManager"].setServerEnabled("explicit", false);
+      expect(
+        JSON.parse(fs.readFileSync(overridePath, "utf8")).mcpServers.explicit
+          .enabled,
+      ).toBe(false);
+      expect(JSON.parse(fs.readFileSync(userMcpPath, "utf8"))).toEqual(
+        original,
+      );
+    } finally {
+      await agent["mcpManager"].close();
+    }
   }
 });

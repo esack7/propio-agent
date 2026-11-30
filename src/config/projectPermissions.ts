@@ -44,7 +44,10 @@ export class ProjectPermissionStore implements PermissionStore {
           }));
       },
     );
-    return { ...user, constraints };
+    return {
+      ...user,
+      constraints: [...(user.constraints ?? []), ...constraints],
+    };
   }
 
   async load(owner: OwnerScope): Promise<PermissionSettings> {

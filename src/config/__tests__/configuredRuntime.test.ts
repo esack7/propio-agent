@@ -6,6 +6,8 @@ import { Agent } from "../../agent.js";
 import { testProvidersConfig } from "../../__tests__/testHelpers.js";
 import { loadConfigurationSnapshot } from "../configurationSources.js";
 
+import { createProjectPermissionStore } from "../projectPermissions.js";
+
 const temporary: string[] = [];
 afterEach(() => {
   for (const directory of temporary.splice(0))
@@ -90,4 +92,85 @@ it("rejects project attempts to enable user-only controls before constructing co
       }),
     ).toThrow(/use user settings/);
   }
+});
+
+it.each(["different-directory", "missing/nested"])(
+  "preserves legacy tool and permission workspace with relative cwd %s",
+  async (cwd) => {
+    const agent = new Agent({
+      providersConfig: testProvidersConfig,
+      cwd,
+      mcpConfig: {},
+    });
+    const result = await agent["toolRegistry"].executeWithStatus("bash", {
+      command: "pwd",
+    });
+    expect(result.content).toContain(fs.realpathSync(process.cwd()));
+    expect(agent.permissions["workspaceRoot"]).toBe(
+      fs.realpathSync(process.cwd()),
+    );
+  },
+);
+
+it("retains project-store reloads with a startup snapshot, including pending approvals", async () => {
+  const workspace = fs.mkdtempSync(
+    path.join(os.tmpdir(), "configured-reload-"),
+  );
+  temporary.push(workspace);
+  const projectSettingsPath = path.join(workspace, "project.json");
+  const userSettingsPath = path.join(workspace, "user.json");
+  const write = (deny: string[]) =>
+    fs.writeFileSync(
+      projectSettingsPath,
+      JSON.stringify({ permissions: { deny } }),
+    );
+  write([]);
+  const sources = {
+    workspace,
+    home: workspace,
+    projectSettingsPath,
+    userSettingsPath,
+  };
+  const agent = new Agent({
+    providersConfig: testProvidersConfig,
+    configurationSnapshot: loadConfigurationSnapshot(sources),
+    permissions: {
+      store: createProjectPermissionStore({ ...sources, owner: "local" }),
+    },
+    mcpConfig: {},
+  });
+  const call = {
+    name: "bash",
+    args: { command: "echo hello" },
+    metadata: {
+      capabilities: ["process"] as const,
+      readOnly: false,
+      concurrencySafe: false,
+    },
+  };
+  write(["bash"]);
+  await agent.permissions.refresh();
+  expect((await agent.permissions.authorize(call)).allowed).toBe(false);
+  write([]);
+  await agent.permissions.refresh();
+  let asked = false;
+  agent.setApprovalChannel({
+    async request(request) {
+      asked = true;
+      write(["bash"]);
+      return { requestId: request.id, decision: "allow_once" };
+    },
+  });
+  expect((await agent.permissions.authorize(call)).allowed).toBe(false);
+  expect(asked).toBe(true);
+  fs.writeFileSync(projectSettingsPath, "{");
+  await expect(agent.permissions.refresh()).rejects.toThrow();
+  write([]);
+  await agent.permissions.refresh();
+  agent.setApprovalChannel({
+    async request(request) {
+      return { requestId: request.id, decision: "allow_once" };
+    },
+  });
+  expect((await agent.permissions.authorize(call)).allowed).toBe(true);
 });

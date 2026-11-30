@@ -10,7 +10,7 @@ entry points continue accepting application-owned data without loading settings.
 Runtime resolution is application > CLI > environment > project > user > defaults.
 The existing `runtimeConfig` constructor option overrides the snapshot runtime as
 a whole; `runtimeConfigOrigins` remains supported. Tools use the captured agent
-workspace, and context limits use the same runtime values. Project capture and
+workspace when a snapshot is supplied, and context limits use the same runtime values. Project capture and
 global-install approval controls are rejected. Snapshot runtime, skill selection
 and MCP configuration apply at construction; file edits require restart. Supply
 the existing reload-capable project permission store to retain permission file
@@ -34,3 +34,16 @@ that same file, preserving server definitions and private environment values.
 Explicit `mcpConfig` and `mcpConfigPath` constructor options remain overrides.
 There are no project servers, credential merges, transport changes or credential
 store changes. Project MCP settings remain unsupported until Phase 12.
+
+Without a snapshot, `cwd` retains its existing skill, mention and prompt-context
+meaning; built-in tools and permission boundaries use the process working directory.
+With a snapshot, tools and permission boundaries use `snapshot.workspace`. Keep
+explicit `cwd` and `homeDir` consistent with the snapshot when supplying them.
+A supplied reload-capable `ProjectPermissionStore` owns permission refreshes and
+is used directly. Other supplied stores own user rules and preset (replacing the
+snapshot user contribution); snapshot project constraints are composed with any
+constraints the store already supplies.
+
+Project root validation checks the configured root's canonical location. Existing
+skill discovery still follows child skill-directory symlinks, which can point
+outside that root; this is discovery behavior, not filesystem confinement.

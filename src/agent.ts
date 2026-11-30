@@ -626,7 +626,7 @@ export class Agent {
     );
     this.toolPermissions = new ToolPermissions({
       ...options.permissions,
-      workspaceRoot: this.skillContext.cwd,
+      workspaceRoot: options.configurationSnapshot?.workspace,
       store: Agent.resolvePermissionStore(
         options.configurationSnapshot,
         options.permissions,
@@ -650,7 +650,7 @@ export class Agent {
         this.runtimeConfig.pinnedMemoryMaxContentLength,
     });
     this.toolRegistry = createDefaultToolRegistry({
-      workspaceRoot: this.skillContext.cwd,
+      workspaceRoot: options.configurationSnapshot?.workspace,
       runtimeConfig: this.runtimeConfig,
       skillToolInvoker: {
         invokeSkill: async (
@@ -742,6 +742,8 @@ export class Agent {
     permissions: Pick<ToolPermissionsOptions, "store" | "owner"> | undefined,
   ): ToolPermissionsOptions["store"] {
     if (!snapshot) return permissions?.store;
+    if (permissions?.store instanceof ProjectPermissionStore)
+      return permissions.store;
     if (permissions?.store) {
       return new ProjectPermissionStore(permissions.store, () => snapshot);
     }
