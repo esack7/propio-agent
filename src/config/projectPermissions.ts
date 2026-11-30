@@ -127,6 +127,14 @@ export function snapshotPermissionStore(
   const user = new InMemoryPermissionStore({
     [owner]: {
       preset: snapshot.permissions.preset,
+      ruleOrigins: Object.fromEntries(
+        Object.entries(snapshot.ruleOrigins).flatMap(([key, origins]) => {
+          const origin = origins.find((origin) => origin.scope === "user");
+          return origin
+            ? [[key, { source: origin.source, field: origin.field }]]
+            : [];
+        }),
+      ),
       allow: userRules("allow"),
       ask: userRules("ask"),
       deny: userRules("deny"),

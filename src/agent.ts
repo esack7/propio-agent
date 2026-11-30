@@ -1,3 +1,4 @@
+import { settingsProvenance } from "./config/settingsProvenance.js";
 import {
   ProjectPermissionStore,
   snapshotPermissionStore,
@@ -371,6 +372,15 @@ function approvalChannelOrigin(permissions?: {
   return permissions?.approvalChannel ? "application" : "default";
 }
 
+function initialMcpOrigin(options: {
+  mcpConfig?: McpConfigFile;
+  mcpConfigPath?: string;
+  configurationSnapshot?: ConfigurationSnapshot;
+}): AgentConfigurationValueSource {
+  if (options.mcpConfig || options.mcpConfigPath) return "application";
+  return options.configurationSnapshot ? "settings" : "default";
+}
+
 function resolveInitialConfigurationOrigins(
   options: {
     providersConfig: ProvidersConfig | string;
@@ -378,6 +388,7 @@ function resolveInitialConfigurationOrigins(
     modelKey?: string;
     mcpConfig?: McpConfigFile;
     mcpConfigPath?: string;
+    configurationSnapshot?: ConfigurationSnapshot;
     systemPrompt?: string;
     agentsMdContent?: string;
     cwd?: string;
@@ -396,7 +407,7 @@ function resolveInitialConfigurationOrigins(
       options.systemPrompt === undefined ? "default" : "application",
     agentsMd: options.agentsMdContent === undefined ? "default" : "application",
     tools: "default",
-    mcp: options.mcpConfig || options.mcpConfigPath ? "application" : "default",
+    mcp: initialMcpOrigin(options),
     workspace: options.cwd === undefined ? "workspace" : "application",
     planApproval: "default",
     approvalChannel: approvalChannelOrigin(options.permissions),
@@ -515,6 +526,7 @@ export class Agent {
     readonly roots?: ConfigurationSnapshot["skillRoots"];
   };
   private readonly sessionId: string;
+  private readonly appliedConfigurationSnapshot?: ConfigurationSnapshot;
   private readonly runtimeConfig: RuntimeConfig;
   private readonly runtimeConfigOrigins: RuntimeConfigOrigins;
   private readonly configurationOrigins: MutableAgentConfigurationOrigins;
@@ -618,6 +630,7 @@ export class Agent {
 
     this.sessionId = randomUUID();
     const resolvedRuntimeConfig = Agent.resolveRuntimeConfig(options);
+    this.appliedConfigurationSnapshot = options.configurationSnapshot;
     this.runtimeConfig = resolvedRuntimeConfig.config;
     this.runtimeConfigOrigins = resolvedRuntimeConfig.origins;
     this.configurationOrigins = resolveInitialConfigurationOrigins(
@@ -1728,6 +1741,18 @@ export class Agent {
     return {
       revisionId: this.configurationRevisionId,
       fingerprint: createTraceRevisionId(configuration),
+      ...(this.toolPermissions.appliedSettings()
+        ? settingsProvenance({
+            runtime: this.runtimeConfig,
+            runtimeOrigins: this.runtimeConfigOrigins,
+            snapshot: this.appliedConfigurationSnapshot,
+            permissions: this.toolPermissions.appliedSettings(),
+            permissionBases: this.toolPermissions.effectivePathBases(),
+            workspace: this.skillContext.cwd,
+            home: this.skillContext.homeDir,
+            roots: this.skillContext.roots,
+          })
+        : {}),
       ...configuration,
     };
   }
@@ -2720,7 +2745,7 @@ export class Agent {
         prepareTurn: (submission) => this.attachFileMentions(submission.text),
         startTurn: async () => {
           this.startLocalTurn();
-          // Rules edited since the last turn apply from this one.
+          // Apply refreshed permissions before model requests or tool operations.
           await this.toolPermissions.refresh();
         },
         completeTurn: () => {

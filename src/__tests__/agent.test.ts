@@ -780,7 +780,7 @@ describe("Agent with Multi-Provider Configuration", () => {
           traceEvents
             .filter((event) => event.type === "configuration_revision_changed")
             .map((event) => (event.payload as { cause: string }).cause),
-        ).toEqual(["skill_invoked", "skill_invoked"]);
+        ).toEqual(["skill_invoked", "skill_invoked", "permissions_changed"]);
         expect(JSON.stringify(traceEvents)).not.toContain(
           "Private skill instructions for the request.",
         );
@@ -1242,7 +1242,11 @@ describe("Agent with Multi-Provider Configuration", () => {
       });
       expect(
         mockProvider.streamChatCalls[0].trace?.configurationRevisionId,
-      ).toBe(change?.identity.configurationRevisionId);
+      ).toBe(
+        traceEvents
+          .filter((event) => event.type === "configuration_revision_changed")
+          .at(-1)?.identity.configurationRevisionId,
+      );
     });
 
     it("captures complete configuration lineage without credential values", async () => {
@@ -1370,7 +1374,11 @@ describe("Agent with Multi-Provider Configuration", () => {
       });
       expect(
         mockProvider.streamChatCalls[0].trace?.configurationRevisionId,
-      ).toBe(change?.identity.configurationRevisionId);
+      ).toBe(
+        traceEvents
+          .filter((event) => event.type === "configuration_revision_changed")
+          .at(-1)?.identity.configurationRevisionId,
+      );
     });
 
     it("does not build configuration snapshots when tracing is disabled", () => {
@@ -1471,7 +1479,11 @@ describe("Agent with Multi-Provider Configuration", () => {
       });
       expect(
         mockProvider.streamChatCalls[0].trace?.configurationRevisionId,
-      ).toBe(change?.identity.configurationRevisionId);
+      ).toBe(
+        traceEvents
+          .filter((event) => event.type === "configuration_revision_changed")
+          .at(-1)?.identity.configurationRevisionId,
+      );
     });
 
     it("links CLI tool policy decisions to the selected request scope", async () => {
@@ -1578,9 +1590,9 @@ describe("Agent with Multi-Provider Configuration", () => {
 
       await agent.streamChat(userSubmission("Look it up"), () => {});
 
-      const change = traceEvents.find(
-        (event) => event.type === "configuration_revision_changed",
-      );
+      const change = traceEvents
+        .filter((event) => event.type === "configuration_revision_changed")
+        .at(-1);
       expect(requests).toHaveLength(2);
       expect(requests[1].trace?.configurationRevisionId).toBe(
         change?.identity.configurationRevisionId,

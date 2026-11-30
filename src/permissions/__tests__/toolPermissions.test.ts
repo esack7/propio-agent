@@ -919,11 +919,23 @@ describe("what /permissions reads and edits", () => {
 
     expect(await policy.overview()).toEqual({
       preset: "read-only",
+      presetSource: "application",
+      modeSource: "application",
       mode: "ask",
       rules: expect.arrayContaining([
         { effect: "deny", rule: "capability:process", source: "preset" },
-        { effect: "deny", rule: "bash(git push:*)", source: "user" },
-        { effect: "allow", rule: "read(/etc/hosts)", source: "user" },
+        {
+          effect: "deny",
+          rule: "bash(git push:*)",
+          source: "user",
+          origin: { source: "user settings", field: "/permissions/deny/0" },
+        },
+        {
+          effect: "allow",
+          rule: "read(/etc/hosts)",
+          source: "user",
+          origin: { source: "user settings", field: "/permissions/allow/0" },
+        },
         { effect: "allow", rule: "grep", source: "session" },
       ]),
       sessionGrants: ["grep"],
@@ -996,18 +1008,23 @@ describe("what /permissions reads and edits", () => {
       },
     });
     policy.restoreSessionGrants(["bash"]);
+    await policy.refresh();
+    expect(changes).toBe(1);
 
     await policy.addRule("ask", "bash(git:*)");
     await policy.removeRule("bash(git:*)");
     await policy.revokeSessionGrant("bash");
     await policy.setPreset("accept-edits");
     await policy.setMode("ask");
-    expect(changes).toBe(5);
+    expect(changes).toBe(6);
+    await policy.refresh();
+    await policy.authorize(call.bash());
+    expect(changes).toBe(6);
 
     await policy.removeRule("bash(git:*)");
     await policy.revokeSessionGrant("bash");
     await expect(policy.addRule("allow", "bash(")).rejects.toThrow();
-    expect(changes).toBe(5);
+    expect(changes).toBe(6);
   });
 });
 

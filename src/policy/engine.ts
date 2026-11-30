@@ -80,6 +80,8 @@ export interface PolicyEngineOptions {
 
 export interface PolicyDescription {
   readonly preset: string;
+  readonly presetSource?: "application" | "user" | "default";
+  readonly modeSource?: "application" | "user" | "default";
   readonly mode: PermissionMode;
   readonly rules: ReadonlyArray<{
     readonly effect: RuleEffect;
@@ -241,6 +243,18 @@ export class PolicyEngine {
   describe(): PolicyDescription {
     return {
       preset: this.preset.name,
+      presetSource:
+        this.presetOverride !== undefined
+          ? "application"
+          : this.settings.preset !== undefined
+            ? "user"
+            : "default",
+      modeSource:
+        this.modeOverride !== undefined || this.presetOverride !== undefined
+          ? "application"
+          : this.settings.preset !== undefined
+            ? "user"
+            : "default",
       mode: this.mode,
       rules: [
         ...this.presetRules,
@@ -548,10 +562,18 @@ export class PolicyEngine {
         if (!Array.isArray(list)) {
           throw new Error(`Permission ${effect} rules must be a list`);
         }
-        return list.map((text) => ({
+        return list.map((text, index) => ({
           rule: this.checkedRule(text),
           effect,
           source,
+          ...(source === "user"
+            ? {
+                origin: settings.ruleOrigins?.[`${effect}:${text}`] ?? {
+                  source: "user settings",
+                  field: `/permissions/${effect}/${index}`,
+                },
+              }
+            : {}),
         }));
       });
     return {

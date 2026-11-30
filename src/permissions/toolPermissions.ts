@@ -51,7 +51,7 @@ export interface ToolPermissionsOptions {
   readonly approvalChannel?: ApprovalChannel;
   /** Deprecated `PROPIO_ALLOW_GLOBAL_INSTALLS=1`: classified installs run unasked. */
   readonly allowGlobalInstallsWithoutPrompt?: boolean;
-  /** Called after the preset, mode, rules, or session grants are edited. */
+  /** Called when applied permissions load, reload, or are explicitly edited. */
   readonly onChange?: () => void;
   /**
    * Set when running inside the sandbox, where the project is mounted under
@@ -200,6 +200,29 @@ export class ToolPermissions {
     return this.channel !== undefined;
   }
 
+  effectivePathBases() {
+    return {
+      workspace:
+        this.options.sandbox?.hostPaths?.workspace ?? this.workspaceRoot,
+      home:
+        this.options.sandbox?.hostPaths?.home ??
+        this.options.homeDir ??
+        os.homedir(),
+    };
+  }
+
+  appliedSettings() {
+    return this.engine?.describe();
+  }
+
+  private appliedIdentity?: string;
+  private notifyApplied(force = false): void {
+    const identity = JSON.stringify(this.engine?.describe());
+    if (!force && identity === this.appliedIdentity) return;
+    this.appliedIdentity = identity;
+    this.options.onChange?.();
+  }
+
   /** The preset and mode in force, once the stored settings have loaded. */
   describe(): { preset: string; mode: PermissionMode } | undefined {
     if (!this.engine) return undefined;
@@ -214,7 +237,11 @@ export class ToolPermissions {
       return;
     }
     await this.engine.reload();
-    this.assertRulesApply(this.engine);
+    try {
+      this.assertRulesApply(this.engine);
+    } finally {
+      this.notifyApplied();
+    }
   }
 
   /**
@@ -234,8 +261,10 @@ export class ToolPermissions {
   /** Replace the session's grants, as on resume. A grant that cannot be read throws. */
   restoreSessionGrants(ruleTexts: readonly string[] = []): void {
     for (const text of ruleTexts) parseRule(text);
-    if (this.engine) this.engine.restoreSessionGrants(ruleTexts);
-    else this.restoredGrants = [...ruleTexts];
+    if (this.engine) {
+      this.engine.restoreSessionGrants(ruleTexts);
+      this.notifyApplied();
+    } else this.restoredGrants = [...ruleTexts];
   }
 
   /** The preset, mode, rules by source, session grants, and last decision. */
@@ -260,32 +289,38 @@ export class ToolPermissions {
   /** Store a rule for the owner, moving it out of the other lists. */
   async addRule(effect: RuleEffect, ruleText: string): Promise<void> {
     await (await this.loadEngine()).addRule(effect, ruleText);
-    this.options.onChange?.();
+    // A successful explicit save still notifies callers when the rule already
+    // exists. Refreshes use identity comparison to avoid spurious revisions.
+    this.notifyApplied(true);
   }
 
   /** Remove a stored rule from whichever list holds it. */
   async removeRule(ruleText: string): Promise<boolean> {
-    const removed = await (await this.loadEngine()).removeRule(ruleText);
-    if (removed) this.options.onChange?.();
-    return removed;
+    let removed = false;
+    try {
+      removed = await (await this.loadEngine()).removeRule(ruleText);
+      return removed;
+    } finally {
+      this.notifyApplied(removed);
+    }
   }
 
   async revokeSessionGrant(ruleText: string): Promise<boolean> {
     const revoked = (await this.loadEngine()).revokeSessionGrant(ruleText);
-    if (revoked) this.options.onChange?.();
+    if (revoked) this.notifyApplied();
     return revoked;
   }
 
   /** Select a preset for this session; the stored preset is left alone. */
   async setPreset(name: string): Promise<void> {
     await (await this.loadEngine()).setPreset(name);
-    this.options.onChange?.();
+    this.notifyApplied(true);
   }
 
   /** Override the preset's mode for this session. */
   async setMode(mode: PermissionMode): Promise<void> {
     (await this.loadEngine()).setMode(mode);
-    this.options.onChange?.();
+    this.notifyApplied(true);
   }
 
   /**
@@ -302,7 +337,7 @@ export class ToolPermissions {
   async authorize(
     input: ToolAuthorizationInput,
   ): Promise<AgentToolPolicyDecision> {
-    const decision = await this.decide(input);
+    const decision = await this.decideAndNotify(input);
     this.lastDecision = {
       toolName: input.name,
       allowed: decision.allowed,
@@ -311,6 +346,16 @@ export class ToolPermissions {
       ...(decision.reason === undefined ? {} : { reason: decision.reason }),
     };
     return decision;
+  }
+
+  private async decideAndNotify(
+    input: ToolAuthorizationInput,
+  ): Promise<AgentToolPolicyDecision> {
+    try {
+      return await this.decide(input);
+    } finally {
+      this.notifyApplied();
+    }
   }
 
   private async decide(
@@ -490,6 +535,7 @@ export class ToolPermissions {
           this.restoredGrants = undefined;
         }
         this.engine = engine;
+        this.notifyApplied();
         return engine;
       },
       (error) => {

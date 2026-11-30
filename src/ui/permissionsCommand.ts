@@ -53,7 +53,7 @@ function ruleLines(overview: PermissionsOverview): string[] {
       .map(
         (rule) =>
           `  ${effect.padEnd(5)} ${visibleText(rule.rule)}  (${
-            rule.origin
+            rule.source === "project" && rule.origin
               ? visibleText(
                   `${rule.origin.source} ${rule.origin.field} (read-only)`,
                 )

@@ -4,6 +4,10 @@ export type OwnerScope = string;
 /** The persisted form, as written in a settings file. */
 export interface PermissionSettings {
   readonly preset?: string;
+  /** Logical origins retained by explicit snapshot adapters. */
+  readonly ruleOrigins?: Readonly<
+    Record<string, { readonly source: string; readonly field: string }>
+  >;
   /** Read-only constraints supplied by an application composition adapter. */
   readonly constraints?: readonly {
     readonly effect: "ask" | "deny";
@@ -59,6 +63,9 @@ export interface PermissionStore {
 function copySettings(settings: PermissionSettings): PermissionSettings {
   return {
     ...(settings.preset === undefined ? {} : { preset: settings.preset }),
+    ...(settings.ruleOrigins
+      ? { ruleOrigins: structuredClone(settings.ruleOrigins) }
+      : {}),
     allow: [...settings.allow],
     ask: [...settings.ask],
     deny: [...settings.deny],
