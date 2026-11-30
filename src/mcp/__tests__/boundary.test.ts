@@ -1,5 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { jest } from "@jest/globals";
 import {
   McpConnectionManager,
   validateMcpConfig,
@@ -91,7 +93,7 @@ async function waitFor(check: () => boolean, timeoutMs = 3000): Promise<void> {
   while (!check()) {
     if (Date.now() >= deadline)
       throw new Error("Fixture did not reach expected state");
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await delay(10);
   }
 }
 
@@ -206,31 +208,46 @@ it("serializes concurrent persistence changes", async () => {
 it.each(["connect-hang", "list-hang"])(
   "kills a child that times out during %s",
   async (mode) => {
-    // Full-suite workers also compile and launch built CLI fixtures. Allow a
-    // cold child to get CPU under that load before exercising timeout cleanup;
-    // the PID/ready barrier and process-exit assertion remain mandatory.
-    const connectTimeoutMs = 15000;
-    const { manager, pidFile, readyFile } = fixture(mode, {
-      connectTimeoutMs,
-      cleanupTimeoutMs: 100,
+    // Keep the connection deadline paused until the real child reaches the
+    // state under test. Full-suite CPU load must not turn this cleanup test
+    // into a race against Node startup. Polling and process I/O stay real.
+    jest.useFakeTimers({
+      doNotFake: [
+        "Date",
+        "hrtime",
+        "performance",
+        "nextTick",
+        "setImmediate",
+        "clearImmediate",
+      ],
     });
-    const starting = manager.initialize();
-    await waitFor(
-      () => fs.existsSync(mode === "list-hang" ? readyFile : pidFile),
-      connectTimeoutMs + 1000,
-    );
-    const pid = readPid(pidFile);
-    await starting;
-    expect(manager.getServerSummaries()[0]).toMatchObject({
-      status: "failed",
-      toolCount: 0,
-    });
-    expect(manager.getServerSummaries()[0]?.lastError).toContain(
-      `Timed out after ${connectTimeoutMs}ms`,
-    );
-    await waitFor(() => !isAlive(pid));
+    try {
+      const connectTimeoutMs = 15000;
+      const { manager, pidFile, readyFile } = fixture(mode, {
+        connectTimeoutMs,
+        cleanupTimeoutMs: 100,
+      });
+      const starting = manager.initialize();
+      await waitFor(
+        () => fs.existsSync(mode === "list-hang" ? readyFile : pidFile),
+        60_000,
+      );
+      const pid = readPid(pidFile);
+      await jest.advanceTimersByTimeAsync(connectTimeoutMs + 1000);
+      await starting;
+      expect(manager.getServerSummaries()[0]).toMatchObject({
+        status: "failed",
+        toolCount: 0,
+      });
+      expect(manager.getServerSummaries()[0]?.lastError).toContain(
+        `Timed out after ${connectTimeoutMs}ms`,
+      );
+      await waitFor(() => !isAlive(pid));
+    } finally {
+      jest.useRealTimers();
+    }
   },
-  25_000,
+  70_000,
 );
 
 it.each(["collision"])(
