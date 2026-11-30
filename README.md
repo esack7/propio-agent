@@ -2178,3 +2178,11 @@ node benchmarks/outcomes/report.mjs compare ../../evidence/scripted-baseline.jso
 # Explicit opt-in real-model comparison (still pending):
 node benchmarks/outcomes/report.mjs run /tmp/cache-live-outcomes.json 2 --provider-config /private/providers.json --label selected-live
 ```
+
+During the project-configuration rollout, the sandbox host validates the fixed
+workspace's `.propio/settings.json` before starting its broker, including when
+invoked with help or offline trace arguments. Native CLI project discovery remains
+inactive until the final integration slice. Sandbox user settings contain only
+validated runtime, permission and skill settings; opaque user fields are omitted.
+Configured skill roots must be available through the workspace or filtered user
+configuration mount. External roots fail startup and never add host mounts.

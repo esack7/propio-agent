@@ -25,9 +25,18 @@ export interface ConfigurationInputs {
   readonly cli?: Partial<RuntimeConfig>;
   readonly application?: Partial<RuntimeConfig>;
 }
+function safeDiagnostic(text: string): string {
+  return text.replace(
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
+    (character) =>
+      `\\u${character.codePointAt(0)!.toString(16).padStart(4, "0")}`,
+  );
+}
 export class ConfigurationError extends Error {
   constructor(source: string, field: string, detail: string) {
-    super(`${source} ${field}: ${detail}`);
+    super(
+      `${safeDiagnostic(source)} ${safeDiagnostic(field)}: ${safeDiagnostic(detail)}`,
+    );
     this.name = "ConfigurationError";
   }
 }

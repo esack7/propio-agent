@@ -1,3 +1,5 @@
+import { parseCliArgs } from "../../cli/args.js";
+import type { RuntimeConfig } from "../../config/runtimeValues.js";
 import {
   cp,
   mkdtemp,
@@ -134,6 +136,8 @@ export async function createSandboxConfigView(
   source: string,
   workspace = process.cwd(),
   temporaryDirectory = homedir(),
+  mountPaths?: { workspace: string; config: string },
+  cli?: Partial<RuntimeConfig>,
 ): Promise<string> {
   const view = await mkdtemp(
     join(temporaryDirectory, ".propio-sandbox-config-"),
@@ -156,7 +160,7 @@ export async function createSandboxConfigView(
         },
       });
     await includeLinkedSettings(source);
-    await projectSandboxSettings(source, view, workspace);
+    await projectSandboxSettings(source, view, workspace, mountPaths, cli);
     await chmod(view, 0o700);
     return view;
   } catch (error) {
@@ -170,18 +174,27 @@ async function projectSandboxSettings(
   source: string,
   view: string,
   workspace: string,
+  mountPaths?: { workspace: string; config: string },
+  cli?: Partial<RuntimeConfig>,
 ) {
   const options = {
     workspace,
     home: dirname(source),
     environment: process.env,
+    cli,
     userSettingsPath: join(source, SETTINGS_FILE),
     projectSettingsPath: join(workspace, ".propio", SETTINGS_FILE),
   };
   const inputs = loadConfigurationSources(options);
-  resolveProjectConfig({ ...inputs, environment: options.environment });
+  resolveProjectConfig({ ...inputs, environment: options.environment, cli });
   const snapshot = loadConfigurationSnapshot(options);
-  const roots = await mappedSkillRoots(snapshot, source, view, workspace);
+  const roots = await mappedSkillRoots(
+    snapshot,
+    source,
+    view,
+    workspace,
+    mountPaths,
+  );
   const data = inputs.user?.data as Record<string, unknown> | undefined;
   const projected = managedSettings(
     data,
@@ -216,14 +229,21 @@ async function mappedSkillRoots(
   source: string,
   view: string,
   workspace: string,
+  mountPaths = { workspace: "/workspace", config: "/app/.propio" },
 ): Promise<string[]> {
   const locations = await credentialLocations(source);
   const roots: string[] = [];
   for (const root of snapshot.skillRoots) {
     if (!root.explicit) continue;
     const mounts = [
-      { host: await physical(workspace), container: "/workspace" },
-      { host: await physical(source), container: "/app/.propio" },
+      {
+        host: await physical(workspace),
+        container: mountPaths.workspace,
+      },
+      {
+        host: await physical(source),
+        container: mountPaths.config,
+      },
     ];
     const mount = mounts.find(({ host }) => isWithin(root.skillRoot, host));
     if (
@@ -237,7 +257,7 @@ async function mappedSkillRoots(
       );
     const suffix = relative(mount.host, root.skillRoot);
     if (
-      mount.container === "/app/.propio" &&
+      mount.container === mountPaths.config &&
       !(await lstat(join(view, suffix)).catch(() => undefined))?.isDirectory()
     )
       throw new ConfigurationError(
@@ -254,7 +274,20 @@ async function run(): Promise<void> {
   const channel = process.argv[2];
   if (!channel) throw new Error("Sandbox channel directory is required.");
   const source = join(homedir(), ".propio");
-  const view = await createSandboxConfigView(source);
+  const { flags } = parseCliArgs(process.argv.slice(3));
+  const view = await createSandboxConfigView(
+    source,
+    process.cwd(),
+    homedir(),
+    undefined,
+    {
+      traceCaptureLevel: flags.traceCaptureLevel,
+      maxIterations: flags.maxIterations,
+      maxRetries: flags.maxRetries,
+      bashDefaultTimeoutMs: flags.bashTimeoutMs,
+      streamIdleTimeoutMs: flags.streamIdleTimeoutMs,
+    },
+  );
   let broker: Awaited<ReturnType<typeof startCredentialBroker>> | undefined;
   const shutdown = new AbortController();
   const close = async () => {

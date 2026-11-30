@@ -1,3 +1,6 @@
+import { DEFAULTS, type RuntimeConfigOrigins } from "../runtimeValues.js";
+import { settingsProvenance } from "../settingsProvenance.js";
+import { sandboxSkillRoot } from "../sandboxRoots.js";
 import { afterEach, expect, it } from "@jest/globals";
 import {
   mkdtemp,
@@ -50,8 +53,8 @@ it("projects validated user settings and mounted skill roots without opaque fiel
   const projected = await readFile(join(view, "settings.json"), "utf8");
   expect(projected).not.toContain("PRIVATE_SENTINEL");
   expect(JSON.parse(projected)).toEqual({
-    ...settings,
-    token: undefined,
+    runtime: settings.runtime,
+    permissions: settings.permissions,
     skills: { roots: ["/app/.propio/skills"] },
   });
   expect(
@@ -78,18 +81,21 @@ it("rejects unavailable external roots without creating mounts", async () => {
     createSandboxConfigView(source, workspace, tmpdir()),
   ).rejects.toThrow(/settings.json \/skills\/roots\/0:.*unavailable/);
 });
-it("rejects credential roots and omitted linked roots", async () => {
-  const { source, workspace } = await fixture();
-  await mkdir(join(source, "mcp-auth"));
-  await symlink(join(source, "mcp-auth"), join(source, "linked"));
-  await writeFile(
-    join(source, "settings.json"),
-    JSON.stringify({ skills: { roots: ["linked"] } }),
-  );
-  await expect(
-    createSandboxConfigView(source, workspace, tmpdir()),
-  ).rejects.toThrow(/unavailable/);
-});
+it.each(["mcp-auth", "linked"])(
+  "rejects credential or omitted linked root %s",
+  async (root) => {
+    const { source, workspace } = await fixture();
+    await mkdir(join(source, "mcp-auth"));
+    await symlink(join(source, "mcp-auth"), join(source, "linked"));
+    await writeFile(
+      join(source, "settings.json"),
+      JSON.stringify({ skills: { roots: [root] } }),
+    );
+    await expect(
+      createSandboxConfigView(source, workspace, tmpdir()),
+    ).rejects.toThrow(/unavailable/);
+  },
+);
 it("validates regular settings and fixed project settings before producing a view", async () => {
   const { source, workspace } = await fixture();
   await writeFile(
@@ -147,6 +153,262 @@ it("maps mounted host root identities and provenance consistently", async () => 
       }).settingsFingerprint,
     ).toBe(native.settingsFingerprint);
   } finally {
-    process.env = saved;
+    for (const key of Object.keys(process.env))
+      if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
   }
+});
+
+it.each(["/host/home", "/root"])(
+  "keeps default provenance portable with host home %s",
+  async (home) => {
+    const saved = { ...process.env };
+    try {
+      delete process.env.IS_SANDBOX;
+      const runtimeOrigins = Object.fromEntries(
+        Object.keys(DEFAULTS).map((key) => [key, "default"]),
+      ) as RuntimeConfigOrigins;
+      const { PolicyEngine, InMemoryPermissionStore } =
+        await import("../../policy/index.js");
+      const policy = await PolicyEngine.create({
+        owner: "local",
+        workspaceRoot: "/app",
+        homeDir: home,
+        store: new InMemoryPermissionStore({
+          local: {
+            allow: [],
+            ask: ["read(/app/private/**)"],
+            deny: ["read(~/.propio/**)"],
+          },
+        }),
+      });
+      const common = {
+        runtime: DEFAULTS,
+        runtimeOrigins,
+        permissions: policy.describe(),
+      };
+      const native = settingsProvenance({ ...common, workspace: "/app", home });
+      process.env.IS_SANDBOX = "true";
+      process.env.PROPIO_SANDBOX_HOST_WORKSPACE = "/app";
+      process.env.PROPIO_SANDBOX_HOST_HOME = home;
+      expect(sandboxSkillRoot("/app/.propio/skills")).toBe(
+        "/app/.propio/skills",
+      );
+      expect(
+        settingsProvenance({
+          ...common,
+          workspace: "/workspace",
+          home: "/root",
+          permissionBases: { workspace: "/app", home },
+        }).settingsFingerprint,
+      ).toBe(native.settingsFingerprint);
+      expect(() =>
+        settingsProvenance({
+          ...common,
+          workspace: "/workspace",
+          home: "/root",
+          roots: [{ source: "user", skillRoot: "/root/unmounted" }],
+        }),
+      ).not.toThrow();
+    } finally {
+      for (const key of Object.keys(process.env))
+        if (!(key in saved)) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
+  },
+);
+
+it.each(["relative", "home", "absolute", "workspace", "empty"])(
+  "loads equivalent settings and skills from the projected mount (%s)",
+  async (kind) => {
+    const { source, workspace, directory } = await fixture();
+    const configMount = join(directory, "mounted-config");
+    const userRoot =
+      kind === "workspace"
+        ? join(workspace, "user-skills")
+        : join(source, "skills");
+    await mkdir(join(userRoot, "example"), { recursive: true });
+    await writeFile(
+      join(userRoot, "example", "SKILL.md"),
+      "---\nname: example\ndescription: Example\n---\nExample",
+    );
+    await mkdir(join(workspace, ".propio", "skills"));
+    const roots =
+      kind === "empty"
+        ? []
+        : [
+            kind === "relative"
+              ? "skills"
+              : kind === "home"
+                ? "~/.propio/skills"
+                : userRoot,
+          ];
+    await writeFile(
+      join(source, "settings.json"),
+      JSON.stringify({
+        runtime: { maxIterations: 7 },
+        permissions: { deny: ["bash"] },
+        skills: { roots },
+        opaque: "SECRET_SENTINEL",
+      }),
+    );
+    const projectSettingsPath = join(workspace, ".propio", "settings.json");
+    await writeFile(
+      projectSettingsPath,
+      JSON.stringify({
+        runtime: { maxIterations: 9 },
+        permissions: { ask: ["write"], deny: ["edit"] },
+        skills: { roots: ["skills"] },
+      }),
+    );
+    const view = await createSandboxConfigView(source, workspace, tmpdir(), {
+      workspace,
+      config: configMount,
+    });
+    cleanup.push(view);
+    await symlink(view, configMount);
+    const options = {
+      workspace,
+      home: join(source, ".."),
+      projectSettingsPath,
+    };
+    for (const environment of [{}, { PROPIO_MAX_ITERATIONS: "11" }]) {
+      const native = loadConfigurationSnapshot({
+        ...options,
+        environment,
+        userSettingsPath: join(source, "settings.json"),
+      });
+      const mounted = loadConfigurationSnapshot({
+        ...options,
+        environment,
+        userSettingsPath: join(configMount, "settings.json"),
+      });
+      expect(mounted.runtime).toEqual(native.runtime);
+      expect(mounted.permissions).toEqual(native.permissions);
+      const { loadSkills } = await import("../../skills/nodeLoader.js");
+      const names = (snapshot: typeof native) =>
+        loadSkills({ workspaceRoot: workspace, roots: snapshot.skillRoots })
+          .registry.listModelInvocable()
+          .map((skill) => skill.name);
+      expect(names(mounted)).toEqual(names(native));
+      expect(names(mounted)).toEqual(kind === "empty" ? [] : ["example"]);
+    }
+    const { resolveSettingsLocation, FilePermissionStore } =
+      await import("../permissionStore.js");
+    const store = new FilePermissionStore({
+      owner: "local",
+      ...resolveSettingsLocation(configMount),
+    });
+    await expect(store.update("local", (value) => value)).rejects.toThrow(
+      /host/,
+    );
+    expect(await readFile(join(view, "settings.json"), "utf8")).not.toContain(
+      "SECRET_SENTINEL",
+    );
+  },
+);
+
+it.each([false, true])(
+  "runs the wrapper with fake Docker (host rejects: %s)",
+  async (reject) => {
+    const { source, workspace, directory } = await fixture();
+    const bin = join(directory, "bin");
+    await mkdir(bin);
+    const log = join(directory, "docker.jsonl");
+    const { chmod } = await import("node:fs/promises");
+    const { spawn } = await import("node:child_process");
+    const { readFileSync } = await import("node:fs");
+    const version = JSON.parse(readFileSync("package.json", "utf8")).version;
+    const docker = `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(args)+'\\n');
+if (args.includes('images')) console.log('image');
+if (args.includes('--entrypoint')) console.log(${JSON.stringify(version)});
+`;
+    const host = join(directory, "host.cjs");
+    await writeFile(
+      host,
+      `const fs = require('node:fs');
+if (process.env.FAKE_REJECT === 'true') process.exit(1);
+const channel = process.argv[2];
+fs.writeFileSync(channel+'/config-path', process.env.FAKE_VIEW);
+fs.writeFileSync(channel+'/ready', '');
+setInterval(()=>{},1000);
+`,
+    );
+    await writeFile(join(bin, "docker"), docker);
+    await writeFile(
+      join(bin, "node"),
+      `#!/bin/bash
+if [[ "$1" = */sandboxHost.js ]]; then
+  exec '${process.execPath}' '${host}' "$2"
+fi
+exec '${process.execPath}' "$@"
+`,
+    );
+    await chmod(join(bin, "node"), 0o700);
+    await chmod(join(bin, "docker"), 0o700);
+    const { RUNTIME_CONFIG_KEYS } = await import("../runtimeValues.js");
+    const names = RUNTIME_CONFIG_KEYS.map((key) =>
+      key === "consecutive529FallbackLimit"
+        ? "PROPIO_CONSECUTIVE_529_FALLBACK_LIMIT"
+        : key === "allowGlobalInstallsWithoutPrompt"
+          ? "PROPIO_ALLOW_GLOBAL_INSTALLS"
+          : "PROPIO_" +
+            key.replace(/[A-Z]/g, (letter) => "_" + letter).toUpperCase(),
+    );
+    const child = spawn("bash", [join(process.cwd(), "bin/propio-sandbox")], {
+      cwd: workspace,
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        HOME: join(source, ".."),
+        FAKE_LOG: log,
+        FAKE_VIEW: source,
+        FAKE_REJECT: String(reject),
+        AWS_ACCESS_KEY_ID: "excluded",
+        OPENAI_API_KEY: "",
+        ...Object.fromEntries(names.map((name) => [name, ""])),
+      },
+      stdio: "ignore",
+    });
+    const code = await new Promise((resolve) => child.once("exit", resolve));
+    expect(code).toBe(reject ? 1 : 0);
+    const calls: string[][] = (await readFile(log, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const run = calls.find((args) => args.includes("/app/dist/index.js"));
+    if (reject) expect(run).toBeUndefined();
+    else {
+      for (const name of names) expect(run).toContain(name);
+      expect(run?.some((arg) => arg.startsWith("AWS_"))).toBe(false);
+      expect(run).not.toContain("OPENAI_API_KEY");
+      expect(run?.filter((_, index) => run[index - 1] === "-v")).toEqual([
+        `${await (await import("node:fs/promises")).realpath(workspace)}:/workspace`,
+        `${source}:/app/.propio:ro`,
+      ]);
+    }
+  },
+);
+
+it("includes CLI timeout overrides in host validation", async () => {
+  const { source, workspace } = await fixture();
+  await writeFile(
+    join(source, "settings.json"),
+    JSON.stringify({ runtime: { bashDefaultTimeoutMs: 120000 } }),
+  );
+  await writeFile(
+    join(workspace, ".propio", "settings.json"),
+    JSON.stringify({ runtime: { bashMaxTimeoutMs: 60000 } }),
+  );
+  const view = await createSandboxConfigView(
+    source,
+    workspace,
+    tmpdir(),
+    undefined,
+    { bashDefaultTimeoutMs: 30000 },
+  );
+  cleanup.push(view);
 });

@@ -1,4 +1,8 @@
-import { sandboxRootHome, sandboxSkillRoot } from "./sandboxRoots.js";
+import {
+  defaultUserSkillRoot,
+  sandboxRootHome,
+  sandboxSkillRoot,
+} from "./sandboxRoots.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import {
@@ -128,16 +132,18 @@ function skillRoots(
 ) {
   const base = scope === "project" ? input.workspace : input.home;
   const defaultRoot =
-    scope === "user" && process.env.IS_SANDBOX === "true"
-      ? "/app/.propio/skills"
+    scope === "user"
+      ? defaultUserSkillRoot(input.home)
       : path.join(base, ".propio", "skills");
   const source =
     input[scope]?.source ?? path.join(base, ".propio", "settings.json");
   return (roots ?? [defaultRoot]).map((entry, index) => {
     const field = `/skills/roots/${index}`;
-    const root = sandboxSkillRoot(
-      expandRoot(entry, sandboxRootHome(input.home), source),
-    );
+    const expanded = expandRoot(entry, sandboxRootHome(input.home), source);
+    const root =
+      roots !== undefined && (path.isAbsolute(entry) || entry.startsWith("~"))
+        ? sandboxSkillRoot(expanded)
+        : expanded;
     const canonical = canonicalRoot(root, roots !== undefined, source, field);
     if (scope === "project" && roots !== undefined)
       validateProjectRoot(input.workspace, canonical, source, field);

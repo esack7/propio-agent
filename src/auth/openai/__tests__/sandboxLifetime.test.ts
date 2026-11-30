@@ -23,16 +23,17 @@ function createSandboxConfigView(source: string) {
   return createHostConfigView(source, process.cwd(), tmpdir());
 }
 
-function startSandboxHost(home: string, channel: string) {
+function startSandboxHost(home: string, channel: string, cwd?: string) {
   const host = spawn(
     process.execPath,
     [
       "--import",
-      "tsx",
+      fileURLToPath(import.meta.resolve("tsx")),
       fileURLToPath(new URL("../sandboxHost.ts", import.meta.url)),
       channel,
     ],
     {
+      cwd,
       env: { ...process.env, HOME: home },
       stdio: ["ignore", "ignore", "pipe"],
     },
@@ -375,3 +376,24 @@ it.each(["missing-default", "invalid-json", "invalid-settings"])(
     }
   },
 );
+
+it("escapes untrusted project field names before printing host startup errors", async () => {
+  const home = await mkdtemp(join(tmpdir(), "propio-project-diagnostic-"));
+  const workspace = join(home, "workspace");
+  const channel = join(home, "channel");
+  await mkdir(join(workspace, ".propio"), { recursive: true });
+  await mkdir(join(home, ".propio"));
+  await mkdir(channel);
+  await writeFile(
+    join(workspace, ".propio", "settings.json"),
+    JSON.stringify({ ["bad\u001b[31m"]: true }),
+  );
+  const { exited, errors } = startSandboxHost(home, channel, workspace);
+  try {
+    expect(await exited).toBe(1);
+    expect(errors()).not.toContain("\u001b");
+    expect(errors()).toContain("bad\\u001b[31m");
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
