@@ -1,3 +1,4 @@
+import { sandboxRootHome, sandboxSkillRoot } from "./sandboxRoots.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import {
@@ -126,23 +127,27 @@ function skillRoots(
   input: ConfigurationInputs,
 ) {
   const base = scope === "project" ? input.workspace : input.home;
+  const defaultRoot =
+    scope === "user" && process.env.IS_SANDBOX === "true"
+      ? "/app/.propio/skills"
+      : path.join(base, ".propio", "skills");
   const source =
     input[scope]?.source ?? path.join(base, ".propio", "settings.json");
-  return (roots ?? [path.join(base, ".propio", "skills")]).map(
-    (entry, index) => {
-      const field = `/skills/roots/${index}`;
-      const root = expandRoot(entry, input.home, source);
-      const canonical = canonicalRoot(root, roots !== undefined, source, field);
-      if (scope === "project" && roots !== undefined)
-        validateProjectRoot(input.workspace, canonical, source, field);
-      return {
-        source: scope,
-        skillRoot: canonical,
-        origin: { scope, source, field },
-        explicit: roots !== undefined,
-      };
-    },
-  );
+  return (roots ?? [defaultRoot]).map((entry, index) => {
+    const field = `/skills/roots/${index}`;
+    const root = sandboxSkillRoot(
+      expandRoot(entry, sandboxRootHome(input.home), source),
+    );
+    const canonical = canonicalRoot(root, roots !== undefined, source, field);
+    if (scope === "project" && roots !== undefined)
+      validateProjectRoot(input.workspace, canonical, source, field);
+    return {
+      source: scope,
+      skillRoot: canonical,
+      origin: { scope, source, field },
+      explicit: roots !== undefined,
+    };
+  });
 }
 /** Validate roots before a consumer can activate the snapshot. */
 export function loadConfigurationSnapshot(

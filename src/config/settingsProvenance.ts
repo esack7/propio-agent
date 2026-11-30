@@ -1,3 +1,8 @@
+import {
+  readHostPaths,
+  sandboxMounts,
+  createHostPathTranslator,
+} from "../permissions/sandboxPaths.js";
 import { realpathSync } from "node:fs";
 import { PATH_TOOLS } from "../permissions/targets.js";
 import { literalPathPattern, parseRule } from "../policy/rules.js";
@@ -38,10 +43,26 @@ function canonicalBase(value: string): string {
   }
 }
 
+function provenancePath(input: ProvenanceInput, value: string) {
+  const host =
+    process.env.IS_SANDBOX === "true" ? readHostPaths(process.env) : undefined;
+  if (host)
+    value = createHostPathTranslator(
+      sandboxMounts(input.workspace, host, "/app/.propio"),
+    )(value);
+  return {
+    workspace: host?.workspace ?? input.workspace,
+    home: host?.home ?? input.home,
+    translated: value,
+  };
+}
+
 function logicalPath(input: ProvenanceInput, value: string): string {
+  const { workspace, home, translated } = provenancePath(input, value);
+  value = translated;
   for (const [base, label] of [
-    [input.workspace, "$workspace"],
-    [input.home, "$home"],
+    [workspace, "$workspace"],
+    [home, "$home"],
   ]) {
     for (const candidate of [base, canonicalBase(base)]) {
       const relative = path.relative(candidate, value);

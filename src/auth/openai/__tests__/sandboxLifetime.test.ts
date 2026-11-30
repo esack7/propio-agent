@@ -15,9 +15,13 @@ import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
-  createSandboxConfigView,
+  createSandboxConfigView as createHostConfigView,
   waitForSandboxOwner,
 } from "../sandboxHost.js";
+
+function createSandboxConfigView(source: string) {
+  return createHostConfigView(source, process.cwd(), tmpdir());
+}
 
 function startSandboxHost(home: string, channel: string) {
   const host = spawn(
@@ -95,7 +99,7 @@ describe("a settings file that is a symbolic link on the host", () => {
     });
   });
 
-  it("copies permissions and capture without unrelated runtime or secret fields", async () => {
+  it("copies managed runtime and permissions without opaque secret fields", async () => {
     const target = join(directory, "dotfiles-settings.json");
     await writeFile(
       target,
@@ -113,7 +117,7 @@ describe("a settings file that is a symbolic link on the host", () => {
       JSON.parse(await readFile(join(view, "settings.json"), "utf8")),
     ).toEqual({
       permissions: { deny: ["bash"] },
-      runtime: { traceCaptureLevel: "full" },
+      runtime: { maxIterations: 4, traceCaptureLevel: "full" },
     });
   });
 

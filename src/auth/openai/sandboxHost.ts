@@ -10,8 +10,16 @@ import {
 } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { loadProvidersConfig, resolveProvider } from "@propio-ai/providers";
+import {
+  loadConfigurationSnapshot,
+  loadConfigurationSources,
+} from "../../config/configurationSources.js";
+import {
+  ConfigurationError,
+  resolveProjectConfig,
+} from "../../config/projectConfig.js";
 import { defaultOpenAiSecretDirectory } from "./auth.js";
 import { authForAccount, subscriptionAccountId } from "./runtime.js";
 import { startCredentialBroker } from "./broker.js";
@@ -71,36 +79,15 @@ async function credentialLocations(source: string): Promise<string[]> {
   ];
 }
 
-/** Only these settings may enter the linked-settings sandbox view. */
-function containerSettingsView(settings: object): {
-  permissions?: unknown;
-  runtime?: { traceCaptureLevel: unknown };
-} {
-  const { permissions, runtime } = settings as {
-    permissions?: unknown;
-    runtime?: { traceCaptureLevel?: unknown };
-  };
-  return {
-    ...(permissions !== undefined ? { permissions } : {}),
-    ...(runtime?.traceCaptureLevel !== undefined
-      ? { runtime: { traceCaptureLevel: runtime.traceCaptureLevel } }
-      : {}),
-  };
-}
-
 /**
  * Links are left out of the view so that one cannot carry an arbitrary host
  * file into the container. A linked settings file is the exception that has
  * to be handled: natively its permission rules apply, and a sandbox run
  * without them would have no deny rules. So the link is followed, but never
- * into a place that holds credentials. Only permission rules and the trace
- * capture setting are copied. Anything that
+ * into a place that holds credentials. Managed settings are validated and projected separately. Anything that
  * does not hold up stops the sandbox before it starts.
  */
-async function includeLinkedSettings(
-  source: string,
-  view: string,
-): Promise<void> {
+async function includeLinkedSettings(source: string): Promise<void> {
   const linked = join(source, SETTINGS_FILE);
   const isLink = await lstat(linked).then(
     (stats) => stats.isSymbolicLink(),
@@ -140,17 +127,17 @@ async function includeLinkedSettings(
         "The sandbox will not start without your permission rules.",
     );
   }
-  const copied = containerSettingsView(settings);
-  await writeFile(
-    join(view, SETTINGS_FILE),
-    `${JSON.stringify(copied, null, 2)}\n`,
-    { mode: 0o600 },
-  );
 }
 
 /** A config view excludes both renewable production secrets and legacy POC tokens. */
-export async function createSandboxConfigView(source: string): Promise<string> {
-  const view = await mkdtemp(join(homedir(), ".propio-sandbox-config-"));
+export async function createSandboxConfigView(
+  source: string,
+  workspace = process.cwd(),
+  temporaryDirectory = homedir(),
+): Promise<string> {
+  const view = await mkdtemp(
+    join(temporaryDirectory, ".propio-sandbox-config-"),
+  );
   try {
     if (existsSync(source))
       await cp(source, view, {
@@ -159,6 +146,7 @@ export async function createSandboxConfigView(source: string): Promise<string> {
         filter: async (path) => {
           const part = relative(source, path).replace(/\\/g, "/");
           return (
+            part !== SETTINGS_FILE &&
             !(await lstat(path)).isSymbolicLink() &&
             !EXCLUDED_CONFIG_PARTS.some(
               (excluded) =>
@@ -167,13 +155,99 @@ export async function createSandboxConfigView(source: string): Promise<string> {
           );
         },
       });
-    await includeLinkedSettings(source, view);
+    await includeLinkedSettings(source);
+    await projectSandboxSettings(source, view, workspace);
     await chmod(view, 0o700);
     return view;
   } catch (error) {
     await rm(view, { recursive: true, force: true });
     throw error;
   }
+}
+
+/** Validate before broker startup; opaque user fields never enter settings.json. */
+async function projectSandboxSettings(
+  source: string,
+  view: string,
+  workspace: string,
+) {
+  const options = {
+    workspace,
+    home: dirname(source),
+    environment: process.env,
+    userSettingsPath: join(source, SETTINGS_FILE),
+    projectSettingsPath: join(workspace, ".propio", SETTINGS_FILE),
+  };
+  const inputs = loadConfigurationSources(options);
+  resolveProjectConfig({ ...inputs, environment: options.environment });
+  const snapshot = loadConfigurationSnapshot(options);
+  const roots = await mappedSkillRoots(snapshot, source, view, workspace);
+  const data = inputs.user?.data as Record<string, unknown> | undefined;
+  const projected = managedSettings(
+    data,
+    snapshot.skills.user === undefined ? undefined : roots,
+  );
+  if (!existsSync(join(source, SETTINGS_FILE))) return;
+  await writeFile(
+    join(view, SETTINGS_FILE),
+    JSON.stringify(projected, null, 2) + "\n",
+    { mode: 0o600 },
+  );
+}
+
+function managedSettings(
+  data: Record<string, unknown> | undefined,
+  roots: string[] | undefined,
+) {
+  const projected = {
+    ...(data?.runtime === undefined ? {} : { runtime: data.runtime }),
+    ...(data?.permissions === undefined
+      ? {}
+      : { permissions: data.permissions }),
+    ...(data?.skills === undefined
+      ? {}
+      : { skills: roots === undefined ? {} : { roots } }),
+  };
+  return projected;
+}
+
+async function mappedSkillRoots(
+  snapshot: ReturnType<typeof loadConfigurationSnapshot>,
+  source: string,
+  view: string,
+  workspace: string,
+): Promise<string[]> {
+  const locations = await credentialLocations(source);
+  const roots: string[] = [];
+  for (const root of snapshot.skillRoots) {
+    if (!root.explicit) continue;
+    const mounts = [
+      { host: await physical(workspace), container: "/workspace" },
+      { host: await physical(source), container: "/app/.propio" },
+    ];
+    const mount = mounts.find(({ host }) => isWithin(root.skillRoot, host));
+    if (
+      !mount ||
+      locations.some((location) => isWithin(root.skillRoot, location))
+    )
+      throw new ConfigurationError(
+        root.origin.source,
+        root.origin.field,
+        "skill root is unavailable in sandbox; use the workspace or filtered ~/.propio directory",
+      );
+    const suffix = relative(mount.host, root.skillRoot);
+    if (
+      mount.container === "/app/.propio" &&
+      !(await lstat(join(view, suffix)).catch(() => undefined))?.isDirectory()
+    )
+      throw new ConfigurationError(
+        root.origin.source,
+        root.origin.field,
+        "skill root is unavailable in filtered sandbox configuration (symbolic links are excluded)",
+      );
+    if (root.source === "user") roots.push(join(mount.container, suffix));
+  }
+  return roots;
 }
 
 async function run(): Promise<void> {
@@ -252,7 +326,8 @@ export async function waitForSandboxOwner(signal?: AbortSignal): Promise<void> {
 if (/\/sandboxHost\.(?:js|ts)$/.test(process.argv[1] ?? ""))
   run().catch((error: unknown) => {
     const message =
-      error instanceof SandboxConfigurationError
+      error instanceof SandboxConfigurationError ||
+      error instanceof ConfigurationError
         ? error.message
         : "Check host sign-in and configuration.";
     process.stderr.write(
