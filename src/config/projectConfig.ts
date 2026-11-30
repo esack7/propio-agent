@@ -5,7 +5,7 @@ import {
   type RuntimeConfig,
 } from "./runtimeValues.js";
 
-export type Scope =
+type Scope =
   "default" | "user" | "project" | "environment" | "cli" | "application";
 interface Origin {
   readonly scope: Scope;

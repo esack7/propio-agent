@@ -129,7 +129,13 @@ function skillRoots(
 export function loadConfigurationSnapshot(
   options: SourceOptions &
     Pick<ConfigurationInputs, "environment" | "cli" | "application">,
-) {
+): ReturnType<typeof resolveProjectConfig> & {
+  readonly skillRoots: readonly Readonly<
+    Omit<ReturnType<typeof skillRoots>[number], "origin"> & {
+      readonly origin: Readonly<ReturnType<typeof skillRoots>[number]["origin"]>;
+    }
+  >[];
+} {
   const input = {
     ...loadConfigurationSources(options),
     environment: options.environment,
