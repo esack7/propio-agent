@@ -43,16 +43,13 @@ it("validates project settings before provider setup, credentials or MCP startup
     path.join(home, ".propio", "providers.json"),
     "invalid-provider-sentinel",
   );
-  fs.writeFileSync(
-    path.join(home, ".propio", "mcp.json"),
-    '{"mcpServers":{"never":{"command":"never-launch"}}}',
-  );
+  const marker = configureMarkerMcp();
   const result = run(["--no-interactive"]);
   expect(result.status).toBe(1);
   expect(result.stderr).toContain(path.join(root, ".propio", "settings.json"));
   expect(result.stderr).toContain("/runtime/maxIterations");
   expect(result.stderr).not.toContain("invalid-provider-sentinel");
-  expect(fs.existsSync(path.join(root, ".propio", "sessions"))).toBe(false);
+  expect(fs.existsSync(marker)).toBe(false);
 });
 it.each([
   ["--help"],
@@ -123,4 +120,66 @@ it("rejects bad and internally conflicting environment inputs even under CLI ove
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(Object.keys(environment)[0]);
   }
+});
+
+function configureMarkerMcp() {
+  const marker = path.join(root, "mcp-started");
+  fs.writeFileSync(
+    path.join(home, ".propio", "mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        marker: {
+          command: process.execPath,
+          args: [
+            "-e",
+            `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "started")`,
+          ],
+          enabled: true,
+        },
+      },
+    }),
+  );
+  return marker;
+}
+
+it("validates sandbox permission applicability before launching MCP children", () => {
+  fs.writeFileSync(
+    path.join(root, ".propio", "settings.json"),
+    JSON.stringify({ permissions: { deny: ["read(~/.ssh/**)"] } }),
+  );
+  fs.writeFileSync(
+    path.join(home, ".propio", "providers.json"),
+    JSON.stringify({
+      default: "fixture",
+      providers: [
+        {
+          name: "fixture",
+          type: "ollama",
+          models: [
+            { name: "fixture", key: "fixture", contextWindowTokens: 128000 },
+          ],
+          defaultModel: "fixture",
+        },
+      ],
+    }),
+  );
+  const marker = configureMarkerMcp();
+  const preload = path.join(root, "sandbox-fixture.mjs");
+  fs.writeFileSync(
+    preload,
+    `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const exists = fs.existsSync;
+    fs.existsSync = value => value === "/app/.propio" || exists(value);
+    syncBuiltinESMExports();
+  `,
+  );
+  const result = run(["--no-interactive"], {
+    IS_SANDBOX: "1",
+    NODE_OPTIONS: `--import=${preload}`,
+  });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("sandbox was not told the host");
+  expect(fs.existsSync(marker)).toBe(false);
 });

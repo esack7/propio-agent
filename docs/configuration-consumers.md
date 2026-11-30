@@ -9,7 +9,7 @@ selected `userSettingsPath`, `projectSettingsPath`, and `userMcpPath`. Pass the
 result as `configurationSnapshot` to `Agent`. The reusable policy, skills and MCP
 entry points continue accepting application-owned data without loading settings.
 
-Runtime resolution is application > CLI > environment > project > user > defaults.
+Runtime resolution is explicit application/CLI > environment > project > user > defaults.
 The existing `runtimeConfig` constructor option overrides the snapshot runtime as
 a whole; `runtimeConfigOrigins` remains supported. Tools use the captured agent
 workspace when a snapshot is supplied, and context limits use the same runtime values. Project capture and
@@ -107,3 +107,5 @@ When workspace settings and user settings identify the same file (including a
 symlinked home), the file is loaded only as user settings. This also applies to
 the sandbox workspace/home mounts. Explicit `auth login` remains independent of
 operational settings so credentials can be repaired.
+
+Permission targets resolve symbolic links. Absolute rules through a logical home alias do not match physical targets; use physical absolute paths or `~/` rules.

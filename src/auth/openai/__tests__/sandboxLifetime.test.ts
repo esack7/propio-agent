@@ -437,3 +437,43 @@ it.each([["--help"], ["--version"], ["trace", "list"]])(
     }
   },
 );
+
+it("validates only the visible MCP file before operational broker startup", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "propio-mcp-validation-"));
+  const source = join(directory, ".propio");
+  await mkdir(source);
+  const mcp = join(source, "mcp.json");
+  try {
+    await writeFile(
+      mcp,
+      JSON.stringify({
+        mcpServers: { private: { command: "private-sentinel", args: 7 } },
+      }),
+    );
+    const failure = await createSandboxConfigView(source).catch(
+      (error) => error,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure.message).toContain(mcp);
+    expect(failure.message).toContain("/mcpServers/private/args");
+    expect(failure.message).not.toContain("private-sentinel");
+    const offline = await createHostConfigView(
+      source,
+      directory,
+      tmpdir(),
+      undefined,
+      undefined,
+      false,
+    );
+    await rm(offline, { recursive: true, force: true });
+    await rm(mcp);
+    const target = join(directory, "private-mcp.json");
+    await writeFile(target, "{");
+    await symlink(target, mcp);
+    const view = await createSandboxConfigView(source);
+    expect(await readdir(view)).not.toContain("mcp.json");
+    await rm(view, { recursive: true, force: true });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -1572,11 +1572,11 @@ async function createInitializedAgent(
       };
     },
   });
-  await agent.initialize();
   // Read the stored rules now: a settings file that cannot be used stops
   // startup with the file and field, rather than failing the first turn.
   try {
     await agent.permissions.refresh();
+    await agent.initialize();
   } catch (error) {
     await agent.close();
     throw error;

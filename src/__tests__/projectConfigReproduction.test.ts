@@ -387,7 +387,7 @@ it("activates project limits and denies in both CLI checkouts without leaking cr
     const journals = files
       .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
       .map((entry) =>
-        fs.readFileSync(path.join(entry.parentPath, entry.name), "utf8"),
+        fs.readFileSync(path.join(entry.path, entry.name), "utf8"),
       )
       .join("\n");
     expect(journals).toContain("settingsFingerprint");
