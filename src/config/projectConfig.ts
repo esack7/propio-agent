@@ -7,7 +7,7 @@ import {
 
 export type Scope =
   "default" | "user" | "project" | "environment" | "cli" | "application";
-export interface Origin {
+interface Origin {
   readonly scope: Scope;
   readonly source: string;
   readonly field: string;
