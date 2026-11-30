@@ -149,7 +149,9 @@ describe("legacy Bedrock configuration migration", () => {
   it.each(["legacy", "supported"])(
     "rejects legacy entries when the default is %s without network I/O",
     async (defaultProvider) => {
-      const directory = fs.mkdtempSync(path.join(os.tmpdir(), "propio-legacy-"));
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), "propio-legacy-"),
+      );
       const file = path.join(directory, "providers.json");
       const fetch = jest
         .spyOn(globalThis, "fetch")
