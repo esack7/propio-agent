@@ -1315,6 +1315,18 @@ export class Agent {
     return this.toolRegistry.describeResult(name, args, result, before);
   }
 
+  private mcpRequestScope?: ReadonlySet<string>;
+
+  private eligibleMcpSchemas(): ChatTool[] {
+    return this.mcpManager
+      .getConnectedToolSchemas()
+      .filter(
+        (schema) =>
+          !this.mcpRequestScope ||
+          this.mcpRequestScope.has(schema.function.name),
+      );
+  }
+
   private getMergedToolSchemas(allowedTools?: ReadonlySet<string>): ChatTool[] {
     const schemas = new Map<string, ChatTool>();
 
@@ -1325,9 +1337,8 @@ export class Agent {
       schemas.set(schema.function.name, schema);
     }
 
-    for (const schema of this.deferredMcpSchemas.expose(
-      this.mcpManager.getConnectedToolSchemas(),
-      this.runtimeConfig.mcpSchemaBudgetBytes,
+    for (const schema of this.deferredMcpSchemas.read(
+      this.eligibleMcpSchemas(),
     )) {
       if (allowedTools && !allowedTools.has(schema.function.name)) {
         continue;
@@ -1355,7 +1366,7 @@ export class Agent {
         status: "success",
         content: this.deferredMcpSchemas.discover(
           args,
-          this.mcpManager.getConnectedToolSchemas(),
+          this.eligibleMcpSchemas(),
           this.runtimeConfig.mcpSchemaBudgetBytes,
         ),
       };
@@ -1410,7 +1421,7 @@ export class Agent {
     display?: ToolDisplay,
     beforeApproval?: () => Promise<void>,
   ): Promise<AgentToolPolicyDecision> {
-    if (name === MCP_DISCOVERY)
+    if (name === MCP_DISCOVERY && !this.toolRegistry.hasTool(name))
       return {
         allowed: true,
         actor: "application",
@@ -3133,7 +3144,15 @@ export class Agent {
         outputTokenRecoveryLimit: this.runtimeConfig.outputTokenRecoveryLimit,
         discardInterruptedTurn: (signal) =>
           signal.reason === "escape" || signal.reason === "interrupt",
-        resolveToolScope: () => this.resolveRuntimeToolScope(),
+        resolveToolScope: () => {
+          const scope = this.resolveRuntimeToolScope();
+          this.mcpRequestScope = scope.allowedTools;
+          this.deferredMcpSchemas.expose(
+            this.eligibleMcpSchemas(),
+            this.runtimeConfig.mcpSchemaBudgetBytes,
+          );
+          return scope;
+        },
       },
       tools: {
         managesExecutionAdmission: true,
@@ -3144,7 +3163,16 @@ export class Agent {
             ? this.toolRegistry.validateArguments(name, args)
             : name === MCP_DISCOVERY
               ? this.deferredMcpSchemas.validate(args)
-              : this.mcpManager.validateToolArguments(name, args),
+              : !this.deferredMcpSchemas.permits(
+                    name,
+                    this.eligibleMcpSchemas(),
+                  )
+                ? {
+                    status: "tool_not_found",
+                    content:
+                      "MCP schema unavailable; discover and select it first.",
+                  }
+                : this.mcpManager.validateToolArguments(name, args),
         executeWithStatus: (name, args, context) =>
           this.executeToolWithStatus(name, args, context),
       },
@@ -3871,7 +3899,6 @@ export class Agent {
   }
 
   importSession(json: string): void {
-    this.deferredMcpSchemas.reset();
     const persisted = parseSession(json);
     if (this.backgroundJobs.runningCount)
       throw new Error(
@@ -3885,6 +3912,7 @@ export class Agent {
     // A resumed session keeps its approvals; any other session starts with
     // none. Checked before anything is replaced, so a bad grant changes nothing.
     this.toolPermissions.restoreSessionGrants(persisted.metadata.sessionGrants);
+    this.deferredMcpSchemas.reset();
     this.backgroundJobs = new BackgroundJobs(trackHostShellProcessGroup);
     const previousSkillInvocationIds = this.getActiveSkillTraceSummaries().map(
       (skill) => skill.invocationId,

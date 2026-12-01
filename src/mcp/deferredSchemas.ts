@@ -21,6 +21,7 @@ const discoverySchema: ChatTool = {
     },
   },
 };
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const bytes = (schemas: ChatTool[]) =>
   Buffer.byteLength(JSON.stringify(schemas), "utf8");
 const identity = (schema: ChatTool) =>
@@ -41,17 +42,19 @@ export class DeferredMcpSchemas {
   private active = new Map<string, { identity: string; used: number }>();
   private pending = new Map<string, string>();
   private clock = 0;
-  private eager = false;
+  private exposed = new Map<string, string>();
+  private exposure: ChatTool[] = [];
 
   reset(): void {
     this.active.clear();
     this.pending.clear();
-    this.eager = false;
+    this.exposed.clear();
+    this.exposure = [];
   }
 
   expose(catalog: ChatTool[], budget: number): ChatTool[] {
     const sorted = [...catalog].sort((a, b) =>
-      a.function.name.localeCompare(b.function.name),
+      compare(a.function.name, b.function.name),
     );
     const current = new Map(sorted.map((s) => [s.function.name, identity(s)]));
     for (const [name, entry] of this.active) {
@@ -62,24 +65,40 @@ export class DeferredMcpSchemas {
         this.active.set(name, { identity: revision, used: ++this.clock });
     }
     this.pending.clear();
-    this.eager = bytes(sorted) <= budget;
-    if (this.eager) return sorted;
+    const eager = bytes(sorted) <= budget;
     const selected = () =>
       sorted.filter((s) => this.active.has(s.function.name));
     while (bytes(selected()) > budget && this.active.size) {
       const victim = [...this.active].sort(
-        ([a, x], [b, y]) => x.used - y.used || a.localeCompare(b),
+        ([a, x], [b, y]) => x.used - y.used || compare(a, b),
       )[0][0];
       this.active.delete(victim);
     }
-    return [discoverySchema, ...selected()];
+    this.exposure = eager ? sorted : [discoverySchema, ...selected()];
+    this.exposed = new Map(
+      this.exposure.map((schema) => [schema.function.name, identity(schema)]),
+    );
+    return this.read(catalog);
+  }
+
+  /** Pure inspection; never promotes selections or evicts a dispatched schema. */
+  read(catalog: ChatTool[]): ChatTool[] {
+    const current = new Map(
+      catalog.map((schema) => [schema.function.name, identity(schema)]),
+    );
+    return this.exposure.filter(
+      (schema) =>
+        schema.function.name === MCP_DISCOVERY ||
+        current.get(schema.function.name) ===
+          this.exposed.get(schema.function.name),
+    );
   }
 
   permits(name: string, catalog: ChatTool[]): boolean {
     const schema = catalog.find((s) => s.function.name === name);
     if (!schema) return false;
     const entry = this.active.get(name);
-    if (!this.eager && entry?.identity !== identity(schema)) return false;
+    if (this.exposed.get(name) !== identity(schema)) return false;
     if (entry) entry.used = ++this.clock;
     return true;
   }
@@ -90,7 +109,7 @@ export class DeferredMcpSchemas {
     budget: number,
   ): string {
     const sorted = [...catalog].sort((a, b) =>
-      a.function.name.localeCompare(b.function.name),
+      compare(a.function.name, b.function.name),
     );
     if (typeof args.name === "string") {
       const schema = sorted.find((s) => s.function.name === args.name);

@@ -178,3 +178,84 @@ test("small catalogs are eager; oversize schemas are explicit; eviction occurs a
   tools[2].function.description = "x".repeat(budget);
   expect(select(state, tools, 2).status).toBe("oversize");
 });
+
+test("inspection pins the batch and eager growth cannot activate guessed names", () => {
+  const state = new DeferredMcpSchemas();
+  const tools = catalog();
+  state.expose(tools.slice(0, 1), budget);
+  expect(state.permits(tools[1].function.name, tools)).toBe(false);
+  const limit = Buffer.byteLength(JSON.stringify(tools.slice(0, 2)));
+  state.expose(tools, limit);
+  select(state, tools, 0);
+  select(state, tools, 1);
+  state.expose(tools, limit);
+  // Touch A after B so true LRU evicts B, rather than insertion-order A.
+  expect(state.permits(tools[0].function.name, tools)).toBe(true);
+  select(state, tools, 2);
+  expect(state.read(tools)).toContainEqual(tools[0]);
+  expect(state.read(tools)).toContainEqual(tools[1]);
+  expect(state.permits(tools[2].function.name, tools)).toBe(false);
+  const next = state.expose(tools, limit);
+  expect(next).toContainEqual(tools[0]);
+  expect(next).toContainEqual(tools[2]);
+  expect(next).not.toContainEqual(tools[1]);
+});
+
+test("broad discovery has bounded pages and serialized output", () => {
+  const state = new DeferredMcpSchemas();
+  const tools = catalog();
+  const first = state.discover({}, tools, budget);
+  const page = JSON.parse(first);
+  expect(page.results).toHaveLength(10);
+  expect(page.nextOffset).toBe(10);
+  expect(Buffer.byteLength(first)).toBeLessThan(16000);
+  const last = JSON.parse(state.discover({ offset: 490 }, tools, budget));
+  expect(last.results).toHaveLength(10);
+  expect(last.nextOffset).toBeNull();
+});
+
+test.each(["plan", "discover", "skill"] as const)(
+  "%s scope controls discovery and eager budgeting at the Agent boundary",
+  async (mode) => {
+    const tools = catalog();
+    const requests: ChatRequest[] = [];
+    const provider: LLMProvider = {
+      name: "scope-fixture",
+      getCapabilities: () => ({ contextWindowTokens: 128000 }),
+      async *streamChat(request): AsyncIterable<ChatChunk> {
+        requests.push(request);
+        yield { delta: "done" };
+      },
+    };
+    const agent = createTestAgent(provider);
+    const internals = agent as unknown as {
+      mcpManager: unknown;
+      resolveAllowedTools: () => Set<string>;
+      executeToolWithStatus: (
+        name: string,
+        args: Record<string, unknown>,
+      ) => Promise<{ content: string }>;
+    };
+    internals.mcpManager = {
+      getConnectedToolSchemas: () => tools,
+      listTools: () => [],
+    };
+    if (mode === "skill") {
+      // Supply the result of intersecting a skill's allowedTools with mode policy.
+      internals.resolveAllowedTools = () => new Set([tools[0].function.name]);
+    } else agent.setAgentMode(mode);
+    await agent.streamChat(userSubmission("Inspect tools"), () => {});
+    const remote = requests[0].tools?.filter((s) =>
+      s.function.name.startsWith("mcp__"),
+    );
+    expect(remote).toEqual(mode === "skill" ? [tools[0]] : []);
+    const search = await internals.executeToolWithStatus(MCP_DISCOVERY, {});
+    const results = JSON.parse(search.content).results;
+    expect(results.map((r: { name: string }) => r.name)).toEqual(
+      mode === "skill" ? [tools[0].function.name] : [],
+    );
+    // Public inspection must not advance pending selection.
+    agent.getTools();
+    expect(requests).toHaveLength(1);
+  },
+);
