@@ -574,7 +574,7 @@ in `ask`:
 | `write`, `edit`                                          | asks     |
 | `bash`                                                   | asks     |
 | `web_fetch`                                              | asks     |
-| `task_list`                                             | runs     |
+| `task_list`                                              | runs     |
 | `task_create`, `task_update`                             | asks     |
 | any MCP tool, and any tool that declares no capabilities | asks     |
 
