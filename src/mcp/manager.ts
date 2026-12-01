@@ -104,7 +104,7 @@ function sourceDetail(record: McpSourceRecord | undefined) {
 /** Propio configuration and executable-tool adapter. */
 export class McpManager extends McpConnectionManager {
   private initialization?: Promise<void>;
-  private readonly projectLogins = new Map<string, AbortController>();
+  private readonly projectLogins = new Map<string, Set<AbortController>>();
   private readonly trusted = new Set<string>();
   private readonly trustErrors = new Map<string, string>();
   private readonly owner: string;
@@ -218,7 +218,7 @@ export class McpManager extends McpConnectionManager {
     if (record?.scope !== "project" || !record.identity)
       throw new Error("Select a project MCP server");
     this.trusted.delete(name);
-    this.projectLogins.get(name)?.abort();
+    this.projectLogins.get(name)?.forEach((controller) => controller.abort());
     const closing = this.activateServer(name, false);
     if (this.trustStore.has(this.owner, record.identity))
       this.trustStore.set(this.owner, record.identity, false);
@@ -265,9 +265,13 @@ export class McpManager extends McpConnectionManager {
       );
     await this.revalidateTrust(args[0]);
     await this.beforeConnect(args[0]);
+    if (this.sourceRecords[args[0]]?.scope !== "project")
+      return super.loginServer(...args);
     const controller = new AbortController();
-    this.projectLogins.get(args[0])?.abort();
-    this.projectLogins.set(args[0], controller);
+    const controllers =
+      this.projectLogins.get(args[0]) ?? new Set<AbortController>();
+    controllers.add(controller);
+    this.projectLogins.set(args[0], controllers);
     try {
       return await super.loginServer(
         args[0],
@@ -275,8 +279,8 @@ export class McpManager extends McpConnectionManager {
         AbortSignal.any([args[2], controller.signal]),
       );
     } finally {
-      if (this.projectLogins.get(args[0]) === controller)
-        this.projectLogins.delete(args[0]);
+      controllers.delete(controller);
+      if (controllers.size === 0) this.projectLogins.delete(args[0]);
     }
   }
 

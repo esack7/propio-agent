@@ -2381,11 +2381,16 @@ arguments or endpoint, cwd, environment key names and filters. Environment value
 remain hidden. After review, use `/mcp trust <server> --once` for this process or
 `/mcp trust <server> --persist` for private restart reuse. Revoke with
 `/mcp untrust <server>`. No startup trust prompt is opened, including in
-noninteractive runs. Embedders can explicitly call `McpManager.trustServer`.
+noninteractive runs. The internal CLI host API is `McpManager.trustServer`; `McpManager` is not
+exported by the public MCP entry point.
 
 Trust is separate from enable preferences, OAuth login and tool permissions.
 It binds the owner, canonical workspace, source and effective definition.
 Changes require restart and renewed review; definitions are re-read before
 connection. Persisted grants live in private user `mcp-trust` files; project
 settings are never written. Sandbox sessions support one-time trust; persist
-and revoke durable grants on the host. Existing files need no migration.
+and revoke durable grants on the host. Existing configuration files need no
+migration; private enable/disable preferences from the inactive preview reset
+because the definition identity format changed. Saved tool permission rules
+match server aliases, so an existing user allow rule also applies to a trusted
+project server with the same alias.

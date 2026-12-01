@@ -268,7 +268,11 @@ describe("project activation", () => {
       const value = manager();
       const observed = new Promise<void>((resolve) => {
         const watcher = fs.watch(root, (_event, name) => {
-          if (name === "held" && fs.existsSync(marker)) {
+          if (
+            name === "held" &&
+            fs.existsSync(marker) &&
+            fs.readFileSync(marker, "utf8").length > 0
+          ) {
             watcher.close();
             resolve();
           }
@@ -350,7 +354,7 @@ describe("project activation", () => {
     expect(fs.existsSync(path.join(root, "trust"))).toBe(false);
   });
 
-  it.each(["deny", "ask"])(
+  it.each(["deny", "ask", "bypass"])(
     "activation does not elevate Agent %s permissions",
     async (mode) => {
       const counter = path.join(root, "called");
@@ -382,7 +386,7 @@ describe("project activation", () => {
         new ToolCallMockProvider("mcp__fixture__echo", {}),
         {
           configurationSnapshot: snapshot,
-          permissions: undefined,
+          permissions: mode === "ask" ? undefined : { preset: "bypass" },
         },
       );
       try {
@@ -392,7 +396,14 @@ describe("project activation", () => {
         expect(agent.getMcpServerDetail("fixture")?.status).toBe("connected");
         expect(agent.permissions.listSessionGrants()).toEqual(grants);
         await agent.streamChat(userSubmission("Use echo"), () => {});
-        expect(fs.existsSync(counter)).toBe(false);
+        expect(fs.existsSync(counter)).toBe(mode === "bypass");
+        expect((await agent.permissions.overview()).lastDecision?.rule).toBe(
+          mode === "deny"
+            ? "mcp__fixture"
+            : mode === "ask"
+              ? "non_interactive"
+              : "mode:bypass",
+        );
         expect(fs.readFileSync(source)).toEqual(bytes);
         expect(agent.permissions.listSessionGrants()).toEqual(grants);
         expect(fs.existsSync(path.join(root, "user-settings.json"))).toBe(
