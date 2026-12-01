@@ -2289,3 +2289,12 @@ session close, CLI exit and completion of a noninteractive invocation stop owned
 process groups, including descendants. Other live sessions continue running.
 Uncatchable host termination cannot guarantee cleanup; restart never signals a
 persisted PID. Foreground bash retains its timeout and output behavior.
+
+### Workspace rewind
+
+Use `/rewind` to preview and confirm undoing the latest captured turn's workspace
+changes, including pre-existing uncommitted bytes. Capture defaults on for
+interactive sessions and is independent of tracing. Private copies survive
+save/resume. Set user `runtime.rewind` to `false` to disable; noninteractive runs
+require explicit opt-in. See [rewind configuration and limitations](docs/configuration-consumers.md#workspace-rewind)
+for storage, retention, exclusions, conflicts and external-writer races.

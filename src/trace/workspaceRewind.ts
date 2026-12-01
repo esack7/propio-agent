@@ -1,0 +1,436 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { listWorkspaceFiles, sensitivePath } from "./workspace.js";
+
+type FileState = { hash?: string; reason?: string; mode?: number };
+type Snapshot = Record<string, FileState>;
+interface Change {
+  path: string;
+  before?: FileState;
+  after?: FileState;
+  done?: boolean;
+}
+interface Checkpoint {
+  restoring?: boolean;
+  snapshots?: Snapshot[];
+  id: string;
+  started: string;
+  ended: string;
+  changes: Change[];
+  warnings: string[];
+}
+interface Index {
+  root: string;
+  checkpoints: Checkpoint[];
+}
+const digest = (bytes: Buffer) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+function incomplete(change: Change): string | undefined {
+  return change.before?.reason ?? change.after?.reason;
+}
+function pendingChange(change: Change): boolean {
+  return !change.done && !incomplete(change);
+}
+function changeLabel(change: Change): string {
+  if (change.done) return "completed";
+  if (!change.before) return "created (remove)";
+  if (!change.after) return "deleted (recreate)";
+  return "modified (restore)";
+}
+function previewLine(change: Change): string {
+  const reason = incomplete(change);
+  return `${changeLabel(change)}: ${change.path}${reason ? ` — INCOMPLETE: ${reason}` : ""}`;
+}
+
+/** A sequential-writer private store. Construction is inert; the host explicitly opens it. */
+export class WorkspaceRewind {
+  private index!: Index;
+  private baseline?: Snapshot;
+  private started = "";
+  private warnings: string[] = [];
+  private activeMaterials = new Set<string>();
+  private cache = new Map<string, { stamp: string; state: FileState }>();
+  private constructor(
+    private readonly root: string,
+    private readonly directory: string,
+    private readonly limits: { bytes: number; file: number; turns: number },
+  ) {}
+
+  static open(options: {
+    workspace: string;
+    directory: string;
+    owner: string;
+    session: string;
+    limits?: { bytes: number; file: number; turns: number };
+  }): WorkspaceRewind {
+    const scope = digest(
+      Buffer.from(JSON.stringify([options.owner, options.session])),
+    );
+    const store = new WorkspaceRewind(
+      fs.realpathSync(options.workspace),
+      path.join(options.directory, scope),
+      options.limits ?? {
+        bytes: 50 * 1024 * 1024,
+        file: 5 * 1024 * 1024,
+        turns: 10,
+      },
+    );
+    fs.mkdirSync(options.directory, { recursive: true, mode: 0o700 });
+    if (fs.lstatSync(options.directory).isSymbolicLink())
+      throw new Error("Linked rewind root refused");
+    store.initialize();
+    return store;
+  }
+  private initialize(): void {
+    fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 });
+    if (fs.lstatSync(this.directory).isSymbolicLink())
+      throw new Error("Linked rewind store refused");
+    fs.chmodSync(this.directory, 0o700);
+    const filename = path.join(this.directory, "index.json");
+    this.index = fs.existsSync(filename)
+      ? (JSON.parse(this.readPrivate(filename).toString()) as Index)
+      : { root: this.root, checkpoints: [] };
+    if (this.index.root !== this.root)
+      throw new Error("Rewind workspace identity mismatch");
+  }
+  private readPrivate(filename: string): Buffer {
+    const fd = fs.openSync(
+      filename,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
+    );
+    try {
+      if (!fs.fstatSync(fd).isFile())
+        throw new Error("Not regular rewind material");
+      return fs.readFileSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+  private save(): void {
+    const tmp = path.join(this.directory, `${randomUUID()}.tmp`);
+    fs.writeFileSync(tmp, JSON.stringify(this.index), {
+      mode: 0o600,
+      flag: "wx",
+    });
+    const fd = fs.openSync(tmp, fs.constants.O_RDONLY);
+    try {
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, path.join(this.directory, "index.json"));
+  }
+  private material(hash: string): string {
+    if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error("Invalid rewind digest");
+    return path.join(this.directory, hash);
+  }
+  private safe(relative: string): string {
+    const absolute = path.resolve(this.root, relative);
+    if (
+      !relative ||
+      !absolute.startsWith(this.root + path.sep) ||
+      sensitivePath(relative)
+    )
+      throw new Error(`Unsafe or excluded path: ${relative}`);
+    let cursor = this.root;
+    for (const part of path.relative(this.root, absolute).split(path.sep)) {
+      cursor = path.join(cursor, part);
+      try {
+        if (fs.lstatSync(cursor).isSymbolicLink())
+          throw new Error(`Symlink refused: ${relative}`);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+    return absolute;
+  }
+  private usage(): number {
+    return fs
+      .readdirSync(this.directory)
+      .filter((name) => /^[a-f0-9]{64}$/.test(name))
+      .reduce(
+        (sum, name) => sum + fs.lstatSync(path.join(this.directory, name)).size,
+        0,
+      );
+  }
+  private collect(): void {
+    const live = new Set<string>();
+    const retain = (state?: FileState) => {
+      if (state?.hash) live.add(state.hash);
+    };
+    for (const checkpoint of this.index.checkpoints)
+      this.retainCheckpoint(checkpoint, retain);
+    for (const state of Object.values(this.baseline ?? {})) retain(state);
+    for (const hash of this.activeMaterials) live.add(hash);
+    for (const name of fs.readdirSync(this.directory))
+      if (/^[a-f0-9]{64}$/.test(name) && !live.has(name))
+        fs.unlinkSync(this.material(name));
+  }
+  private retainCheckpoint(
+    checkpoint: Checkpoint,
+    retain: (state?: FileState) => void,
+  ): void {
+    for (const snapshot of checkpoint.snapshots ?? [])
+      for (const state of Object.values(snapshot)) retain(state);
+    for (const change of checkpoint.changes) {
+      retain(change.before);
+      retain(change.after);
+    }
+  }
+  private cachedFile(relative: string, stamp: string): FileState | undefined {
+    const cached = this.cache.get(relative);
+    if (cached?.stamp !== stamp) return undefined;
+    if (!cached.state.hash) return undefined;
+    return fs.existsSync(this.material(cached.state.hash))
+      ? cached.state
+      : undefined;
+  }
+  private captureFile(relative: string): FileState | undefined {
+    if (sensitivePath(relative)) return { reason: "sensitive path excluded" };
+    try {
+      const filename = this.safe(relative);
+      const stat = fs.lstatSync(filename, { bigint: true });
+      if (!stat.isFile()) return { reason: "not a regular file" };
+      if (stat.size > BigInt(this.limits.file))
+        return { reason: "file exceeds 5 MB capture limit" };
+      const stamp = `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+      const cached = this.cachedFile(relative, stamp);
+      if (cached) return cached;
+      return this.storeFile(relative, filename, stat, stamp);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      return { reason: `capture failed: ${String(error)}` };
+    }
+  }
+  private boundedRead(filename: string): Buffer {
+    const fd = fs.openSync(
+      filename,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
+    );
+    try {
+      const buffer = Buffer.alloc(this.limits.file + 1);
+      const count = fs.readSync(fd, buffer, 0, buffer.length, 0);
+      if (count > this.limits.file)
+        throw new Error("File exceeds capture limit");
+      return buffer.subarray(0, count);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+  private makeRoom(bytes: number): boolean {
+    while (this.usage() + bytes > this.limits.bytes) {
+      const index = this.index.checkpoints.findIndex(
+        (checkpoint) => !checkpoint.restoring,
+      );
+      if (index < 0) return false;
+      this.index.checkpoints.splice(index, 1);
+      this.save();
+      this.collect();
+    }
+    return true;
+  }
+  private storeFile(
+    relative: string,
+    filename: string,
+    stat: fs.BigIntStats,
+    stamp: string,
+  ): FileState {
+    const bytes = this.boundedRead(filename);
+    const hash = digest(bytes);
+    if (!fs.existsSync(this.material(hash))) {
+      if (!this.makeRoom(bytes.length))
+        return { reason: "session storage budget exhausted" };
+      fs.writeFileSync(this.material(hash), bytes, { mode: 0o600, flag: "wx" });
+    }
+    const state = { hash, mode: Number(stat.mode) & 0o777 };
+    this.cache.set(relative, { stamp, state });
+    return state;
+  }
+  private snapshot(): Snapshot {
+    const snapshot: Snapshot = Object.create(null) as Snapshot;
+    const listed = listWorkspaceFiles(this.root);
+    this.warnings.push(
+      "Ignored files and build directories are outside capture coverage.",
+    );
+    for (const relative of listed.paths) {
+      const state = this.captureFile(relative);
+      if (state) snapshot[relative] = state;
+      if (state?.hash) this.activeMaterials.add(state.hash);
+      if (state?.reason)
+        this.warnings.push(`INCOMPLETE: ${relative}: ${state.reason}`);
+    }
+    return snapshot;
+  }
+  begin(): void {
+    this.warnings = [];
+    this.activeMaterials.clear();
+    // Never evict an unfinished restore.
+    while (this.index.checkpoints.length >= this.limits.turns) {
+      const index = this.index.checkpoints.findIndex(
+        (checkpoint) => !checkpoint.restoring,
+      );
+      if (index < 0)
+        throw new Error(
+          "Rewind retention is full of unfinished restores; retry /rewind before capturing another turn",
+        );
+      this.index.checkpoints.splice(index, 1);
+    }
+    this.baseline = undefined;
+    this.collect();
+    this.save();
+    this.started = new Date().toISOString();
+    this.baseline = this.snapshot();
+  }
+  checkpoint(): void {
+    if (this.baseline) this.snapshot();
+  }
+  finish(): void {
+    if (!this.baseline) return;
+    const after = this.snapshot();
+    const changes: Change[] = [];
+    for (const relative of new Set([
+      ...Object.keys(this.baseline),
+      ...Object.keys(after),
+    ])) {
+      const before = this.baseline[relative],
+        final = after[relative];
+      if (JSON.stringify(before) !== JSON.stringify(final))
+        changes.push({ path: relative, before, after: final });
+    }
+    this.index.checkpoints.push({
+      id: randomUUID(),
+      started: this.started,
+      ended: new Date().toISOString(),
+      changes,
+      snapshots: [this.baseline, after],
+      warnings: [...new Set(this.warnings)],
+    });
+    this.baseline = undefined;
+    this.activeMaterials.clear();
+    this.save();
+    this.collect();
+  }
+  preview(): { id: string; lines: string[]; paths: string[] } {
+    const checkpoint = [...this.index.checkpoints]
+      .reverse()
+      .find(
+        (item) =>
+          item.changes.length ||
+          item.warnings.some((warning) => warning.startsWith("INCOMPLETE:")),
+      );
+    if (!checkpoint)
+      throw new Error(
+        "No captured workspace changes. Enable runtime.rewind and complete a turn first.",
+      );
+    return {
+      id: checkpoint.id,
+      paths: checkpoint.changes
+        .filter(pendingChange)
+        .map((change) => this.safe(change.path)),
+      lines: [
+        `Capture window: ${checkpoint.started} through ${checkpoint.ended}`,
+        "External editor changes within this window may be included. External writes can race the final digest check and replacement.",
+        "INCOMPLETE coverage: ignored and excluded content cannot be restored.",
+        ...checkpoint.warnings,
+        ...checkpoint.changes.map((change) => this.previewChange(change)),
+      ],
+    };
+  }
+  private previewChange(change: Change): string {
+    const line = previewLine(change);
+    try {
+      this.validateMaterial(change.before);
+      return line;
+    } catch (error) {
+      return `${line} — INCOMPLETE: ${String(error)}`;
+    }
+  }
+  private validate(change: Change): void {
+    const filename = this.safe(change.path);
+    const reason = incomplete(change);
+    if (reason)
+      throw new Error(`Incomplete capture: ${change.path}; ${reason}`);
+    const current = this.currentDigest(filename, change.path);
+    if (current !== change.after?.hash)
+      throw new Error(`Conflict: ${change.path}; later edits preserved`);
+    this.validateMaterial(change.before);
+    let parent = filename;
+    while (!fs.existsSync(parent)) parent = path.dirname(parent);
+    fs.accessSync(parent, fs.constants.W_OK);
+  }
+  private validateMaterial(state?: FileState): void {
+    if (!state?.hash) return;
+    if (digest(this.readPrivate(this.material(state.hash))) !== state.hash)
+      throw new Error("Missing or corrupt before-image; capture a new turn");
+  }
+  private currentDigest(
+    filename: string,
+    relative: string,
+  ): string | undefined {
+    try {
+      const stat = fs.lstatSync(filename);
+      if (!stat.isFile() || stat.size > this.limits.file)
+        throw new Error(`Changed file: ${relative}`);
+      return digest(this.boundedRead(filename));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return undefined;
+    }
+  }
+  private applyChange(change: Change): void {
+    const filename = this.safe(change.path);
+    const bytes = change.before?.hash
+      ? this.readPrivate(this.material(change.before.hash))
+      : undefined;
+    if (bytes) {
+      this.safe(change.path);
+      fs.mkdirSync(path.dirname(filename), { recursive: true });
+      const tmp = path.join(path.dirname(filename), `.rewind-${randomUUID()}`);
+      try {
+        fs.writeFileSync(tmp, bytes, {
+          mode: change.before?.mode ?? 0o600,
+          flag: "wx",
+        });
+        this.validate(change);
+        fs.renameSync(tmp, filename);
+      } finally {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+      }
+    } else {
+      this.validate(change);
+      fs.unlinkSync(filename);
+    }
+  }
+  restore(id: string, beforeMutation?: () => void): string[] {
+    const checkpoint = this.index.checkpoints.find((item) => item.id === id);
+    if (!checkpoint) throw new Error("Stale rewind preview; preview again");
+    const pending = checkpoint.changes.filter(pendingChange);
+    for (const change of pending) this.validate(change);
+    checkpoint.restoring = true;
+    this.save();
+    beforeMutation?.();
+    const completed = checkpoint.changes
+      .filter((change) => change.done)
+      .map((change) => change.path);
+    try {
+      for (const change of pending) {
+        this.applyChange(change);
+        change.done = true;
+        completed.push(change.path);
+        this.save();
+      }
+    } catch (error) {
+      throw new Error(
+        `Rewind stopped: ${String(error)}. Completed paths: ${JSON.stringify(completed)}. Retry /rewind after resolving the conflict.`,
+      );
+    }
+    this.index.checkpoints = this.index.checkpoints.filter(
+      (item) => item !== checkpoint,
+    );
+    this.save();
+    this.collect();
+    return completed;
+  }
+}

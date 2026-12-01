@@ -5,6 +5,7 @@
  * Environment variable naming convention: PROPIO_* (e.g., PROPIO_MAX_ITERATIONS).
  */
 export interface RuntimeConfig {
+  readonly rewind: boolean;
   readonly traceCaptureLevel: "standard" | "full";
 
   // Iteration and loop control
@@ -65,6 +66,7 @@ export interface ResolvedRuntimeConfig {
  * Default configuration values.
  */
 export const DEFAULTS: RuntimeConfig = {
+  rewind: true,
   traceCaptureLevel: "standard",
   maxIterations: 50,
   maxRetries: 10,
@@ -96,6 +98,7 @@ export const DEFAULTS: RuntimeConfig = {
 };
 
 export const RUNTIME_CONFIG_KEYS = [
+  "rewind",
   "traceCaptureLevel",
   "maxIterations",
   "maxRetries",

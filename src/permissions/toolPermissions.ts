@@ -84,6 +84,7 @@ export interface PermissionsOverview extends PolicyDescription {
 }
 
 export interface ToolAuthorizationInput {
+  readonly approvalChannel?: ApprovalChannel;
   readonly beforeApproval?: () => Promise<void>;
   readonly display?: ToolDisplay;
   readonly name: string;
@@ -502,6 +503,12 @@ export class ToolPermissions {
     );
   }
 
+  private approvalFor(
+    input: ToolAuthorizationInput,
+  ): ApprovalChannel | undefined {
+    return input.approvalChannel ?? this.channel;
+  }
+
   private async ask(
     engine: PolicyEngine,
     input: ToolAuthorizationInput,
@@ -509,7 +516,7 @@ export class ToolPermissions {
     /** The ask rule that matched, when a rule and not the mode default asked. */
     askRule: string | undefined,
   ): Promise<AgentToolPolicyDecision> {
-    const channel = this.channel;
+    const channel = this.approvalFor(input);
     if (!channel) {
       return this.denyUnavailableApproval(engine, input, request, askRule);
     }

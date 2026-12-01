@@ -19,7 +19,7 @@ interface CachedFile {
 
 const SKIP_DIRECTORIES = new Set([".git", "node_modules", "dist", "coverage"]);
 
-function sensitivePath(relativePath: string): boolean {
+export function sensitivePath(relativePath: string): boolean {
   const parts = relativePath.toLowerCase().split(/[\\/]/);
   return parts.some((part) =>
     /^(?:\.env(?:\..*)?|\.npmrc|credentials(?:\..*)?|secrets?(?:\..*)?|providers\.json|mcp\.json|id_(?:rsa|ed25519)|.*\.(?:pem|p12|pfx|key))$/.test(
@@ -39,7 +39,10 @@ function walkFiles(root: string, directory = root): string[] {
   return files;
 }
 
-function listWorkspaceFiles(root: string): { paths: string[]; scope: string } {
+export function listWorkspaceFiles(root: string): {
+  paths: string[];
+  scope: string;
+} {
   try {
     const output = execFileSync(
       "git",
