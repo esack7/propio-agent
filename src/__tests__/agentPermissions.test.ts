@@ -104,6 +104,47 @@ describe("tool permissions in the agent", () => {
     return { agent, policyEvents };
   }
 
+  it.each(["initial", "redirect", "noninteractive"])(
+    "enforces web destinations through production permissions: %s",
+    async (mode) => {
+      const transport = jest
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(
+          new Response(null, {
+            status: 302,
+            headers: { location: "https://other.org/next" },
+          }),
+        );
+      const approving = channel((request) =>
+        mode === "redirect" && request.args.url === "https://example.org/start"
+          ? allowOnce(request)
+          : deny(request),
+      );
+      try {
+        const { agent } = agentFor(
+          new ToolCallMockProvider("web_fetch", {
+            url: "https://example.org/start",
+          }),
+          {
+            permissions:
+              mode === "noninteractive" ? {} : { approvalChannel: approving },
+          },
+        );
+        await agent.streamChat(userSubmission("Fetch it"), () => {});
+        expect(transport).toHaveBeenCalledTimes(mode === "redirect" ? 1 : 0);
+        expect(approving.requests.map((request) => request.args.url)).toEqual(
+          mode === "noninteractive"
+            ? []
+            : mode === "redirect"
+              ? ["https://example.org/start", "https://other.org/next"]
+              : ["https://example.org/start"],
+        );
+      } finally {
+        transport.mockRestore();
+      }
+    },
+  );
+
   const write = () =>
     new ToolCallMockProvider("write", {
       path: "notes.txt",

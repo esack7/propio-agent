@@ -1,7 +1,7 @@
 import type { ChatTool } from "@propio-ai/providers";
 import type { ToolMetadata } from "../policy/capabilities.js";
 import type { ExecutableTool, ToolExecutionContext } from "./execution.js";
-import type { ToolExecutionResult } from "./types.js";
+import type { ToolExecutionResult, WebFetchClassification } from "./types.js";
 
 export interface WebFetchOptions {
   readonly maxBytes?: number;
@@ -15,17 +15,23 @@ export interface WebFetchOptions {
   ) => Promise<boolean>;
 }
 
+class FetchError extends Error {
+  constructor(readonly classification: WebFetchClassification) {
+    super(classification);
+  }
+}
+
 function destination(raw: unknown): URL {
-  if (typeof raw !== "string") throw new Error("invalid_url");
+  if (typeof raw !== "string") throw new FetchError("invalid_url");
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new Error("invalid_url");
+    throw new FetchError("invalid_url");
   }
   if (!["http:", "https:"].includes(url.protocol))
-    throw new Error("unsupported_url");
-  if (url.username || url.password) throw new Error("url_credentials");
+    throw new FetchError("unsupported_url");
+  if (url.username || url.password) throw new FetchError("url_credentials");
   url.hash = "";
   return url;
 }
@@ -35,7 +41,7 @@ async function boundedBody(
   maxBytes: number,
 ): Promise<string> {
   if (Number(response.headers.get("content-length")) > maxBytes)
-    throw new Error("size_limit");
+    throw new FetchError("size_limit");
   const reader = response.body?.getReader();
   if (!reader) return "";
   const chunks: Uint8Array[] = [];
@@ -45,7 +51,7 @@ async function boundedBody(
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > maxBytes) throw new Error("size_limit");
+      if (size > maxBytes) throw new FetchError("size_limit");
       chunks.push(value);
     }
     return Buffer.concat(chunks).toString("utf8");
@@ -118,11 +124,11 @@ export class WebFetchTool implements ExecutableTool {
         signal: controller.signal,
       });
       const cancelled = new Promise<never>((_, reject) => {
-        if (controller.signal.aborted) reject(new Error("cancelled"));
+        if (controller.signal.aborted) reject(new FetchError("cancelled"));
         else
           controller.signal.addEventListener(
             "abort",
-            () => reject(new Error("cancelled")),
+            () => reject(new FetchError("cancelled")),
             { once: true },
           );
       });
@@ -132,11 +138,12 @@ export class WebFetchTool implements ExecutableTool {
         ? "timed_out"
         : controller.signal.aborted
           ? "cancelled"
-          : error instanceof Error
-            ? error.message
+          : error instanceof FetchError
+            ? error.classification
             : "fetch_failed";
       return {
         status: "error",
+        outcome: { kind: "web_fetch", classification, sideEffect: "none" },
         content: JSON.stringify({ source: "external", classification }),
       };
     } finally {
@@ -180,14 +187,21 @@ export class WebFetchTool implements ExecutableTool {
     context: ToolExecutionContext,
   ): Promise<URL> {
     await response.body?.cancel();
-    if (redirects >= this.maxRedirects) throw new Error("redirect_limit");
+    if (redirects >= this.maxRedirects) throw new FetchError("redirect_limit");
     const location = response.headers.get("location");
-    if (!location) throw new Error("invalid_redirect");
-    const url = destination(new URL(location, current).href);
+    if (!location) throw new FetchError("invalid_redirect");
+    let resolved: string;
+    try {
+      resolved = new URL(location, current).href;
+    } catch {
+      throw new FetchError("invalid_redirect");
+    }
+    const url = destination(resolved);
     context.signal?.throwIfAborted();
-    await context.beforeApproval?.();
     if (!(await this.options.authorizeRedirect?.(url.href, context)))
-      throw new Error("redirect_denied");
+      throw new FetchError("redirect_denied");
+    context.signal?.throwIfAborted();
+    context.admitted?.();
     return url;
   }
   private async responseResult(
@@ -203,6 +217,11 @@ export class WebFetchTool implements ExecutableTool {
     }
     return {
       status: "success",
+      outcome: {
+        kind: "web_fetch",
+        classification: "succeeded",
+        sideEffect: "none",
+      },
       content: JSON.stringify({
         source: "external",
         classification: "succeeded",

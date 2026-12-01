@@ -14,7 +14,25 @@ export type CommandOutcomeClassification =
   | "launch_failed"
   | "output_limit";
 
+export type WebFetchClassification =
+  | "succeeded"
+  | "invalid_url"
+  | "unsupported_url"
+  | "url_credentials"
+  | "size_limit"
+  | "redirect_limit"
+  | "invalid_redirect"
+  | "redirect_denied"
+  | "fetch_failed"
+  | "timed_out"
+  | "cancelled";
+
 export type ToolExecutionOutcome =
+  | {
+      readonly kind: "web_fetch";
+      readonly classification: WebFetchClassification;
+      readonly sideEffect: "none";
+    }
   | {
       readonly kind: "command";
       readonly classification: CommandOutcomeClassification;

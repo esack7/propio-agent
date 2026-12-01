@@ -52,7 +52,7 @@ it("authorizes the resolved redirect destination before following", async () => 
       new Response("next"),
     ],
     {
-      authorizeRedirect: async (url) => {
+      authorizeRedirect: async (url, classification) => {
         expect(calls).toHaveLength(1);
         reviewed.push(url);
         return true;
@@ -63,6 +63,12 @@ it("authorizes the resolved redirect destination before following", async () => 
     (await tool.executeWithStatus({ url: "https://example.org/start" })).status,
   ).toBe("success");
   expect(reviewed).toEqual(["https://example.org/next"]);
+  for (const call of calls)
+    expect(call.init).toMatchObject({
+      credentials: "omit",
+      headers: {},
+      redirect: "manual",
+    });
 });
 
 it("fails closed on an unapproved redirect", async () => {
@@ -80,14 +86,17 @@ it("fails closed on an unapproved redirect", async () => {
   expect(calls).toHaveLength(1);
 });
 
-it.each(["file:///tmp/a", "https://user:password@example.org", "invalid"])(
-  "rejects unsupported destination %s",
-  async (url) => {
-    const { tool, calls } = fixture([]);
-    expect((await tool.executeWithStatus({ url })).status).toBe("error");
-    expect(calls).toHaveLength(0);
-  },
-);
+it.each([
+  ["file:///tmp/a", "unsupported_url"],
+  ["https://user:password@example.org", "url_credentials"],
+  ["invalid", "invalid_url"],
+])("rejects unsupported destination %s", async (url, classification) => {
+  const { tool, calls } = fixture([]);
+  expect((await tool.executeWithStatus({ url })).outcome).toMatchObject({
+    classification,
+  });
+  expect(calls).toHaveLength(0);
+});
 
 it("bounds streamed bytes", async () => {
   const { tool } = fixture([new Response("four")], { maxBytes: 3 });
@@ -114,5 +123,81 @@ it.each(["timeout", "cancel"])(
     expect(JSON.parse((await pending).content).classification).toBe(
       mode === "cancel" ? "cancelled" : "timed_out",
     );
+  },
+);
+
+it.each([
+  ["file:///tmp/a", "unsupported_url"],
+  ["https://u:p@example.org", "url_credentials"],
+  ["http://[", "invalid_redirect"],
+])("classifies redirect target %s", async (location, classification) => {
+  const { tool, calls } = fixture([
+    new Response(null, { status: 302, headers: { location } }),
+  ]);
+  expect(
+    (await tool.executeWithStatus({ url: "https://example.org" })).outcome,
+  ).toMatchObject({ kind: "web_fetch", classification });
+  expect(calls).toHaveLength(1);
+});
+
+it.each(["length", "redirect", "transport"])(
+  "classifies %s refusal",
+  async (mode) => {
+    const { tool } = fixture(
+      mode === "transport"
+        ? []
+        : [
+            mode === "length"
+              ? new Response("x", { headers: { "content-length": "100" } })
+              : new Response(null, {
+                  status: 302,
+                  headers: { location: "/next" },
+                }),
+          ],
+      { maxBytes: 3, maxRedirects: 0 },
+    );
+    expect(
+      (await tool.executeWithStatus({ url: "https://example.org" })).outcome,
+    ).toMatchObject({
+      classification:
+        mode === "length"
+          ? "size_limit"
+          : mode === "redirect"
+            ? "redirect_limit"
+            : "fetch_failed",
+    });
+  },
+);
+
+it.each(["body", "approval"])(
+  "bounds timeout and cancellation during %s",
+  async (phase) => {
+    for (const cancel of [false, true]) {
+      const controller = new AbortController();
+      const { tool } = fixture(
+        [
+          phase === "body"
+            ? new Response(
+                new ReadableStream({ pull: () => new Promise(() => {}) }),
+              )
+            : new Response(null, {
+                status: 302,
+                headers: { location: "/next" },
+              }),
+        ],
+        {
+          timeoutMs: 10,
+          authorizeRedirect: async () => new Promise(() => {}),
+        },
+      );
+      const result = tool.executeWithStatus(
+        { url: "https://example.org" },
+        { signal: controller.signal },
+      );
+      if (cancel) setTimeout(() => controller.abort(), 1);
+      expect((await result).outcome).toMatchObject({
+        classification: cancel ? "cancelled" : "timed_out",
+      });
+    }
   },
 );
