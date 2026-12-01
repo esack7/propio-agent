@@ -15,7 +15,6 @@ export interface McpServerRuntime {
   connectionId: number;
   lastError?: string;
   instructions?: string;
-  stderrTail?: string;
   client?: Client;
   transport?: Transport;
   remoteTools: McpSdkTool[];

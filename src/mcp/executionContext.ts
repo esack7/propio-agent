@@ -1,6 +1,8 @@
-import * as fs from "node:fs";
+import fs from "node:fs";
 import * as path from "node:path";
 import { getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { ConfigurationError } from "../config/projectConfig.js";
+import { readHostPaths } from "../permissions/sandboxPaths.js";
 import { sandboxSkillRoot } from "../config/sandboxRoots.js";
 import type { McpConfigFile, McpExecutionContext } from "./types.js";
 
@@ -13,10 +15,18 @@ export function loadMcpExecutionContexts(
   const contexts: Record<string, McpExecutionContext> = {};
   for (const [name, entry] of Object.entries(config.mcpServers ?? {})) {
     if (entry.transport === "streamable-http") continue;
+    const host =
+      process.env.IS_SANDBOX === "true"
+        ? readHostPaths(process.env)
+        : undefined;
+    const declaringDirectory =
+      host && path.dirname(configPath) === "/app/.propio"
+        ? path.join(host.home, ".propio")
+        : path.dirname(configPath);
     const resolved =
       entry.cwd === undefined
         ? workspace
-        : path.resolve(path.dirname(configPath), entry.cwd);
+        : path.resolve(declaringDirectory, entry.cwd);
     const mapped = sandboxSkillRoot(resolved);
     try {
       const cwd = fs.realpathSync(mapped);
@@ -30,8 +40,12 @@ export function loadMcpExecutionContexts(
         throw new Error();
       contexts[name] = { cwd, env: getDefaultEnvironment() };
     } catch {
-      throw new Error(
-        `MCP server "${name}" field "cwd" is unavailable or outside supported mounts; use an existing container-visible directory`,
+      throw new ConfigurationError(
+        configPath,
+        `/mcpServers/${name}/cwd`,
+        process.env.IS_SANDBOX === "true"
+          ? "cwd is unavailable or outside supported mounts; use an existing container-visible directory"
+          : "cwd is unavailable; use an existing directory",
       );
     }
   }

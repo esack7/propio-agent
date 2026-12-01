@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { spawn as nodeSpawn, ChildProcess } from "node:child_process";
+import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
 import {
   ReadBuffer,
@@ -7,6 +8,8 @@ import {
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import type { McpExecutionContext } from "./types.js";
+
+const spawn: typeof nodeSpawn = createRequire(import.meta.url)("cross-spawn");
 
 /** Unlike SDK stdio, never merges ambient environment into the supplied context. */
 export class ExplicitStdioTransport implements Transport {
@@ -20,7 +23,11 @@ export class ExplicitStdioTransport implements Transport {
     private readonly command: string,
     private readonly args: string[],
     private readonly context: McpExecutionContext,
-  ) {}
+  ) {
+    // Always drain logs, even when a host does not attach a listener. Logs may
+    // contain credentials, so they are deliberately excluded from diagnostics.
+    this.stderr.resume();
+  }
   // SDK Client invokes this Transport lifecycle method through its interface.
   // fallow-ignore-next-line unused-class-member
   async start(): Promise<void> {
@@ -48,12 +55,16 @@ export class ExplicitStdioTransport implements Transport {
       child.stderr?.pipe(this.stderr);
       child.stdout?.on("data", (chunk: Buffer) => {
         this.buffer.append(chunk);
-        try {
+        while (true) {
           let message: JSONRPCMessage | null;
-          while ((message = this.buffer.readMessage()) !== null)
-            this.onmessage?.(message);
-        } catch {
-          this.onerror?.(new Error("Invalid MCP stdio message"));
+          try {
+            message = this.buffer.readMessage();
+          } catch {
+            this.onerror?.(new Error("Invalid MCP stdio message"));
+            continue;
+          }
+          if (message === null) break;
+          this.onmessage?.(message);
         }
       });
       child.stdin?.on("error", () =>
@@ -77,8 +88,28 @@ export class ExplicitStdioTransport implements Transport {
   async close(): Promise<void> {
     const child = this._process;
     if (!child) return;
+    const exited = new Promise<void>((resolve) =>
+      child.once("exit", () => resolve()),
+    );
+    const wait = async () => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        exited,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 2000);
+        }),
+      ]);
+      if (timer) clearTimeout(timer);
+    };
     child.stdin?.end();
-    child.kill("SIGTERM");
-    await new Promise<void>((resolve) => child.once("close", () => resolve()));
+    await wait();
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM");
+      await wait();
+    }
+    if (child.exitCode === null && child.signalCode === null)
+      child.kill("SIGKILL");
+    this.buffer.clear();
   }
 }

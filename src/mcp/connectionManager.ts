@@ -33,15 +33,6 @@ import type {
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 const CLEANUP_TIMEOUT_MS = 500;
-const MAX_STDERR_TAIL_CHARS = 4000;
-
-function appendTail(existing: string | undefined, chunk: string): string {
-  const next = `${existing ?? ""}${chunk}`;
-  return next.length <= MAX_STDERR_TAIL_CHARS
-    ? next
-    : next.slice(-MAX_STDERR_TAIL_CHARS);
-}
-
 function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -521,9 +512,7 @@ export class McpConnectionManager {
       runtime.connectionId++;
       runtime.status = "failed";
       runtime.lastError =
-        runtime.lastError ||
-        runtime.stderrTail?.trim() ||
-        "MCP connection closed unexpectedly";
+        runtime.lastError || "MCP connection closed unexpectedly";
       runtime.client = undefined;
       runtime.transport = undefined;
       runtime.instructions = undefined;
@@ -548,7 +537,6 @@ export class McpConnectionManager {
     runtime.remoteTools = [];
     runtime.tools = [];
     runtime.lastError = undefined;
-    runtime.stderrTail = undefined;
 
     if (!runtime.enabled) {
       runtime.status = "disabled";
@@ -611,14 +599,7 @@ export class McpConnectionManager {
       runtime.tools = [];
       runtime.status = "failed";
       const errorMessage = connectionError(config, error);
-      const stderrTail = (
-        runtime as {
-          stderrTail?: string;
-        }
-      ).stderrTail?.trim();
-      runtime.lastError = stderrTail
-        ? `${errorMessage}\n${stderrTail}`
-        : errorMessage;
+      runtime.lastError = errorMessage;
 
       await closeClientBestEffort(client, transport, this.cleanupTimeoutMs);
     }
