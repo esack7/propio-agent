@@ -388,6 +388,32 @@ async function previewResource(
     );
 }
 
+function insertResourceContext(agent: McpAgent, ui: McpUi): void {
+  try {
+    ui.info(
+      agent.insertMcpResource()
+        ? "Added retained external resource context (up to 16,000 characters; longer text is explicitly truncated)."
+        : "Read a resource before inserting context.",
+    );
+  } catch {
+    ui.error("MCP resource insertion unavailable.");
+  }
+}
+
+function selectResourceServer(
+  server: string,
+  selected: boolean,
+  agent: McpAgent,
+  ui: McpUi,
+): void {
+  agent.selectMcpResourceServer(server, selected);
+  ui.info(
+    selected
+      ? "Resource tools selected; each operation still requires permission."
+      : "Resource tools deselected.",
+  );
+}
+
 async function handleResources(
   command: string,
   rest: string,
@@ -395,15 +421,7 @@ async function handleResources(
   ui: McpUi,
 ): Promise<void> {
   if (command === "insert") {
-    try {
-      ui.info(
-        agent.insertMcpResource()
-          ? "Added retained external resource context (up to 16,000 characters; longer text is explicitly truncated)."
-          : "Read a resource before inserting context.",
-      );
-    } catch {
-      ui.error("MCP resource insertion unavailable.");
-    }
+    insertResourceContext(agent, ui);
     return;
   }
   const [server, ...parts] = rest.trim().split(/\s+/);
@@ -415,13 +433,7 @@ async function handleResources(
   }
   try {
     if (command === "select-resources") {
-      const selected = parts[0] !== "--off";
-      agent.selectMcpResourceServer(server, selected);
-      ui.info(
-        selected
-          ? "Resource tools selected; each operation still requires permission."
-          : "Resource tools deselected.",
-      );
+      selectResourceServer(server, parts[0] !== "--off", agent, ui);
       return;
     }
     await previewResource(command, server, parts.join(" "), agent, ui);
