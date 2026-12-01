@@ -1329,8 +1329,12 @@ try {
   an oversized response returns `status: "error"`, an empty typed payload and
   `mcp.oversize` with measured and allowed bytes. Its outcome still records
   confirmed remote completion and the remote error classification. The cap bounds
-  retention after SDK receipt, not transport allocation. `projectionLimitBytes`
-  defaults to 64 KiB of UTF-8 text, separately from the typed payload cap.
+  retention after SDK receipt, not transport allocation. Payloads deeper than 80
+  object/array levels return an explicit `mcp.rejected` depth-limit outcome and
+  `depth_limit` projection loss before session recording. `projectionLimitBytes`
+  defaults to the typed payload cap (8 MiB), so CLI output storage receives full
+  ordinary text results. Explicit smaller limits include a bounded truncation marker
+  in the model-facing text, including error prefixes within the byte budget.
   `executeToolWithStatus(name, args, { signal })` supports cancellation: before
   dispatch it records `not_started`; after dispatch completion remains `unknown`.
   Cancellation never replays a request. These additive fields survive executable

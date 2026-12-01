@@ -121,7 +121,7 @@ export interface McpConnectionOptions {
   callTimeoutMs?: number;
   /** Maximum retained typed response JSON bytes; default 8 MiB. */
   resultLimitBytes?: number;
-  /** Maximum text projection bytes; default 64 KiB. */
+  /** Maximum text projection bytes; defaults to resultLimitBytes. */
   projectionLimitBytes?: number;
   /** Grace before forcefully terminating the direct child; default 500 ms. */
   cleanupTimeoutMs?: number;

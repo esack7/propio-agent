@@ -261,7 +261,7 @@ export class McpConnectionManager {
     );
     this.projectionLimitBytes = byteLimit(
       options.projectionLimitBytes,
-      64 * 1024,
+      this.resultLimitBytes,
     );
     this.callTimeoutMs = positiveTimeout(options.callTimeoutMs, 60_000);
     this.cleanupTimeoutMs = positiveTimeout(
@@ -659,7 +659,9 @@ export class McpConnectionManager {
         status: "error",
         content: formatToolCallError(
           toolName,
-          connectionError(runtime.config, error),
+          failure.classification === "cancelled"
+            ? "MCP call cancelled; remote completion is unknown."
+            : connectionError(runtime.config, error),
         ),
         outcome: {
           kind: "mcp_call",
@@ -682,6 +684,7 @@ export class McpConnectionManager {
     if (
       runtime.config.transport === "streamable-http" &&
       failure.classification !== "remote_error" &&
+      failure.classification !== "cancelled" &&
       runtime.connectionId === connectionId
     ) {
       runtime.connectionId++;
@@ -715,6 +718,7 @@ export class McpConnectionManager {
       result,
       this.resultLimitBytes,
       this.projectionLimitBytes,
+      formatToolCallError(toolName, ""),
     );
     const content = projected.content;
     const outcome = {
@@ -729,25 +733,15 @@ export class McpConnectionManager {
       completion: "confirmed" as const,
       sideEffect: "unknown" as const,
     };
-    if (projected.mcp.oversize) {
+    if (projected.mcp.oversize || projected.mcp.rejected) {
       return { status: "error", content, mcp: projected.mcp, outcome };
     }
-    return result.isError
-      ? {
-          status: "error",
-          content: formatToolCallError(
-            toolName,
-            content || "The MCP server reported an error without details.",
-          ),
-          outcome,
-          mcp: projected.mcp,
-        }
-      : {
-          status: "success",
-          content: content || "Tool completed successfully.",
-          outcome,
-          mcp: projected.mcp,
-        };
+    return {
+      status: result.isError ? "error" : "success",
+      content,
+      outcome,
+      mcp: projected.mcp,
+    };
   }
 
   hasTool(name: string): boolean {

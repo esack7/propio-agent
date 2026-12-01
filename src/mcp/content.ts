@@ -16,11 +16,21 @@ function formatMcpContentBlock(item: McpContentBlock): string {
   }
 }
 
+// Leave room for artifact and numbered-event envelopes below the protocol depth cap.
+function exceedsContentDepth(value: unknown, depth = 0): boolean {
+  if (value === null || typeof value !== "object") return false;
+  return (
+    depth > 80 ||
+    Object.values(value).some((child) => exceedsContentDepth(child, depth + 1))
+  );
+}
+
 /** Bounded, detached result representation. Links are never dereferenced. */
 export function projectMcpResult(
   result: Record<string, unknown>,
   limitBytes: number,
   projectionLimitBytes: number,
+  errorPrefix = "",
 ): { content: string; mcp: McpContentPayload } {
   const serialized = JSON.stringify({
     content: result.content,
@@ -44,6 +54,15 @@ export function projectMcpResult(
     content?: McpContentBlock[];
     structuredContent?: McpContentPayload["structuredContent"];
   };
+  if (exceedsContentDepth(copy)) {
+    mcp.rejected = { reason: "depth_limit", limit: 80 };
+    mcp.projection.losses.push({ reason: "depth_limit" });
+    return {
+      content:
+        "MCP result exceeds content depth limit (80); payload omitted. Remote execution completed.",
+      mcp,
+    };
+  }
   mcp.blocks = copy.content ?? [];
   mcp.structuredContent = copy.structuredContent;
   const parts = mcp.blocks.map((block, blockIndex) => {
@@ -64,11 +83,24 @@ export function projectMcpResult(
   if (copy.structuredContent !== undefined)
     parts.push(JSON.stringify(copy.structuredContent, null, 2));
   let content = parts.filter(Boolean).join("\n\n");
+  content = mcp.isError
+    ? errorPrefix +
+      (content || "The MCP server reported an error without details.")
+    : content || "Tool completed successfully.";
   if (Buffer.byteLength(content) > projectionLimitBytes) {
-    content = new TextDecoder().decode(
-      Buffer.from(content).subarray(0, projectionLimitBytes),
-      { stream: true },
-    );
+    const marker = "[MCP text truncated]";
+    // Tiny caller-supplied budgets still carry an explicit truncation marker.
+    const suffix =
+      projectionLimitBytes < Buffer.byteLength(marker) ? "[cut]" : marker;
+    const boundedSuffix = suffix.slice(0, projectionLimitBytes);
+    content =
+      new TextDecoder().decode(
+        Buffer.from(content).subarray(
+          0,
+          Math.max(0, projectionLimitBytes - Buffer.byteLength(boundedSuffix)),
+        ),
+        { stream: true },
+      ) + boundedSuffix;
     mcp.projection.truncated = true;
     mcp.projection.losses.push({ reason: "truncated" });
   }

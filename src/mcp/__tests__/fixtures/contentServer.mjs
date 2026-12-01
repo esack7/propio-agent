@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -12,6 +13,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: [{ name: "result", inputSchema: { type: "object" } }],
 }));
 server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+  if (params.arguments?.receiptFile)
+    appendFileSync(params.arguments.receiptFile, "call\n");
   if (params.arguments?.hang) return new Promise(() => {});
   if (params.arguments?.fail) throw new Error("remote failure");
   return params.arguments.result;
