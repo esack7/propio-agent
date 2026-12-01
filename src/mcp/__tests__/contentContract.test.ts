@@ -119,10 +119,18 @@ it("preserves bytes, MIME, URIs, structured JSON and remote error through adapta
   const recorded = await runTool(registry, { result: response });
   expect(recorded.restored.artifacts[0]).toMatchObject({
     mcp: result.mcp,
-    mcpOutcome: result.outcome,
+    mcpOutcome: {
+      ...result.outcome,
+      durationMs: expect.any(Number),
+    },
   });
+  // Replay must retain the exact outcome of the recorded call, including its
+  // duration; the earlier direct invocation has its own independent timing.
   expect(recorded.replayed).toMatchObject({
-    event: { mcp: result.mcp, mcpOutcome: result.outcome },
+    event: {
+      mcp: result.mcp,
+      mcpOutcome: recorded.restored.artifacts[0].mcpOutcome,
+    },
   });
 });
 it("bounds typed payloads and text separately with confirmed oversize completion", async () => {
