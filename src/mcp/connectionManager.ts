@@ -409,7 +409,11 @@ export class McpConnectionManager {
     const key = JSON.stringify([name, config.url]);
     let adapter = this.oauthAdapters.get(key);
     if (!adapter) {
-      adapter = new ScopedMcpOAuth(this.oauth, name, config.url);
+      adapter = new ScopedMcpOAuth(
+        { ...this.oauth, owner: this.oauthOwner(name, this.oauth.owner) },
+        name,
+        config.url,
+      );
       this.oauthAdapters.set(key, adapter);
     }
     return adapter;
@@ -495,6 +499,10 @@ export class McpConnectionManager {
     return { client, transport };
   }
 
+  protected oauthOwner(_name: string, owner: string): string {
+    return owner;
+  }
+
   protected async beforeConnect(_name: string): Promise<void> {}
 
   protected async activateServer(
@@ -541,7 +549,15 @@ export class McpConnectionManager {
       return;
     }
 
-    await this.beforeConnect(name);
+    try {
+      await this.beforeConnect(name);
+    } catch (error) {
+      if (runtime.connectionId === connectionId) {
+        runtime.status = "failed";
+        runtime.lastError = connectionError(config, error);
+      }
+      return;
+    }
     if (runtime.connectionId !== connectionId || this.closed) return;
     runtime.status = "pending";
 
@@ -988,7 +1004,7 @@ export class McpConnectionManager {
       await this.disposeRuntimeConnection(runtime);
     } finally {
       await this.oauth.store.clear({
-        owner: this.oauth.owner,
+        owner: this.oauthOwner(name, this.oauth.owner),
         serverName: name,
         resource: config.url,
       });

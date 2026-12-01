@@ -80,7 +80,7 @@ function renderConnectionDetail(
   else {
     ui.info(`Command: ${detail.command}`);
     ui.info(
-      `Args: ${detail.args.length > 0 ? detail.args.join(" ") : "(none)"}`,
+      `Args: ${detail.args.length > 0 ? JSON.stringify(detail.args) : "(none)"}`,
     );
     ui.info(
       `Env keys: ${detail.envKeys.length > 0 ? detail.envKeys.join(", ") : "(none)"}`,
@@ -313,7 +313,9 @@ async function handleMcpTrust(
   agent: McpAgent,
   ui: McpUi,
 ): Promise<void> {
-  const [name, choice] = rest.split(/\s+/);
+  const match = rest.match(/^(.*?)\s+(--once|--persist)$/);
+  const name = match ? match[1].trim() : rest.trim();
+  const choice = match?.[2];
   try {
     if (!name) throw new Error("Select a server");
     if (subcommand === "untrust") {
@@ -326,7 +328,14 @@ async function handleMcpTrust(
           "Review the effective operation above, then /mcp trust <server> --once or --persist",
         );
       } else {
-        await agent.trustMcpServer(name, choice === "--persist");
+        const summary = await agent.trustMcpServer(
+          name,
+          choice === "--persist",
+        );
+        if (summary.status === "failed") {
+          ui.error(summary.lastError ?? "Project MCP connection failed");
+          return;
+        }
         ui.success(
           "Project MCP connection trusted; tool permissions still apply",
         );

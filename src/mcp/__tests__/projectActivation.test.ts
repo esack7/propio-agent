@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import http from "node:http";
+import { handleMcpCommand } from "../../ui/mcpMenu.js";
 import { resolveProjectMcp } from "../../config/projectMcp.js";
 import { McpManager } from "../manager.js";
 import { FileMcpTrustStore } from "../projectTrust.js";
@@ -87,6 +89,116 @@ describe("project activation", () => {
     await revoked.initialize();
     expect(revoked.listTools()).toEqual([]);
   });
+  it("reviews without activating and supports CLI one-time, persisted and revoked trust", async () => {
+    write({ env: { REVIEW_KEY: "hidden-value" }, tools: { allow: ["echo"] } });
+    const value = manager();
+    const messages: string[] = [];
+    const emit = (text: string) => {
+      messages.push(text);
+    };
+    const ui = {
+      command: emit,
+      error: emit,
+      info: emit,
+      section: emit,
+      success: emit,
+    };
+    const agent = {
+      getMcpServerDetail: (name: string) => value.getServerDetail(name),
+      trustMcpServer: (name: string, persist: boolean) =>
+        value.trustServer(name, persist),
+      untrustMcpServer: (name: string) => value.untrustServer(name),
+    };
+    await handleMcpCommand("/mcp trust fixture", agent as never, ui);
+    expect(value.listTools()).toEqual([]);
+    expect(fs.existsSync(path.join(root, "trust"))).toBe(false);
+    const review = messages.join("\n");
+    for (const text of [
+      root,
+      "Command:",
+      "Args:",
+      "Cwd:",
+      "Sources:",
+      "REVIEW_KEY",
+      "echo",
+    ])
+      expect(review).toContain(text);
+    expect(review).not.toContain("hidden-value");
+    await handleMcpCommand("/mcp trust fixture --once", agent as never, ui);
+    expect(value.listTools()).toHaveLength(1);
+    expect(fs.existsSync(path.join(root, "trust"))).toBe(false);
+    await handleMcpCommand("/mcp trust fixture --persist", agent as never, ui);
+    expect(fs.readdirSync(path.join(root, "trust"))).toHaveLength(1);
+    await handleMcpCommand("/mcp untrust fixture", agent as never, ui);
+    expect(value.listTools()).toEqual([]);
+    expect(messages.join("\n")).toContain("trust revoked");
+  });
+
+  it("makes zero HTTP requests during untrusted noninteractive startup", async () => {
+    let requests = 0;
+    const server = http.createServer((_req, res) => {
+      requests++;
+      res.writeHead(401).end();
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    try {
+      const address = server.address() as import("node:net").AddressInfo;
+      write({
+        transport: "streamable-http",
+        command: undefined,
+        args: undefined,
+        cwd: undefined,
+        url: `http://127.0.0.1:${address.port}/mcp`,
+      });
+      const value = manager();
+      await value.initialize();
+      expect(requests).toBe(0);
+      expect(value.listTools()).toEqual([]);
+      expect(value.getServerSummaries()[0].trustRequired).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("retains persisted trust across a disabled restart", async () => {
+    const first = manager();
+    await first.trustServer("fixture", true);
+    await first.setServerEnabled("fixture", false);
+    await first.close();
+    const next = manager();
+    await next.initialize();
+    expect(next.getServerSummaries()[0].trustRequired).toBe(false);
+    expect(next.listTools()).toEqual([]);
+    await next.setServerEnabled("fixture", true);
+    expect(next.listTools()).toHaveLength(1);
+  });
+
+  it("closes an active generation when revalidation detects a change", async () => {
+    const value = manager();
+    await value.trustServer("fixture");
+    write({ env: { CHANGED: "private" } });
+    const summary = await value.reconnectServer("fixture");
+    expect(summary.status).toBe("failed");
+    expect(summary.lastError).toContain("restart and review");
+    expect(value.getServerSummaries()[0].trustRequired).toBe(true);
+    expect(value.listTools()).toEqual([]);
+  });
+
+  it("isolates unreadable trust storage to the affected server", async () => {
+    const value = manager();
+    await value.trustServer("fixture", true);
+    await value.close();
+    const trustRoot = path.join(root, "trust");
+    for (const file of fs.readdirSync(trustRoot))
+      fs.writeFileSync(path.join(trustRoot, file), "invalid");
+    const next = manager();
+    await expect(next.initialize()).resolves.toBeUndefined();
+    expect(next.getServerSummaries()[0].status).toBe("failed");
+    expect(next.listTools()).toEqual([]);
+  });
+
   it.each([
     { args: ["changed"] },
     { env: { KEY: "changed" } },
@@ -104,9 +216,13 @@ describe("project activation", () => {
     "revalidates changed effective configuration %j before launch",
     async (change) => {
       const value = manager();
+      await value.trustServer("fixture", true);
+      await value.close();
       write(change);
-      await expect(value.trustServer("fixture")).rejects.toThrow("changed");
-      expect(value.listTools()).toEqual([]);
+      const next = manager();
+      await next.initialize();
+      expect(next.getServerSummaries()[0].trustRequired).toBe(true);
+      expect(next.listTools()).toEqual([]);
     },
   );
   it("closes a revoked discovery generation without exposing late tools", async () => {
