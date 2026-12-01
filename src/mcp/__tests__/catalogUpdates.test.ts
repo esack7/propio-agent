@@ -593,16 +593,14 @@ it("retains dispatched identity when reconnect discards a late call reply", asyn
 
 it("keeps in-flight output validation intact after rejecting a paginated candidate", async () => {
   jest.spyOn(Client.prototype, "setNotificationHandler");
-  const list = jest
-    .spyOn(Client.prototype, "request")
-    .mockResolvedValue({
-      tools: [
-        {
-          ...tool("same"),
-          outputSchema: { type: "object", required: ["old"] },
-        },
-      ],
-    });
+  const list = jest.spyOn(Client.prototype, "request").mockResolvedValue({
+    tools: [
+      {
+        ...tool("same"),
+        outputSchema: { type: "object", required: ["old"] },
+      },
+    ],
+  });
   const pending = deferred<Awaited<ReturnType<Client["callTool"]>>>();
   const call = jest
     .spyOn(Client.prototype, "callTool")
