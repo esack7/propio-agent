@@ -1419,6 +1419,7 @@ export class Agent {
       };
     if (
       !this.toolRegistry.hasTool(name) &&
+      this.mcpManager.hasTool(name) &&
       !this.deferredMcpSchemas.permits(
         name,
         this.mcpManager.getConnectedToolSchemas(),
@@ -1448,7 +1449,7 @@ export class Agent {
     }
     // Registry tools have their own validation and admission, including public
     // MCP adapters registered by an embedding host.
-    if (this.toolRegistry.hasTool(name))
+    if (this.toolRegistry.hasTool(name) || !this.mcpManager.hasTool(name))
       return this.authorizeCommandExecution(
         name,
         args,

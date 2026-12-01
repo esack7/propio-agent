@@ -65,7 +65,7 @@ test.each(["bypass", "ask"] as const)(
           const message = [...request.messages]
             .reverse()
             .find((m) => m.role === "tool");
-          const match = String(message?.content).match(
+          const match = String(message?.toolResults?.[0]?.content).match(
             /"revision":"([a-f0-9]+)"/,
           );
           expect(match).not.toBeNull();
