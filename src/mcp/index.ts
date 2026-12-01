@@ -35,3 +35,9 @@ export type {
   McpResourceResult,
   McpResourceOperation,
 } from "./resources.js";
+
+export type {
+  McpPromptContext,
+  McpPromptRequest,
+  McpPromptResult,
+} from "./prompts.js";

@@ -171,6 +171,8 @@ type McpAgent = Pick<
   | "getMcpServerSummaries"
   | "getMcpServerDetail"
   | "listMcpTools"
+  | "listMcpPrompts"
+  | "getMcpPrompt"
   | "listMcpResources"
   | "readMcpResource"
   | "insertMcpResource"
@@ -378,13 +380,10 @@ async function previewResource(
     command === "read"
       ? await agent.readMcpResource(server, uri)
       : await agent.listMcpResources(server, command === "templates");
-  ui.info(
-    visibleText(result.content.slice(0, 16000)) +
-      (result.content.length > 16000 ? " [preview truncated]" : ""),
-  );
+  renderContentPreview(result.content, ui);
   if (command === "read" && result.status === "success")
     ui.info(
-      "Use /mcp insert to add this retained resource to conversation context.",
+      "Use /mcp insert to add this retained external content to conversation context.",
     );
 }
 
@@ -392,11 +391,11 @@ function insertResourceContext(agent: McpAgent, ui: McpUi): void {
   try {
     ui.info(
       agent.insertMcpResource()
-        ? "Added retained external resource context (up to 16,000 characters; longer text is explicitly truncated)."
-        : "Read a resource before inserting context.",
+        ? "Added retained external context (up to 16,000 characters; longer text is explicitly truncated)."
+        : "Read a resource or retrieve a prompt before inserting context.",
     );
   } catch {
-    ui.error("MCP resource insertion unavailable.");
+    ui.error("MCP context insertion unavailable.");
   }
 }
 
@@ -412,6 +411,63 @@ function selectResourceServer(
       ? "Resource tools selected; each operation still requires permission."
       : "Resource tools deselected.",
   );
+}
+
+function renderContentPreview(content: string, ui: McpUi): void {
+  ui.info(
+    visibleText(content.slice(0, 16000)) +
+      (content.length > 16000 ? " [preview truncated]" : ""),
+  );
+}
+
+function parsePromptCommand(rest: string) {
+  // Keep the JSON suffix verbatim, including whitespace inside string values.
+  const match = rest
+    .trim()
+    .match(/^(\S+)(?:\s+("(?:[^"\\]|\\.)*"|\S+))?(?:\s+([\s\S]*))?$/);
+  const server = match?.[1];
+  const rawName = match?.[2];
+  const json = match?.[3];
+  return { server, rawName, json };
+}
+
+async function handlePrompts(
+  command: string,
+  rest: string,
+  agent: McpAgent,
+  ui: McpUi,
+): Promise<void> {
+  const { server, rawName, json } = parsePromptCommand(rest);
+  if (!server || (command === "prompt" && !rawName)) {
+    ui.error(
+      "Usage: /mcp prompts <server>, /mcp prompt <server> <name> [arguments-json]",
+    );
+    return;
+  }
+  try {
+    const { name, args } = parsePromptArguments(rawName, json);
+    const result =
+      command === "prompts"
+        ? await agent.listMcpPrompts(server)
+        : await agent.getMcpPrompt(server, name!, args);
+    renderContentPreview(result.content, ui);
+    if (command === "prompt" && result.status === "success")
+      ui.info(
+        "Use /mcp insert to add this retained prompt as external user context.",
+      );
+  } catch {
+    ui.error("MCP prompt operation unavailable or invalid arguments JSON.");
+  }
+}
+
+function parsePromptArguments(
+  rawName: string | undefined,
+  json: string | undefined,
+): { name: string | undefined; args: Record<string, string> } {
+  return {
+    name: rawName?.startsWith('"') ? JSON.parse(rawName) : rawName,
+    args: json ? JSON.parse(json) : {},
+  };
 }
 
 async function handleResources(
@@ -457,33 +513,44 @@ export async function handleMcpCommand(
   };
   const { subcommand, rest } = parseMcpCommand(input);
 
-  if (subcommand === "" || subcommand === "list") {
-    renderSummaries(ui, agent.getMcpServerSummaries());
-  } else if (
-    ["resources", "templates", "read", "insert", "select-resources"].includes(
-      subcommand,
-    )
-  ) {
-    await handleResources(subcommand, rest, agent, ui);
-  } else if (subcommand === "trust" || subcommand === "untrust") {
-    await handleMcpTrust(subcommand, rest, agent, ui);
-  } else if (subcommand === "get") {
-    handleMcpGet(rest, agent, ui);
-  } else if (subcommand === "tools") {
-    handleMcpTools(rest, agent, ui);
-  } else if (subcommand === "login" || subcommand === "logout") {
-    await handleMcpAuthorization(subcommand, rest, agent, ui);
-  } else if (subcommand === "reconnect") {
-    await handleMcpReconnect(rest, agent, ui);
-  } else if (subcommand === "enable" || subcommand === "disable") {
-    await handleMcpEnableDisable(subcommand, rest, agent, ui);
-  } else {
-    ui.error(
-      `Unknown /mcp subcommand: "${subcommand}${rest ? ` ${rest}` : ""}"`,
-    );
-    ui.command(
-      "Usage: /mcp [resources <server> | templates <server> | read <server> <uri> | insert | select-resources <server> | trust <server> [--once | --persist] | untrust <server> | list | get <server> | tools [server] | reconnect <server> | enable <server> | disable <server> | login <server> | logout <server>]",
-    );
-  }
+  const handlers: Record<string, () => void | Promise<void>> = {
+    "": () => renderSummaries(ui, agent.getMcpServerSummaries()),
+    list: () => renderSummaries(ui, agent.getMcpServerSummaries()),
+    get: () => handleMcpGet(rest, agent, ui),
+    tools: () => handleMcpTools(rest, agent, ui),
+    reconnect: () => handleMcpReconnect(rest, agent, ui),
+  };
+  for (const command of ["prompts", "prompt"])
+    handlers[command] = () => handlePrompts(command, rest, agent, ui);
+  for (const command of [
+    "resources",
+    "templates",
+    "read",
+    "insert",
+    "select-resources",
+  ])
+    handlers[command] = () => handleResources(command, rest, agent, ui);
+  for (const command of ["trust", "untrust"])
+    handlers[command] = () => handleMcpTrust(command, rest, agent, ui);
+  for (const command of ["login", "logout"])
+    handlers[command] = () => handleMcpAuthorization(command, rest, agent, ui);
+  for (const command of ["enable", "disable"] as const)
+    handlers[command] = () => handleMcpEnableDisable(command, rest, agent, ui);
+  const handler = Object.prototype.hasOwnProperty.call(handlers, subcommand)
+    ? handlers[subcommand]
+    : undefined;
+  if (handler) await handler();
+  else renderUnknownMcpCommand(subcommand, rest, ui);
   ui.command("");
+}
+
+function renderUnknownMcpCommand(
+  subcommand: string,
+  rest: string,
+  ui: McpUi,
+): void {
+  ui.error(`Unknown /mcp subcommand: "${subcommand}${rest ? ` ${rest}` : ""}"`);
+  ui.command(
+    "Usage: /mcp [prompts <server> | prompt <server> <name> [arguments-json] | resources <server> | templates <server> | read <server> <uri> | insert | select-resources <server> | trust <server> [--once | --persist] | untrust <server> | list | get <server> | tools [server] | reconnect <server> | enable <server> | disable <server> | login <server> | logout <server>]",
+  );
 }

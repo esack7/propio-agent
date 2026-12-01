@@ -16,6 +16,7 @@ export interface McpServerRuntime {
   connectionId: number;
   argumentValidator?: ToolArgumentValidator;
   resourceRevision?: number;
+  promptRevision?: number;
   catalogRevision?: number;
   catalogStale?: boolean;
   lastError?: string;

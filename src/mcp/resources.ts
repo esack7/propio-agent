@@ -99,6 +99,7 @@ export async function runResourceRequest(
     signal: AbortSignal,
     startDeadline: () => void,
   ) => Promise<McpResourceResult>,
+  onError?: (error: unknown, signal: AbortSignal) => Promise<void>,
 ): Promise<McpResourceResult> {
   const controller = new AbortController();
   const signal = context.signal
@@ -121,7 +122,9 @@ export async function runResourceRequest(
         if (signal.aborted) onAbort();
       }),
     ]);
-  } catch {
+  } catch (error) {
+    // Classify the request before cleanup can abort its connection lifetime.
+    await onError?.(error, signal);
     return {
       status: "error",
       content: "MCP resource request failed; not replayed",
