@@ -94,7 +94,8 @@ function sourceDetail(record: McpSourceRecord | undefined) {
       : {}),
     filters: definition.tools,
     workspace,
-    cwd: definition.transport !== "streamable-http" ? definition.cwd : undefined,
+    cwd:
+      definition.transport !== "streamable-http" ? definition.cwd : undefined,
     origins,
     preferredEnabled,
   };
