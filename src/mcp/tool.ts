@@ -36,7 +36,10 @@ export class McpExecutableTool implements PresentedTool {
       title?: string;
       inputSchema: McpToolDescriptor["inputSchema"];
     };
-    invoke: (args: Record<string, unknown>) => Promise<ToolExecutionResult>;
+    invoke: (
+      args: Record<string, unknown>,
+      context: ToolExecutionContext,
+    ) => Promise<ToolExecutionResult>;
     /** The connection manager's check, so MCP schema rules apply everywhere. */
     validateArguments?: (
       args: Readonly<Record<string, unknown>>,

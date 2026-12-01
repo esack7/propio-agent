@@ -1923,6 +1923,11 @@ export class AgentRuntime {
       rawContent: result,
       status: execResult.status === "success" ? "success" : "error",
       externalStorage: execResult.externalStorage,
+      mcp: execResult.mcp,
+      mcpOutcome:
+        execResult.outcome?.kind === "mcp_call"
+          ? execResult.outcome
+          : undefined,
     };
     commit(raw);
     const failed = this.emitToolFinishedEvents(
@@ -2047,6 +2052,11 @@ export class AgentRuntime {
       ),
       durationMs: this.toolRunMs.get(toolCallId) ?? 0,
       fullOutputPath: execResult.externalStorage?.externalPath,
+      mcp: execResult.mcp,
+      mcpOutcome:
+        execResult.outcome?.kind === "mcp_call"
+          ? execResult.outcome
+          : undefined,
     });
     this.toolRunMs.delete(toolCallId);
     const operationId = this.toolOperationIds.get(toolCallId);

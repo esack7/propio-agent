@@ -1,3 +1,4 @@
+import { mcpContentSchema, mcpOutcomeSchema } from "../mcp/contentSchema.js";
 import { Buffer } from "buffer";
 import type {
   ChatMessage,
@@ -60,6 +61,8 @@ export interface PersistedTurnRecord {
 }
 
 export interface PersistedArtifactRecord {
+  readonly mcp?: import("../mcp/types.js").McpContentPayload;
+  readonly mcpOutcome?: import("../mcp/types.js").McpCallOutcome;
   readonly id: string;
   readonly type:
     | "tool_result"
@@ -155,6 +158,8 @@ export function persistArtifact(
   const isBinary = artifact.content instanceof Uint8Array;
   const persisted: PersistedArtifactRecord = {
     id: artifact.id,
+    mcp: artifact.mcp,
+    mcpOutcome: artifact.mcpOutcome,
     type: artifact.type,
     mediaType: artifact.mediaType,
     createdAt: artifact.createdAt,
@@ -463,6 +468,16 @@ function validateTurn(turn: unknown, label: string): void {
 
 function validateArtifact(artifact: unknown, label: string): void {
   assertObject(artifact, label);
+  if (
+    artifact.mcp !== undefined &&
+    !mcpContentSchema.safeParse(artifact.mcp).success
+  )
+    throw new SessionParseError(`${label}.mcp is invalid`);
+  if (
+    artifact.mcpOutcome !== undefined &&
+    !mcpOutcomeSchema.safeParse(artifact.mcpOutcome).success
+  )
+    throw new SessionParseError(`${label}.mcpOutcome is invalid`);
   assertString(artifact.id, `${label}.id`);
   assertString(artifact.type, `${label}.type`);
   assertString(artifact.mediaType, `${label}.mediaType`);
@@ -632,6 +647,8 @@ function restoreArtifact(artifact: PersistedArtifactRecord): ArtifactRecord {
 
   const restored: ArtifactRecord = {
     id: artifact.id,
+    mcp: artifact.mcp,
+    mcpOutcome: artifact.mcpOutcome,
     type: artifact.type,
     mediaType: artifact.mediaType,
     createdAt: artifact.createdAt,

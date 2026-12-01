@@ -14,6 +14,9 @@ export type {
   McpToolSummary,
   McpToolDescriptor,
   McpToolResult,
+  McpContentBlock,
+  McpContentPayload,
+  McpJson,
   McpCallOutcome,
 } from "./types.js";
 

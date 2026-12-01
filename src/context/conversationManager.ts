@@ -124,6 +124,8 @@ interface MutableToolInvocation {
 }
 
 interface MutableArtifact {
+  mcp?: ArtifactRecord["mcp"];
+  mcpOutcome?: ArtifactRecord["mcpOutcome"];
   id: string;
   type:
     | "tool_result"
@@ -228,6 +230,8 @@ function cloneTurn(turn: MutableTurnRecord): TurnRecord {
 function cloneArtifact(artifact: MutableArtifact): ArtifactRecord {
   return {
     ...artifact,
+    mcp: artifact.mcp ? structuredClone(artifact.mcp) : undefined,
+    mcpOutcome: artifact.mcpOutcome ? { ...artifact.mcpOutcome } : undefined,
     content:
       artifact.content instanceof Uint8Array
         ? new Uint8Array(artifact.content)
@@ -274,6 +278,8 @@ function toMutableArtifactRecord(artifact: ArtifactRecord): MutableArtifact {
   return {
     ...artifact,
     id: artifact.id,
+    mcp: artifact.mcp ? structuredClone(artifact.mcp) : undefined,
+    mcpOutcome: artifact.mcpOutcome ? { ...artifact.mcpOutcome } : undefined,
     type: artifact.type,
     mediaType: artifact.mediaType,
     createdAt: artifact.createdAt,
@@ -566,6 +572,8 @@ export class ConversationManager {
       const artifact: MutableArtifact = {
         id: artifactId,
         type: "tool_result",
+        mcp: result.mcp ? structuredClone(result.mcp) : undefined,
+        mcpOutcome: result.mcpOutcome ? { ...result.mcpOutcome } : undefined,
         mediaType,
         createdAt: new Date().toISOString(),
         content: result.rawContent,

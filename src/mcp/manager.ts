@@ -141,7 +141,8 @@ export class McpManager extends McpConnectionManager {
               title: tool.title,
               inputSchema: tool.inputSchema,
             },
-            invoke: (args) => this.executeToolWithStatus(tool.name, args),
+            invoke: (args, context) =>
+              this.executeToolWithStatus(tool.name, args, context),
             validateArguments: (args) =>
               this.validateToolArguments(tool.name, args),
           }),
