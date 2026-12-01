@@ -1128,7 +1128,19 @@ export class Agent {
     }
     if (this.backgroundJobs.runningCount)
       throw new Error("Stop tracked background jobs before /rewind");
-    const paths = store.restore(id);
+    let paths: string[];
+    try {
+      paths = store.restore(id);
+    } catch (error) {
+      this.contextManager.beginUserTurn(
+        `Workspace rewind stopped or partial: ${String(error)}`,
+      );
+      this.contextManager.commitAssistantResponse(
+        "Workspace rewind did not complete; inspect completed and skipped paths before retrying.",
+      );
+      this.writeSessionRecoveryCheckpoint();
+      throw error;
+    }
     this.contextManager.beginUserTurn(
       `Workspace rewind restored: ${paths.join(", ")}. Conversation history was retained.`,
     );
@@ -2880,6 +2892,7 @@ export class Agent {
       try {
         this.openRewind()?.begin();
       } catch (error) {
+        this.rewindStore?.captureFailed(error);
         console.error(`Rewind capture unavailable: ${String(error)}`);
       }
       this.latestForegroundRunId = undefined;
@@ -2915,6 +2928,7 @@ export class Agent {
       try {
         this.rewindStore?.finish();
       } catch (error) {
+        this.rewindStore?.captureFailed(error);
         console.error(`Rewind capture incomplete: ${String(error)}`);
       }
       if (this.recoveryCheckpointRequested) {
@@ -3030,6 +3044,7 @@ export class Agent {
           try {
             this.rewindStore?.checkpoint();
           } catch (error) {
+            this.rewindStore?.captureFailed(error);
             console.error(`Rewind checkpoint incomplete: ${String(error)}`);
           }
           if (

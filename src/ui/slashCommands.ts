@@ -43,7 +43,8 @@ export const SLASH_COMMAND_GROUPS: ReadonlyArray<SlashCommandGroup> = [
       },
       {
         command: "/rewind",
-        description: "Preview and confirm restoring captured workspace changes",
+        description:
+          "Preview and confirm workspace restore; private copies in ~/.propio/sessions/<workspace>/rewind, 50 MB/10 turns; disable runtime.rewind",
       },
       {
         command: "/expand",

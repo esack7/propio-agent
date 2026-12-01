@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { jest } from "@jest/globals";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -66,12 +67,13 @@ describe("private workspace rewind", () => {
     store.begin();
     write("sub/a", "after");
     store.finish();
+    const id = store.preview().id;
     fs.renameSync(path.join(workspace, "sub"), path.join(directory, "outside"));
     fs.symlinkSync(
       path.join(directory, "outside"),
       path.join(workspace, "sub"),
     );
-    expect(() => store.restore(store.preview().id)).toThrow("Symlink");
+    expect(() => store.restore(id)).toThrow("Symlink");
     expect(fs.readFileSync(path.join(directory, "outside/a"), "utf8")).toBe(
       "after",
     );
@@ -81,12 +83,14 @@ describe("private workspace rewind", () => {
     write(".env", "secret");
     const store = WorkspaceRewind.open({
       ...options(),
-      limits: { bytes: 10, file: 5, turns: 2 },
+      limits: { bytes: 10000, file: 5, turns: 2 },
     });
     store.begin();
     write("large", "654321");
     store.finish();
-    expect(store.preview().lines.join("\n")).toContain("INCOMPLETE");
+    expect(store.preview().lines.join("\n")).toContain(
+      "file exceeds 5 byte capture limit",
+    );
     expect(store.preview().lines.join("\n")).toContain(
       "sensitive path excluded",
     );
@@ -96,7 +100,7 @@ describe("private workspace rewind", () => {
     write("b", "same");
     const store = WorkspaceRewind.open({
       ...options(),
-      limits: { bytes: 100, file: 20, turns: 2 },
+      limits: { bytes: 10000, file: 20, turns: 2 },
     });
     store.begin();
     write("a", "second");
@@ -160,17 +164,146 @@ describe("private workspace rewind", () => {
     );
   });
   test("session material budget exhaustion is visible and other owners see no checkpoints", () => {
-    write("a", "12345");
+    write("a", "1".repeat(3000));
     const store = WorkspaceRewind.open({
       ...options(),
-      limits: { bytes: 5, file: 5, turns: 2 },
+      limits: { bytes: 2000, file: 5000, turns: 2 },
     });
     store.begin();
-    write("a", "abcde");
+    write("a", "2".repeat(3000));
     store.finish();
     expect(store.preview().lines.join("\n")).toContain("budget exhausted");
     expect(() =>
       WorkspaceRewind.open({ ...options(), owner: "other" }).preview(),
     ).toThrow("No captured");
+  });
+  test.each(["unignore", "init", "uncache"])(
+    "listing transitions preserve pre-existing files: %s",
+    (transition) => {
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: workspace, stdio: "ignore" });
+      if (transition !== "init") git("init");
+      write("existing", "original");
+      if (transition === "unignore") write(".gitignore", "existing\n");
+      if (transition === "uncache") {
+        git("add", "existing");
+        write(".gitignore", "existing\n");
+      }
+      const store = WorkspaceRewind.open(options());
+      store.begin();
+      if (transition === "init") git("init");
+      if (transition === "unignore") write(".gitignore", "");
+      if (transition === "uncache") git("rm", "--cached", "existing");
+      store.finish();
+      try {
+        store.restore(store.preview().id);
+      } catch {
+        /* Incomplete listings must preserve original bytes. */
+      }
+      expect(fs.readFileSync(path.join(workspace, "existing"), "utf8")).toBe(
+        "original",
+      );
+    },
+  );
+  test("a no-change turn with excluded content does not hide changes", () => {
+    write(".env", "private");
+    write("a", "before");
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    write("a", "after");
+    store.finish();
+    const id = store.preview().id;
+    store.begin();
+    store.finish();
+    expect(store.preview().id).toBe(id);
+  });
+  test("retry after progress persistence failure recognizes an already restored file", () => {
+    write("a", "before");
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    write("a", "after");
+    store.finish();
+    const id = store.preview().id;
+    const target = store as unknown as { save(): void };
+    const original = target.save.bind(store);
+    let calls = 0;
+    jest.spyOn(target, "save").mockImplementation(() => {
+      if (++calls === 2) throw new Error("disk failure");
+      original();
+    });
+    expect(() => store.restore(id)).toThrow("Completed paths");
+    const resumed = WorkspaceRewind.open(options());
+    resumed.restore(id);
+    expect(fs.readFileSync(path.join(workspace, "a"), "utf8")).toBe("before");
+  });
+  test("a symlink introduced after preflight is refused at mutation", () => {
+    fs.mkdirSync(path.join(workspace, "sub"));
+    write("sub/a", "before");
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    write("sub/a", "after");
+    store.finish();
+    const id = store.preview().id;
+    expect(() =>
+      store.restore(id, () => {
+        fs.renameSync(
+          path.join(workspace, "sub"),
+          path.join(directory, "outside"),
+        );
+        fs.symlinkSync(
+          path.join(directory, "outside"),
+          path.join(workspace, "sub"),
+        );
+      }),
+    ).toThrow("Symlink");
+    expect(fs.readFileSync(path.join(directory, "outside/a"), "utf8")).toBe(
+      "after",
+    );
+    expect(store.preview().lines.join("\n")).toContain("INCOMPLETE");
+  });
+  test("exhausted budgets cache unchanged digests while the workspace grows", () => {
+    write("a", "a".repeat(4000));
+    const store = WorkspaceRewind.open({
+      ...options(),
+      limits: { bytes: 2000, file: 5000, turns: 10 },
+    });
+    const read = jest.spyOn(
+      store as unknown as { boundedRead(filename: string): Buffer },
+      "boundedRead",
+    );
+    store.begin();
+    store.checkpoint();
+    store.checkpoint();
+    store.finish();
+    store.begin();
+    store.finish();
+    expect(read).toHaveBeenCalledTimes(1);
+    store.begin();
+    write("b", "b".repeat(4000));
+    store.checkpoint();
+    store.finish();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+  test("tracked sensitive files and ignored files are never copied", () => {
+    execFileSync("git", ["init"], { cwd: workspace, stdio: "ignore" });
+    write(".env", "private");
+    write(".gitignore", "ignored\n");
+    write("ignored", "private");
+    write("a", "before");
+    execFileSync("git", ["add", ".env"], { cwd: workspace });
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    write("a", "after");
+    store.finish();
+    expect(store.preview().lines.join("\n")).toContain(
+      ".env: sensitive path excluded",
+    );
+    store.restore(store.preview().id);
+    expect(fs.readFileSync(path.join(workspace, ".env"), "utf8")).toBe(
+      "private",
+    );
+    expect(fs.readFileSync(path.join(workspace, "ignored"), "utf8")).toBe(
+      "private",
+    );
   });
 });

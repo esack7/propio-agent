@@ -3,7 +3,13 @@ import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { listWorkspaceFiles, sensitivePath } from "./workspace.js";
 
-type FileState = { hash?: string; reason?: string; mode?: number };
+type FileState = {
+  hash?: string;
+  reason?: string;
+  mode?: number;
+  stamp?: string;
+  stored?: boolean;
+};
 type Snapshot = Record<string, FileState>;
 interface Change {
   path: string;
@@ -21,6 +27,7 @@ interface Checkpoint {
   warnings: string[];
 }
 interface Index {
+  failure?: string;
   root: string;
   checkpoints: Checkpoint[];
 }
@@ -49,6 +56,9 @@ export class WorkspaceRewind {
   private index!: Index;
   private baseline?: Snapshot;
   private started = "";
+  private inventory = new Set<string>();
+  private scope = "";
+  private materialBytes = 0;
   private warnings: string[] = [];
   private activeMaterials = new Set<string>();
   private cache = new Map<string, { stamp: string; state: FileState }>();
@@ -92,6 +102,7 @@ export class WorkspaceRewind {
     this.index = fs.existsSync(filename)
       ? (JSON.parse(this.readPrivate(filename).toString()) as Index)
       : { root: this.root, checkpoints: [] };
+    this.materialBytes = this.usage();
     if (this.index.root !== this.root)
       throw new Error("Rewind workspace identity mismatch");
   }
@@ -110,7 +121,12 @@ export class WorkspaceRewind {
   }
   private save(): void {
     const tmp = path.join(this.directory, `${randomUUID()}.tmp`);
-    fs.writeFileSync(tmp, JSON.stringify(this.index), {
+    const encoded = JSON.stringify(this.index);
+    if (Buffer.byteLength(encoded) + this.materialBytes > this.limits.bytes)
+      throw new Error(
+        "Session storage budget exhausted by checkpoint metadata",
+      );
+    fs.writeFileSync(tmp, encoded, {
       mode: 0o600,
       flag: "wx",
     });
@@ -121,6 +137,12 @@ export class WorkspaceRewind {
       fs.closeSync(fd);
     }
     fs.renameSync(tmp, path.join(this.directory, "index.json"));
+    const directoryFd = fs.openSync(this.directory, fs.constants.O_RDONLY);
+    try {
+      fs.fsyncSync(directoryFd);
+    } finally {
+      fs.closeSync(directoryFd);
+    }
   }
   private material(hash: string): string {
     if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error("Invalid rewind digest");
@@ -164,9 +186,13 @@ export class WorkspaceRewind {
       this.retainCheckpoint(checkpoint, retain);
     for (const state of Object.values(this.baseline ?? {})) retain(state);
     for (const hash of this.activeMaterials) live.add(hash);
+    for (const cached of this.cache.values())
+      if (cached.state.stored) retain(cached.state);
     for (const name of fs.readdirSync(this.directory))
-      if (/^[a-f0-9]{64}$/.test(name) && !live.has(name))
+      if (/^[a-f0-9]{64}$/.test(name) && !live.has(name)) {
+        this.materialBytes -= fs.lstatSync(this.material(name)).size;
         fs.unlinkSync(this.material(name));
+      }
   }
   private retainCheckpoint(
     checkpoint: Checkpoint,
@@ -176,13 +202,17 @@ export class WorkspaceRewind {
       for (const state of Object.values(snapshot)) retain(state);
     for (const change of checkpoint.changes) {
       retain(change.before);
-      retain(change.after);
     }
   }
   private cachedFile(relative: string, stamp: string): FileState | undefined {
     const cached = this.cache.get(relative);
     if (cached?.stamp !== stamp) return undefined;
-    if (!cached.state.hash) return undefined;
+    if (!cached.state.hash) return cached.state;
+    if (!cached.state.stored) {
+      if (!this.baseline && this.makeRoom(Number(stamp.split(":")[0])))
+        return undefined;
+      return cached.state;
+    }
     return fs.existsSync(this.material(cached.state.hash))
       ? cached.state
       : undefined;
@@ -193,14 +223,20 @@ export class WorkspaceRewind {
       const filename = this.safe(relative);
       const stat = fs.lstatSync(filename, { bigint: true });
       if (!stat.isFile()) return { reason: "not a regular file" };
-      if (stat.size > BigInt(this.limits.file))
-        return { reason: "file exceeds 5 MB capture limit" };
       const stamp = `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+      if (stat.size > BigInt(this.limits.file))
+        return {
+          reason: `file exceeds ${this.limits.file} byte capture limit`,
+          stamp,
+        };
       const cached = this.cachedFile(relative, stamp);
       if (cached) return cached;
       return this.storeFile(relative, filename, stat, stamp);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.cache.delete(relative);
+        return undefined;
+      }
       return { reason: `capture failed: ${String(error)}` };
     }
   }
@@ -210,7 +246,9 @@ export class WorkspaceRewind {
       fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
     );
     try {
-      const buffer = Buffer.alloc(this.limits.file + 1);
+      const buffer = Buffer.alloc(
+        Math.min(Number(fs.fstatSync(fd).size) + 1, this.limits.file + 1),
+      );
       const count = fs.readSync(fd, buffer, 0, buffer.length, 0);
       if (count > this.limits.file)
         throw new Error("File exceeds capture limit");
@@ -220,17 +258,15 @@ export class WorkspaceRewind {
     }
   }
   private makeRoom(bytes: number): boolean {
-    while (this.usage() + bytes > this.limits.bytes) {
-      const index = this.index.checkpoints.findIndex(
-        (checkpoint) => !checkpoint.restoring,
-      );
-      if (index < 0) return false;
-      this.index.checkpoints.splice(index, 1);
-      this.save();
-      this.collect();
-    }
-    return true;
+    // Do not destroy retained checkpoints for an allocation that may never fit.
+    return (
+      this.materialBytes +
+        bytes +
+        Buffer.byteLength(JSON.stringify(this.index)) <=
+      this.limits.bytes
+    );
   }
+
   private storeFile(
     relative: string,
     filename: string,
@@ -239,29 +275,43 @@ export class WorkspaceRewind {
   ): FileState {
     const bytes = this.boundedRead(filename);
     const hash = digest(bytes);
-    if (!fs.existsSync(this.material(hash))) {
-      if (!this.makeRoom(bytes.length))
-        return { reason: "session storage budget exhausted" };
+    const stored =
+      fs.existsSync(this.material(hash)) ||
+      (!!this.baseline ? false : this.makeRoom(bytes.length));
+    if (stored && !fs.existsSync(this.material(hash))) {
       fs.writeFileSync(this.material(hash), bytes, { mode: 0o600, flag: "wx" });
+      const fd = fs.openSync(this.material(hash), "r");
+      try {
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      this.materialBytes += bytes.length;
     }
-    const state = { hash, mode: Number(stat.mode) & 0o777 };
+    const state = { hash, stored, mode: Number(stat.mode) & 0o777 };
     this.cache.set(relative, { stamp, state });
     return state;
   }
   private snapshot(): Snapshot {
     const snapshot: Snapshot = Object.create(null) as Snapshot;
     const listed = listWorkspaceFiles(this.root);
-    this.warnings.push(
-      "Ignored files and build directories are outside capture coverage.",
-    );
+    this.scope = listed.scope;
     for (const relative of listed.paths) {
       const state = this.captureFile(relative);
       if (state) snapshot[relative] = state;
-      if (state?.hash) this.activeMaterials.add(state.hash);
+      if (state?.hash && state.stored) this.activeMaterials.add(state.hash);
       if (state?.reason)
         this.warnings.push(`INCOMPLETE: ${relative}: ${state.reason}`);
     }
     return snapshot;
+  }
+  captureFailed(error: unknown): void {
+    this.index.failure = `INCOMPLETE: latest turn capture failed: ${String(error)}. An older checkpoint may be shown.`;
+    try {
+      this.save();
+    } catch {
+      /* Retain the warning in memory if storage failed. */
+    }
   }
   begin(): void {
     this.warnings = [];
@@ -281,6 +331,19 @@ export class WorkspaceRewind {
     this.collect();
     this.save();
     this.started = new Date().toISOString();
+    this.inventory.clear();
+    const visit = (directory: string) => {
+      for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        const filename = path.join(directory, entry.name);
+        this.inventory.add(path.relative(this.root, filename));
+        if (
+          entry.isDirectory() &&
+          ![".git", "node_modules", "dist", "coverage"].includes(entry.name)
+        )
+          visit(filename);
+      }
+    };
+    visit(this.root);
     this.baseline = this.snapshot();
   }
   checkpoint(): void {
@@ -288,23 +351,50 @@ export class WorkspaceRewind {
   }
   finish(): void {
     if (!this.baseline) return;
+    const baselineScope = this.scope;
     const after = this.snapshot();
     const changes: Change[] = [];
     for (const relative of new Set([
       ...Object.keys(this.baseline),
       ...Object.keys(after),
     ])) {
-      const before = this.baseline[relative],
-        final = after[relative];
-      if (JSON.stringify(before) !== JSON.stringify(final))
+      let before = this.baseline[relative];
+      let final = after[relative];
+      if (
+        !before &&
+        (this.inventory.has(relative) ||
+          baselineScope !== this.scope ||
+          relative
+            .split(path.sep)
+            .some((part) =>
+              [".git", "node_modules", "dist", "coverage"].includes(part),
+            ))
+      )
+        before = {
+          reason: "baseline absence unproven; listing coverage changed",
+        };
+      if (!final) final = this.captureFile(relative);
+      const changed =
+        before?.hash !== final?.hash ||
+        before?.stamp !== final?.stamp ||
+        before?.reason !== final?.reason;
+      if (changed) {
+        if (before?.hash && before.stored === false)
+          before = {
+            ...before,
+            reason:
+              "session storage budget exhausted; before-image unavailable",
+          };
         changes.push({ path: relative, before, after: final });
+      }
     }
+
     this.index.checkpoints.push({
       id: randomUUID(),
       started: this.started,
       ended: new Date().toISOString(),
       changes,
-      snapshots: [this.baseline, after],
+
       warnings: [...new Set(this.warnings)],
     });
     this.baseline = undefined;
@@ -315,24 +405,26 @@ export class WorkspaceRewind {
   preview(): { id: string; lines: string[]; paths: string[] } {
     const checkpoint = [...this.index.checkpoints]
       .reverse()
-      .find(
-        (item) =>
-          item.changes.length ||
-          item.warnings.some((warning) => warning.startsWith("INCOMPLETE:")),
-      );
+      .find((item) => item.changes.length);
     if (!checkpoint)
       throw new Error(
-        "No captured workspace changes. Enable runtime.rewind and complete a turn first.",
+        this.index.failure ??
+          "No captured workspace changes. Enable runtime.rewind and complete a turn first.",
       );
     return {
       id: checkpoint.id,
-      paths: checkpoint.changes
-        .filter(pendingChange)
-        .map((change) => this.safe(change.path)),
+      paths: checkpoint.changes.filter(pendingChange).flatMap((change) => {
+        try {
+          return [this.safe(change.path)];
+        } catch {
+          return [];
+        }
+      }),
       lines: [
         `Capture window: ${checkpoint.started} through ${checkpoint.ended}`,
         "External editor changes within this window may be included. External writes can race the final digest check and replacement.",
         "INCOMPLETE coverage: ignored and excluded content cannot be restored.",
+        ...(this.index.failure ? [this.index.failure] : []),
         ...checkpoint.warnings,
         ...checkpoint.changes.map((change) => this.previewChange(change)),
       ],
@@ -341,6 +433,7 @@ export class WorkspaceRewind {
   private previewChange(change: Change): string {
     const line = previewLine(change);
     try {
+      this.safe(change.path);
       this.validateMaterial(change.before);
       return line;
     } catch (error) {
@@ -393,6 +486,7 @@ export class WorkspaceRewind {
           mode: change.before?.mode ?? 0o600,
           flag: "wx",
         });
+        fs.chmodSync(tmp, change.before?.mode ?? 0o600);
         this.validate(change);
         fs.renameSync(tmp, filename);
       } finally {
@@ -406,6 +500,15 @@ export class WorkspaceRewind {
   restore(id: string, beforeMutation?: () => void): string[] {
     const checkpoint = this.index.checkpoints.find((item) => item.id === id);
     if (!checkpoint) throw new Error("Stale rewind preview; preview again");
+    if (checkpoint.restoring) {
+      for (const change of checkpoint.changes.filter(pendingChange)) {
+        if (
+          this.currentDigest(this.safe(change.path), change.path) ===
+          change.before?.hash
+        )
+          change.done = true;
+      }
+    }
     const pending = checkpoint.changes.filter(pendingChange);
     for (const change of pending) this.validate(change);
     checkpoint.restoring = true;
@@ -426,6 +529,11 @@ export class WorkspaceRewind {
         `Rewind stopped: ${String(error)}. Completed paths: ${JSON.stringify(completed)}. Retry /rewind after resolving the conflict.`,
       );
     }
+    const skipped = checkpoint.changes.filter((change) => incomplete(change));
+    if (skipped.length)
+      throw new Error(
+        `Rewind partial. Completed paths: ${JSON.stringify(completed)}. Skipped paths: ${skipped.map((change) => change.path).join(", ")}; incomplete capture cannot be restored.`,
+      );
     this.index.checkpoints = this.index.checkpoints.filter(
       (item) => item !== checkpoint,
     );
