@@ -409,7 +409,11 @@ export class McpConnectionManager {
     const key = JSON.stringify([name, config.url]);
     let adapter = this.oauthAdapters.get(key);
     if (!adapter) {
-      adapter = new ScopedMcpOAuth(this.oauth, name, config.url);
+      adapter = new ScopedMcpOAuth(
+        { ...this.oauth, owner: this.oauthOwner(name, this.oauth.owner) },
+        name,
+        config.url,
+      );
       this.oauthAdapters.set(key, adapter);
     }
     return adapter;
@@ -495,6 +499,55 @@ export class McpConnectionManager {
     return { client, transport };
   }
 
+  protected oauthOwner(_name: string, owner: string): string {
+    return owner;
+  }
+
+  protected async beforeConnect(_name: string): Promise<void> {}
+
+  protected async activateServer(
+    name: string,
+    enabled: boolean,
+  ): Promise<McpServerSummary> {
+    this.assertOpen();
+    this.config = validateMcpConfig({
+      mcpServers: {
+        ...this.config.mcpServers,
+        [name]: { ...this.getServerConfig(name), enabled },
+      },
+    });
+    const runtime = this.getRuntime(name);
+    runtime.enabled = enabled;
+    if (enabled) await this.connectServer(name);
+    else {
+      runtime.connectionId++;
+      runtime.status = "disabled";
+      runtime.lastError = undefined;
+      runtime.tools = [];
+      runtime.remoteTools = [];
+      await this.disposeRuntimeConnection(runtime);
+    }
+    return this.getServerSummaries().find((server) => server.name === name)!;
+  }
+
+  private async validateConnectionActivation(
+    name: string,
+    runtime: McpServerRuntime,
+    config: McpServerConfigEntry,
+    connectionId: number,
+  ): Promise<boolean> {
+    try {
+      await this.beforeConnect(name);
+    } catch (error) {
+      if (runtime.connectionId === connectionId) {
+        runtime.status = "failed";
+        runtime.lastError = connectionError(config, error);
+      }
+      return false;
+    }
+    return runtime.connectionId === connectionId && !this.closed;
+  }
+
   private async connectServer(name: string): Promise<void> {
     await this.clearingCredentials.get(name);
     const runtime = this.getRuntime(name);
@@ -515,6 +568,15 @@ export class McpConnectionManager {
       return;
     }
 
+    if (
+      !(await this.validateConnectionActivation(
+        name,
+        runtime,
+        config,
+        connectionId,
+      ))
+    )
+      return;
     runtime.status = "pending";
 
     const { client, transport } = this.createConnection(
@@ -960,7 +1022,7 @@ export class McpConnectionManager {
       await this.disposeRuntimeConnection(runtime);
     } finally {
       await this.oauth.store.clear({
-        owner: this.oauth.owner,
+        owner: this.oauthOwner(name, this.oauth.owner),
         serverName: name,
         resource: config.url,
       });

@@ -320,7 +320,12 @@ it("uses a scoped lifetime broker returning only access tokens and sanitized fai
 });
 
 it("excludes production and POC credentials from the sandbox configuration view", async () => {
-  for (const part of ["auth/openai", "poc/openai-subscription", "mcp-auth"]) {
+  for (const part of [
+    "auth/openai",
+    "poc/openai-subscription",
+    "mcp-auth",
+    "mcp-trust",
+  ]) {
     await mkdir(join(directory, part), { recursive: true });
     await writeFile(join(directory, part, "token.json"), "secret-sentinel");
   }
@@ -333,6 +338,7 @@ it("excludes production and POC credentials from the sandbox configuration view"
   try {
     expect(await readdir(view)).not.toContain("poc");
     expect(await readdir(view)).not.toContain("mcp-auth");
+    expect(await readdir(view)).not.toContain("mcp-trust");
     expect(await readdir(view)).not.toContain("secret-alias");
     expect(await readdir(join(view, "auth"))).not.toContain("openai");
   } finally {

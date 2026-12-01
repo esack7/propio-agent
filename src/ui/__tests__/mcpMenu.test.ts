@@ -1,6 +1,36 @@
 import { handleMcpCommand } from "../mcpMenu.js";
 
 describe("mcpMenu", () => {
+  it("accepts spaced trust names and reports connection failure", async () => {
+    const messages: string[] = [];
+    const trustMcpServer = jest.fn().mockResolvedValue({
+      status: "failed",
+      lastError: "definition changed; restart and review",
+    });
+    const untrustMcpServer = jest
+      .fn()
+      .mockResolvedValue({ status: "disabled" });
+    const agent = {
+      getMcpServerDetail: () => null,
+      trustMcpServer,
+      untrustMcpServer,
+    };
+    await handleMcpCommand(
+      "/mcp trust My Server --once",
+      agent as never,
+      createUi(messages),
+    );
+    expect(trustMcpServer).toHaveBeenCalledWith("My Server", false);
+    expect(messages.join("\n")).toContain("restart and review");
+    expect(messages.join("\n")).not.toContain("connection trusted");
+    await handleMcpCommand(
+      "/mcp untrust My Server",
+      agent as never,
+      createUi(messages),
+    );
+    expect(untrustMcpServer).toHaveBeenCalledWith("My Server");
+  });
+
   it("reports reconnect failures as errors", async () => {
     const messages: string[] = [];
     const agent = {

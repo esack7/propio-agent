@@ -12,7 +12,7 @@ import type { TerminalUi } from "./terminal.js";
 function formatSummary(summary: McpServerSummary): string {
   const state = `${summary.enabled ? "enabled" : "disabled"} / ${summary.status}`;
   const toolLabel = `${summary.toolCount} tool${summary.toolCount === 1 ? "" : "s"}`;
-  return `${state} - ${toolLabel}`;
+  return `${state} - ${toolLabel}${summary.trustRequired ? " - trust required" : ""}`;
 }
 
 function formatActionFailure(
@@ -80,12 +80,42 @@ function renderConnectionDetail(
   else {
     ui.info(`Command: ${detail.command}`);
     ui.info(
-      `Args: ${detail.args.length > 0 ? detail.args.join(" ") : "(none)"}`,
+      `Args: ${detail.args.length > 0 ? JSON.stringify(detail.args) : "(none)"}`,
     );
     ui.info(
       `Env keys: ${detail.envKeys.length > 0 ? detail.envKeys.join(", ") : "(none)"}`,
     );
   }
+}
+
+function renderTrustDetail(
+  ui: Pick<TerminalUi, "info">,
+  detail: McpServerDetail,
+): void {
+  if (detail.preferredEnabled !== undefined)
+    ui.info(
+      `Preference: ${detail.preferredEnabled ? "enabled" : "disabled"}; ${detail.trusted ? "trusted" : "inactive pending trust"}`,
+    );
+  if (detail.origins?.length)
+    ui.info(`Sources: ${detail.origins.join(" → ")} (last wins)`);
+  if (detail.workspace)
+    ui.info(
+      `Workspace: ${detail.workspace}; trust: ${detail.trusted ? "granted" : "required"}`,
+    );
+}
+
+function renderActivationDetail(
+  ui: Pick<TerminalUi, "info">,
+  detail: McpServerDetail,
+): void {
+  renderTrustDetail(ui, detail);
+  if (detail.cwd) ui.info(`Cwd: ${detail.cwd}`);
+  if (detail.transport !== "streamable-http")
+    ui.info(
+      "Environment: runtime allowlist plus configured overrides (values hidden)",
+    );
+  if (detail.filters)
+    ui.info(`Tool filters: ${JSON.stringify(detail.filters)}`);
 }
 
 function renderDetail(
@@ -96,12 +126,7 @@ function renderDetail(
   ui.info(
     `State: ${detail.enabled ? "enabled" : "disabled"} / ${detail.status}`,
   );
-  if (detail.preferredEnabled !== undefined)
-    ui.info(
-      `Preference: ${detail.preferredEnabled ? "enabled" : "disabled"}; inactive pending trust`,
-    );
-  if (detail.origins?.length)
-    ui.info(`Sources: ${detail.origins.join(" → ")} (last wins)`);
+  renderActivationDetail(ui, detail);
   renderConnectionDetail(ui, detail);
 
   if (detail.instructions) {
@@ -147,6 +172,8 @@ type McpAgent = Pick<
   | "getMcpServerDetail"
   | "listMcpTools"
   | "reconnectMcpServer"
+  | "trustMcpServer"
+  | "untrustMcpServer"
   | "setMcpServerEnabled"
   | "loginMcpServer"
   | "logoutMcpServer"
@@ -211,6 +238,20 @@ function renderToggleResult(
   else ui.error(formatActionFailure(label, summary));
 }
 
+function renderProjectToggleResult(
+  summary: McpServerSummary,
+  enabling: boolean,
+  ui: McpUi,
+): void {
+  if (enabling && summary.status === "failed") {
+    renderToggleResult(summary, enabling, ui);
+    return;
+  }
+  ui.success(
+    `Saved ${enabling ? "enabled" : "disabled"} preference for ${summary.name}; ${summary.trustRequired ? "inactive pending trust" : "connection trust is separate"}.`,
+  );
+}
+
 async function handleMcpEnableDisable(
   subcommand: "enable" | "disable",
   rest: string,
@@ -225,9 +266,7 @@ async function handleMcpEnableDisable(
   try {
     const summary = await agent.setMcpServerEnabled(rest, enabling);
     if (agent.getMcpServerDetail(rest)?.preferredEnabled !== undefined) {
-      ui.success(
-        `Saved ${enabling ? "enabled" : "disabled"} preference for ${summary.name}; inactive pending trust.`,
-      );
+      renderProjectToggleResult(summary, enabling, ui);
       return;
     }
     renderToggleResult(summary, enabling, ui);
@@ -281,6 +320,49 @@ async function handleMcpAuthorization(
   }
 }
 
+async function activateReviewedProject(
+  name: string,
+  choice: string | undefined,
+  agent: McpAgent,
+  ui: McpUi,
+): Promise<void> {
+  handleMcpGet(name, agent, ui);
+  if (choice !== "--once" && choice !== "--persist") {
+    ui.command(
+      "Review the effective operation above, then /mcp trust <server> --once or --persist",
+    );
+    return;
+  }
+  const summary = await agent.trustMcpServer(name, choice === "--persist");
+  if (summary.status === "failed") {
+    ui.error(summary.lastError ?? "Project MCP connection failed");
+    return;
+  }
+  ui.success("Project MCP connection trusted; tool permissions still apply");
+}
+
+async function handleMcpTrust(
+  subcommand: string,
+  rest: string,
+  agent: McpAgent,
+  ui: McpUi,
+): Promise<void> {
+  const match = rest.match(/^(.*?)\s+(--once|--persist)$/);
+  const name = match ? match[1].trim() : rest.trim();
+  const choice = match?.[2];
+  try {
+    if (!name) throw new Error("Select a server");
+    if (subcommand === "untrust") {
+      await agent.untrustMcpServer(name);
+      ui.success("Project MCP trust revoked");
+    } else {
+      await activateReviewedProject(name, choice, agent, ui);
+    }
+  } catch (error) {
+    ui.error(error instanceof Error ? error.message : "MCP trust failed");
+  }
+}
+
 export async function handleMcpCommand(
   input: string,
   agent: McpAgent,
@@ -298,6 +380,8 @@ export async function handleMcpCommand(
 
   if (subcommand === "" || subcommand === "list") {
     renderSummaries(ui, agent.getMcpServerSummaries());
+  } else if (subcommand === "trust" || subcommand === "untrust") {
+    await handleMcpTrust(subcommand, rest, agent, ui);
   } else if (subcommand === "get") {
     handleMcpGet(rest, agent, ui);
   } else if (subcommand === "tools") {
@@ -313,7 +397,7 @@ export async function handleMcpCommand(
       `Unknown /mcp subcommand: "${subcommand}${rest ? ` ${rest}` : ""}"`,
     );
     ui.command(
-      "Usage: /mcp [list | get <server> | tools [server] | reconnect <server> | enable <server> | disable <server> | login <server> | logout <server>]",
+      "Usage: /mcp [trust <server> [--once | --persist] | untrust <server> | list | get <server> | tools [server] | reconnect <server> | enable <server> | disable <server> | login <server> | logout <server>]",
     );
   }
   ui.command("");
