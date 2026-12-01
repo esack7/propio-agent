@@ -2293,8 +2293,9 @@ node benchmarks/outcomes/report.mjs run /tmp/cache-live-outcomes.json 2 --provid
 Operational startup validates user/project settings, skill roots and the existing user
 MCP file before provider authentication, first-run setup, model requests or MCP
 startup. Help, version and offline trace commands remain independent of settings,
-including through the sandbox launcher. No repository-supplied MCP command is
-activated: project MCP definitions, trust and activation belong to Phase 12.
+including through the sandbox launcher. Project MCP definitions in tracked settings are validated and listed but remain
+inactive pending trust support. See [project configuration](docs/configuration-consumers.md)
+for precedence and private workspace-scoped toggle preferences.
 
 Agent-core migration: custom `AgentContextStore.recordToolResults` implementations
 must upsert by `toolCallId`, keeping exactly one result per call, and render results
@@ -2341,3 +2342,31 @@ interactive sessions and is independent of tracing. Private copies survive
 save/resume. Set user `runtime.rewind` to `false` to disable; noninteractive runs
 require explicit opt-in. See [rewind configuration and limitations](docs/configuration-consumers.md#workspace-rewind)
 for storage, retention, exclusions, conflicts and external-writer races.
+
+### Project MCP definitions (inactive preview)
+
+Tracked `.propio/settings.json` may declare servers using the same entry schema:
+
+```json
+{
+  "mcp": { "mcpServers": { "docs": { "command": "docs-server", "cwd": ".." } } }
+}
+```
+
+Every source is validated, including shadowed and disabled definitions. Relative
+cwd resolves from the declaring file and project cwd must stay inside the
+canonical workspace. Distinct names merge; an exact user name in `~/.propio/mcp.json`
+replaces the entire project entry. Normalized-name collisions fail startup.
+`/mcp get` shows logical sources in precedence order. Environment values are
+excluded from provenance and validation diagnostics. Project entries support
+literal environment strings; keep credentials in user-owned configuration.
+
+Project definitions remain inactive until the project trust workflow is implemented.
+Enable/disable saves only a private preference under
+`~/.propio/mcp-overrides/<workspace-identity>/<definition-identity>.json`.
+These private identities include the effective definition, so changed definitions
+use a new preference. Enable does not authorize a connection. Reconnect and login
+cannot activate these records. User-server toggles still update user `mcp.json`.
+Neither toggle writes project settings, credentials, permission rules or trust.
+Sandbox preference writes must be made on the host. Existing configuration files
+need no migration.

@@ -36,7 +36,6 @@ it.each([
   },
 );
 it.each([
-  { mcp: {} },
   { runtime: { traceCaptureLevel: "full" } },
   { permissions: { allow: [] } },
   { permissions: { preset: "bypass" } },

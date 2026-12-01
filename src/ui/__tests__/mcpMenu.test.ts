@@ -173,3 +173,32 @@ test.each(["login", "logout", "reconnect", "enable"])(
     );
   },
 );
+
+it("escapes checked-in MCP display fields and origins", async () => {
+  const messages: string[] = [];
+  const unsafe = "repo\x1b[2J\u202e";
+  const detail = {
+    name: unsafe,
+    command: unsafe,
+    args: [unsafe],
+    envKeys: [unsafe],
+    origins: ["project settings", unsafe],
+    enabled: false,
+    status: "disabled",
+    toolCount: 0,
+    tools: [],
+    preferredEnabled: true,
+  };
+  const agent = {
+    getMcpServerSummaries: () => [detail],
+    getMcpServerDetail: () => detail,
+  };
+  await handleMcpCommand("/mcp list", agent as never, createUi(messages));
+  await handleMcpCommand("/mcp get repo", agent as never, createUi(messages));
+  const output = messages.join("\n");
+  expect(output).not.toContain("\x1b");
+  expect(output).not.toContain("\u202e");
+  expect(output).toContain("repo\\x1b[2J\\u202e");
+  expect(output).toContain("Sources: project settings");
+  expect(output).toContain("inactive pending trust");
+});

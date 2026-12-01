@@ -1,3 +1,7 @@
+import {
+  persistProjectMcpToggle,
+  type McpSourceRecord,
+} from "../config/projectMcp.js";
 import { loadMcpExecutionContexts } from "./executionContext.js";
 import type { ChatTool } from "@propio-ai/providers";
 import { McpConnectionManager } from "./connectionManager.js";
@@ -24,6 +28,7 @@ export function isMcpLoginActive(): boolean {
 }
 
 interface McpManagerOptions {
+  sourceRecords?: Record<string, McpSourceRecord>;
   workspace?: string;
   openBrowser?: (url: string) => Promise<void>;
   credentialStore?: McpCredentialStore;
@@ -37,6 +42,7 @@ interface McpManagerOptions {
 
 /** Propio configuration and executable-tool adapter. */
 export class McpManager extends McpConnectionManager {
+  private readonly sourceRecords: Record<string, McpSourceRecord>;
   private readonly credentialStore: McpCredentialStore;
   private readonly openBrowser?: (url: string) => Promise<void>;
   private catalogVersion?: string;
@@ -78,14 +84,60 @@ export class McpManager extends McpConnectionManager {
         );
       },
     });
+    this.sourceRecords = { ...options.sourceRecords };
     this.openBrowser = options.openBrowser;
     this.credentialStore = credentialStore;
+  }
+
+  override async setServerEnabled(
+    name: string,
+    enabled: boolean,
+  ): Promise<McpServerSummary> {
+    const record = this.sourceRecords[name];
+    if (record?.scope !== "project")
+      return super.setServerEnabled(name, enabled);
+    persistProjectMcpToggle(record, enabled);
+    this.sourceRecords[name] = { ...record, preferredEnabled: enabled };
+    return this.getServerSummaries().find((server) => server.name === name)!;
+  }
+
+  override async reconnectServer(name: string): Promise<McpServerSummary> {
+    if (this.sourceRecords[name]?.scope === "project")
+      throw new McpAuthorizationError(
+        "Project MCP reconnect is unavailable pending trust",
+      );
+    return super.reconnectServer(name);
+  }
+
+  override getServerDetail(name: string) {
+    const detail = super.getServerDetail(name);
+    return detail
+      ? {
+          ...detail,
+          origins: this.sourceRecords[name]?.origins,
+          preferredEnabled: this.sourceRecords[name]?.preferredEnabled,
+        }
+      : detail;
+  }
+
+  override async loginServer(
+    ...args: Parameters<McpConnectionManager["loginServer"]>
+  ): Promise<McpServerSummary> {
+    if (this.sourceRecords[args[0]]?.scope === "project")
+      throw new McpAuthorizationError(
+        "Project MCP definitions require trust before sign-in",
+      );
+    return super.loginServer(...args);
   }
 
   private assertHttpServer(name: string): void {
     if (resolveSettingsLocation().sandbox)
       throw new McpAuthorizationError(
         "MCP login and logout are unavailable in sandbox mode; run /mcp login <server> or /mcp logout <server> on the host",
+      );
+    if (this.sourceRecords[name]?.scope === "project")
+      throw new McpAuthorizationError(
+        "Project MCP definitions require trust before sign-in",
       );
     const detail = this.getServerDetail(name);
     if (!detail)

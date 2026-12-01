@@ -11,6 +11,7 @@ export function loadMcpExecutionContexts(
   config: McpConfigFile,
   configPath: string,
   workspace: string,
+  fieldPrefix = "",
 ): Record<string, McpExecutionContext> {
   const contexts: Record<string, McpExecutionContext> = {};
   for (const [name, entry] of Object.entries(config.mcpServers ?? {})) {
@@ -29,14 +30,19 @@ export function loadMcpExecutionContexts(
         : path.resolve(declaringDirectory, entry.cwd);
     const mapped = sandboxSkillRoot(resolved);
     contexts[name] = {
-      cwd: validateCwd(mapped, configPath, name),
+      cwd: validateCwd(mapped, configPath, name, fieldPrefix),
       env: getDefaultEnvironment(),
     };
   }
   return contexts;
 }
 
-function validateCwd(mapped: string, configPath: string, name: string): string {
+function validateCwd(
+  mapped: string,
+  configPath: string,
+  name: string,
+  fieldPrefix: string,
+): string {
   const sandbox = process.env.IS_SANDBOX === "true";
   try {
     const cwd = fs.realpathSync(mapped);
@@ -46,7 +52,7 @@ function validateCwd(mapped: string, configPath: string, name: string): string {
   } catch {
     throw new ConfigurationError(
       configPath,
-      `/mcpServers/${name.replace(/~/g, "~0").replace(/\//g, "~1")}/cwd`,
+      `${fieldPrefix}/mcpServers/${name.replace(/~/g, "~0").replace(/\//g, "~1")}/cwd`,
       sandbox
         ? "cwd is unavailable or outside supported mounts; use an existing container-visible directory"
         : "cwd is unavailable; use an existing directory",
