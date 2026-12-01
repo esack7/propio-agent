@@ -1368,6 +1368,18 @@ export class Agent {
           ),
       );
     }
+    // Registry tools have their own validation and admission, including public
+    // MCP adapters registered by an embedding host.
+    if (this.toolRegistry.hasTool(name))
+      return this.authorizeCommandExecution(
+        name,
+        args,
+        scope,
+        toolCallId,
+        signal,
+        display,
+        beforeApproval,
+      );
     // An approval reviews one exact catalog generation. A replacement descriptor
     // requires current validation and a fresh policy decision before dispatch.
     for (;;) {
