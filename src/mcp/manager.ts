@@ -224,8 +224,7 @@ export class McpManager extends McpConnectionManager {
     return {
       ...detail,
       url:
-        scope === "project" &&
-        definition?.transport === "streamable-http"
+        scope === "project" && definition?.transport === "streamable-http"
           ? definition.url
           : detail.url,
       filters: definition?.tools,
