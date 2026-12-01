@@ -753,6 +753,35 @@ describe("private workspace rewind", () => {
     await agent.streamChat(userSubmission("change it"), () => {});
     return { agent, agentOptions };
   }
+  test("storage exclusions resolve linked ancestors before storage exists", () => {
+    const linkedWorkspace = path.join(directory, "linked-workspace");
+    fs.symlinkSync(workspace, linkedWorkspace);
+    const sessionsDir = path.join(linkedWorkspace, "host", "sessions");
+    const rewindDirectory = path.join(linkedWorkspace, "host", "rewind");
+    write("dirty", "original");
+    const store = WorkspaceRewind.open({
+      ...options(),
+      directory: rewindDirectory,
+      excludedDirectories: [sessionsDir],
+    });
+    store.begin();
+    fs.mkdirSync(sessionsDir, { recursive: true });
+    const journal = path.join(sessionsDir, "journal");
+    fs.writeFileSync(journal, "private session data");
+    write("dirty", "changed");
+    store.finish();
+    fs.appendFileSync(journal, "later activity");
+    expect(store.preview().paths).toEqual([
+      path.join(fs.realpathSync(workspace), "dirty"),
+    ]);
+    expect(store.restore(store.preview().id)).toEqual(["dirty"]);
+    expect(fs.readFileSync(journal, "utf8")).toBe(
+      "private session datalater activity",
+    );
+    expect(fs.readFileSync(path.join(workspace, "dirty"), "utf8")).toBe(
+      "original",
+    );
+  });
   test("Agent excludes its session and rewind storage inside the workspace", async () => {
     write("dirty", "original dirty bytes");
     const sessionsDir = path.join(workspace, "sessions");
@@ -771,7 +800,9 @@ describe("private workspace rewind", () => {
       await agent.streamChat(userSubmission("change it"), () => {});
       fs.appendFileSync(journal, "later journal activity");
       const preview = agent.previewRewind();
-      expect(preview.paths).toEqual([path.join(workspace, "dirty")]);
+      expect(preview.paths).toEqual([
+        path.join(fs.realpathSync(workspace), "dirty"),
+      ]);
       expect(preview.lines.join("\n")).toContain("storage is excluded");
       await rewindCommand(agent, true);
       expect(fs.readFileSync(path.join(workspace, "dirty"), "utf8")).toBe(

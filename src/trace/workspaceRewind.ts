@@ -73,6 +73,19 @@ function previewLine(change: Change): string {
   return `${changeLabel(change)}: ${change.path}${reason ? ` — INCOMPLETE: ${reason}` : ""}`;
 }
 
+/** Resolve existing ancestors without requiring host storage to exist yet. */
+function canonicalStoragePath(directory: string): string {
+  const absolute = path.resolve(directory);
+  try {
+    return fs.realpathSync(absolute);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    const parent = path.dirname(absolute);
+    if (parent === absolute) throw error;
+    return path.join(canonicalStoragePath(parent), path.basename(absolute));
+  }
+}
+
 /** A sequential-writer private store. Construction is inert; the host explicitly opens it. */
 export class WorkspaceRewind {
   private index!: Index;
@@ -113,8 +126,11 @@ export class WorkspaceRewind {
         file: 5 * 1024 * 1024,
         turns: 10,
       },
-      [options.directory, ...(options.excludedDirectories ?? [])].map(
-        (directory) => path.resolve(directory),
+      [options.directory, ...(options.excludedDirectories ?? [])].flatMap(
+        (directory) => [
+          path.resolve(directory),
+          canonicalStoragePath(directory),
+        ],
       ),
     );
     fs.mkdirSync(options.directory, { recursive: true, mode: 0o700 });
