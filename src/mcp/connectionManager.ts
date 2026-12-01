@@ -793,7 +793,6 @@ export class McpConnectionManager {
       runtime.transport = transport;
       if (client.getServerCapabilities()?.resources?.listChanged) {
         client.setNotificationHandler(
-          PromptListChangedNotificationSchema,
           ResourceListChangedNotificationSchema,
           () => {
             if (

@@ -49,7 +49,7 @@ export async function requestPrompts(
   if (!prompt) return { status: "error", content: "Unknown MCP prompt" };
   const args = request.arguments ?? {};
   const missing = prompt.arguments?.filter(
-    (arg) => arg.required && !Object.hasOwn(args, arg.name),
+    (arg) => arg.required && !Object.prototype.hasOwnProperty.call(args, arg.name),
   );
   if (missing?.length)
     return {
