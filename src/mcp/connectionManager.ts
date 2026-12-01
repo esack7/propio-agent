@@ -71,6 +71,14 @@ function resourceClient(
   return client?.getServerCapabilities()?.resources ? client : undefined;
 }
 
+function promptClient(
+  runtime: McpServerRuntime | undefined,
+): Client | undefined {
+  if (!runtime?.enabled || runtime.status !== "connected") return undefined;
+  const client = runtime.client;
+  return client?.getServerCapabilities()?.prompts ? client : undefined;
+}
+
 function validateResourceUri(
   operation: McpResourceOperation,
   uri: string | undefined,
@@ -1359,14 +1367,9 @@ export class McpConnectionManager {
     context: McpPromptContext,
   ): Promise<McpPromptResult> {
     const runtime = this.runtimes.get(serverName);
-    const client = runtime?.client;
+    const client = promptClient(runtime);
     const generation = runtime?.connectionId;
-    if (
-      !runtime ||
-      runtime.status !== "connected" ||
-      !runtime.enabled ||
-      !client?.getServerCapabilities()?.prompts
-    )
+    if (!runtime || !client)
       return {
         status: "unavailable",
         content: "MCP prompts unavailable for selected server",

@@ -416,6 +416,13 @@ function selectResourceServer(
   );
 }
 
+function renderContentPreview(content: string, ui: McpUi): void {
+  ui.info(
+    visibleText(content.slice(0, 16000)) +
+      (content.length > 16000 ? " [preview truncated]" : ""),
+  );
+}
+
 async function handlePrompts(
   command: string,
   rest: string,
@@ -437,10 +444,7 @@ async function handlePrompts(
       command === "prompts"
         ? await agent.listMcpPrompts(server)
         : await agent.getMcpPrompt(server, name!, args);
-    ui.info(
-      visibleText(result.content.slice(0, 16000)) +
-        (result.content.length > 16000 ? " [preview truncated]" : ""),
-    );
+    renderContentPreview(result.content, ui);
     if (command === "prompt" && result.status === "success")
       ui.info(
         "Use /mcp insert to add this retained prompt as external user context.",
@@ -493,35 +497,44 @@ export async function handleMcpCommand(
   };
   const { subcommand, rest } = parseMcpCommand(input);
 
-  if (subcommand === "prompts" || subcommand === "prompt") {
-    await handlePrompts(subcommand, rest, agent, ui);
-  } else if (subcommand === "" || subcommand === "list") {
-    renderSummaries(ui, agent.getMcpServerSummaries());
-  } else if (
-    ["resources", "templates", "read", "insert", "select-resources"].includes(
-      subcommand,
-    )
-  ) {
-    await handleResources(subcommand, rest, agent, ui);
-  } else if (subcommand === "trust" || subcommand === "untrust") {
-    await handleMcpTrust(subcommand, rest, agent, ui);
-  } else if (subcommand === "get") {
-    handleMcpGet(rest, agent, ui);
-  } else if (subcommand === "tools") {
-    handleMcpTools(rest, agent, ui);
-  } else if (subcommand === "login" || subcommand === "logout") {
-    await handleMcpAuthorization(subcommand, rest, agent, ui);
-  } else if (subcommand === "reconnect") {
-    await handleMcpReconnect(rest, agent, ui);
-  } else if (subcommand === "enable" || subcommand === "disable") {
-    await handleMcpEnableDisable(subcommand, rest, agent, ui);
-  } else {
-    ui.error(
-      `Unknown /mcp subcommand: "${subcommand}${rest ? ` ${rest}` : ""}"`,
-    );
-    ui.command(
-      "Usage: /mcp [prompts <server> | prompt <server> <name> [arguments-json] | resources <server> | templates <server> | read <server> <uri> | insert | select-resources <server> | trust <server> [--once | --persist] | untrust <server> | list | get <server> | tools [server] | reconnect <server> | enable <server> | disable <server> | login <server> | logout <server>]",
-    );
-  }
+  const handlers: Record<string, () => void | Promise<void>> = {
+    "": () => renderSummaries(ui, agent.getMcpServerSummaries()),
+    list: () => renderSummaries(ui, agent.getMcpServerSummaries()),
+    get: () => handleMcpGet(rest, agent, ui),
+    tools: () => handleMcpTools(rest, agent, ui),
+    reconnect: () => handleMcpReconnect(rest, agent, ui),
+  };
+  for (const command of ["prompts", "prompt"])
+    handlers[command] = () => handlePrompts(command, rest, agent, ui);
+  for (const command of [
+    "resources",
+    "templates",
+    "read",
+    "insert",
+    "select-resources",
+  ])
+    handlers[command] = () => handleResources(command, rest, agent, ui);
+  for (const command of ["trust", "untrust"])
+    handlers[command] = () => handleMcpTrust(command, rest, agent, ui);
+  for (const command of ["login", "logout"])
+    handlers[command] = () => handleMcpAuthorization(command, rest, agent, ui);
+  for (const command of ["enable", "disable"])
+    handlers[command] = () => handleMcpEnableDisable(command, rest, agent, ui);
+  const handler = Object.hasOwn(handlers, subcommand)
+    ? handlers[subcommand]
+    : undefined;
+  if (handler) await handler();
+  else renderUnknownMcpCommand(subcommand, rest, ui);
   ui.command("");
+}
+
+function renderUnknownMcpCommand(
+  subcommand: string,
+  rest: string,
+  ui: McpUi,
+): void {
+  ui.error(`Unknown /mcp subcommand: "${subcommand}${rest ? ` ${rest}` : ""}"`);
+  ui.command(
+    "Usage: /mcp [prompts <server> | prompt <server> <name> [arguments-json] | resources <server> | templates <server> | read <server> <uri> | insert | select-resources <server> | trust <server> [--once | --persist] | untrust <server> | list | get <server> | tools [server] | reconnect <server> | enable <server> | disable <server> | login <server> | logout <server>]",
+  );
 }
