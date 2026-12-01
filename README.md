@@ -573,6 +573,7 @@ in `ask`:
 | the same tools on a path outside the workspace           | asks     |
 | `write`, `edit`                                          | asks     |
 | `bash`                                                   | asks     |
+| `web_fetch`                                              | asks     |
 | any MCP tool, and any tool that declares no capabilities | asks     |
 
 The workspace is the directory the agent was started in. Paths are checked
@@ -967,17 +968,28 @@ In interactive chat mode, you can drag or paste **local image file paths** into 
 
 The agent has a built-in tool registry and an agentic loop: it calls tools, processes results, and can chain additional tool calls before returning a final response.
 
+Web fetch accepts `{"url":"https://example.org/docs"}`. Network policy applies
+before requests and again for each redirect destination. Responses are labeled
+untrusted external data, limited to 1 MiB, five redirects and 30 seconds including
+approval waits. URL credentials and non-HTTP(S) schemes are refused. No cookies,
+authorization headers or provider credentials are forwarded. Fetch runs exclusively
+and supports turn cancellation. Local API consumers can set `webFetch` limits and
+provide `authorizeRedirect`; redirects without that callback are denied.
+
+Only whole-tool `web_fetch` and `capability:network` permission rules apply; URL patterns are not supported. Session grants cover all destinations. In `ask` mode each destination needs approval.
+
 ### Built-in tools
 
-| Tool    | Category   | Default  | Description                     |
-| ------- | ---------- | -------- | ------------------------------- |
-| `read`  | Filesystem | enabled  | Read file contents              |
-| `write` | Filesystem | enabled  | Write content to a file         |
-| `edit`  | Filesystem | enabled  | Replace exact strings in a file |
-| `bash`  | Execution  | enabled  | Execute shell commands ⚠️       |
-| `grep`  | Search     | disabled | Search file contents            |
-| `find`  | Search     | disabled | Find files by glob pattern      |
-| `ls`    | Filesystem | disabled | List directory contents         |
+| Tool        | Category   | Default  | Description                          |
+| ----------- | ---------- | -------- | ------------------------------------ |
+| `web_fetch` | Network    | enabled  | GET bounded HTTP(S) external content |
+| `read`      | Filesystem | enabled  | Read file contents                   |
+| `write`     | Filesystem | enabled  | Write content to a file              |
+| `edit`      | Filesystem | enabled  | Replace exact strings in a file      |
+| `bash`      | Execution  | enabled  | Execute shell commands ⚠️            |
+| `grep`      | Search     | disabled | Search file contents                 |
+| `find`      | Search     | disabled | Find files by glob pattern           |
+| `ls`        | Filesystem | disabled | List directory contents              |
 
 `grep`, `find`, and `ls` are **disabled by default**. `bash` is enabled by default because it is part of the core tool surface, but it can execute arbitrary commands, so use it carefully. Enable or disable tools at runtime with `/tools`, or programmatically:
 
@@ -1308,7 +1320,7 @@ requires a workspace and shell executor. Application configuration is resolved
 before constructing tools. CLI shell lifecycle tracking is host-owned; the local
 Node adapter cleans up cancelled calls without installing process exit hooks.
 
-`@propio-ai/agent/tools` exposes an execution-only contract, registry, seven local
+`@propio-ai/agent/tools` exposes an execution-only contract, registry, eight local
 tools and an explicit Node shell adapter. Import and construction do not load CLI
 configuration, scan the workspace, start a shell or create output files. Node.js
 20+ is required. This stages phase 4 inside the agent package; standalone package

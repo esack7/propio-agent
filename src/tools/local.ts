@@ -6,3 +6,5 @@ export type {
   ShellExecutionOptions,
   ShellExecutionResult,
 } from "./nodeShell.js";
+export { WebFetchTool } from "./webFetch.js";
+export type { WebFetchOptions } from "./webFetch.js";

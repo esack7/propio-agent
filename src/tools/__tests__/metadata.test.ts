@@ -46,6 +46,11 @@ describe("tool metadata", () => {
       grep: readOnly,
       find: readOnly,
       ls: readOnly,
+      web_fetch: {
+        capabilities: ["network"],
+        readOnly: true,
+        concurrencySafe: false,
+      },
     });
   });
 

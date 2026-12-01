@@ -1422,6 +1422,7 @@ export class AgentRuntime {
     if (options?.abortSignal?.aborted) abort();
     const batchOptions = { ...options, abortSignal: controller.signal };
     const completed = new Set<string>();
+    const everAdmitted = new Set<string>();
     const outcomes = new Map<string, ArtifactToolResult>();
     const processed = new Set<string>();
     const active = new Set<Promise<void>>();
@@ -1455,6 +1456,7 @@ export class AgentRuntime {
       });
       this.toolAdmissions.set(toolCall.id!, {
         admitted: () => {
+          everAdmitted.add(toolCall.id!);
           setState(toolCall.id!, "running");
           admit();
         },
@@ -1509,14 +1511,12 @@ export class AgentRuntime {
           toolCallId: call.id!,
           toolName: call.function.name,
           status: "error",
-          rawContent:
-            states.get(call.id!) === "running"
-              ? INTERRUPTED_RUNNING_RESULT
-              : INTERRUPTED_PENDING_RESULT,
+          rawContent: everAdmitted.has(call.id!)
+            ? INTERRUPTED_RUNNING_RESULT
+            : INTERRUPTED_PENDING_RESULT,
         };
         this.contextManager.recordToolResults([result]);
-        const outcome =
-          states.get(call.id!) === "running" ? "interrupted" : "not_run";
+        const outcome = everAdmitted.has(call.id!) ? "interrupted" : "not_run";
         completed.add(call.id!);
         this.interruptedToolCallIds.push(call.id!);
         try {

@@ -664,6 +664,23 @@ export class Agent {
         this.runtimeConfig.pinnedMemoryMaxContentLength,
     });
     this.toolRegistry = createDefaultToolRegistry({
+      webFetch: {
+        authorizeRedirect: async (url, context) => {
+          const decision = await this.toolPermissions.authorize({
+            name: "web_fetch",
+            args: { url },
+            metadata: {
+              capabilities: ["network"],
+              readOnly: true,
+              concurrencySafe: false,
+            },
+            sessionId: this.sessionId,
+            signal: context.signal,
+            beforeApproval: context.beforeApproval,
+          });
+          return decision.allowed;
+        },
+      },
       workspaceRoot: options.configurationSnapshot?.workspace ?? process.cwd(),
       shellExecutor: executeHostShell,
       outputInlineLimit: this.runtimeConfig.toolOutputInlineLimit,
