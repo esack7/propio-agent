@@ -72,3 +72,9 @@ answers and withdrawals; replay never asks for an answer
 or executes a tool. Keyboard prompts and temporary bottom regions remain host UI,
 not durable transcript data. The CLI still returns its original result and error
 objects to its in-process caller.
+
+Resource insertion records `resource_context_inserted` with the user-attributed
+bounded text and typed MCP payload. Replay displays the retained escaped text
+without resource requests. The completed conversation turn and original typed
+artifact are checkpointed even when inserted before the first model turn.
+Older readers that do not recognize this event require an upgrade.

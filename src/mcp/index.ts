@@ -28,3 +28,10 @@ export type {
   McpOAuthInteraction,
   McpOAuthOptions,
 } from "./oauth.js";
+
+export type {
+  McpResourceRequest,
+  McpResourceContext,
+  McpResourceResult,
+  McpResourceOperation,
+} from "./resources.js";

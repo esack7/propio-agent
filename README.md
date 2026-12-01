@@ -518,19 +518,24 @@ excluded from diagnostics because it may contain credentials.
 
 ### MCP commands
 
-| Command               | Description                                     |
-| --------------------- | ----------------------------------------------- |
-| `/mcp`                | Show MCP server status                          |
-| `/mcp list`           | List configured MCP servers                     |
-| `/mcp get <name>`     | Show one MCP server, including discovered tools |
-| `/mcp tools`          | List discovered MCP tools                       |
-| `/mcp trust <name>`   | Review project connection trust                 |
-| `/mcp untrust <name>` | Revoke project connection trust                 |
-| `/mcp login <name>`   | Sign in to a protected HTTP server              |
-| `/mcp logout <name>`  | Clear the configured endpoint authorization     |
-| `/mcp reconnect`      | Reconnect one MCP server                        |
-| `/mcp enable`         | Enable one MCP server                           |
-| `/mcp disable`        | Disable one MCP server                          |
+| Command                          | Description                                     |
+| -------------------------------- | ----------------------------------------------- |
+| `/mcp`                           | Show MCP server status                          |
+| `/mcp list`                      | List configured MCP servers                     |
+| `/mcp get <name>`                | Show one MCP server, including discovered tools |
+| `/mcp tools`                     | List discovered MCP tools                       |
+| `/mcp resources <server>`        | List resources                                  |
+| `/mcp templates <server>`        | List resource templates                         |
+| `/mcp read <server> <uri>`       | Preview a concrete resource                     |
+| `/mcp insert`                    | Add the retained preview as user context        |
+| `/mcp select-resources <server>` | Select model resource tools                     |
+| `/mcp trust <name>`              | Review project connection trust                 |
+| `/mcp untrust <name>`            | Revoke project connection trust                 |
+| `/mcp login <name>`              | Sign in to a protected HTTP server              |
+| `/mcp logout <name>`             | Clear the configured endpoint authorization     |
+| `/mcp reconnect`                 | Reconnect one MCP server                        |
+| `/mcp enable`                    | Enable one MCP server                           |
+| `/mcp disable`                   | Disable one MCP server                          |
 
 `/tools` continues to manage only built-in tools. MCP tools are discovered and shown through `/mcp`, but they are still exposed to the model as normal tools during a turn when the server is connected.
 
@@ -1288,8 +1293,8 @@ try {
   resolves with the disabled shutdown state; the saved preference is retained and
   no connection is restarted. Enable/disable writes
   are serialized; applications own cross-process coordination.
-- **Stdio and Streamable HTTP tool listing/calling** are supported. SSE,
-  resources APIs and prompts APIs are not supported. Negotiated tool-list change
+- **Stdio and Streamable HTTP tool listing/calling** are supported. SSE and prompts APIs are not supported. Resource listing, templates and explicit
+  reads are supported through the scoped resource APIs described below. Negotiated tool-list change
   notifications hide the affected catalog immediately, including during startup,
   and publish refreshed descriptors atomically. Pending and failed refreshes block
   new calls on that server; other servers remain usable.
@@ -2405,3 +2410,43 @@ migration; private enable/disable preferences from the inactive preview reset
 because the definition identity format changed. Saved tool permission rules
 match server aliases, so an existing user allow rule also applies to a trusted
 project server with the same alias.
+
+### MCP resources
+
+Use `/mcp resources <server>` and `/mcp templates <server>` to list all bounded
+pages of resources and URI templates. `/mcp read <server> <concrete-uri>` sends
+that URI only to the selected, activated server. Resolve template variables
+explicitly before reading. The host never opens a resource URI from disk or HTTP.
+Unsupported servers and denied operations make no resource request.
+
+Reads show an escaped preview (16,000 characters). `/mcp insert` explicitly adds
+the last successful read as a completed user-attributed external-context turn; it does not read again.
+The model receives up to 16,000 characters of its text projection in that user
+message, subject to ordinary conversation budgeting. Longer projections carry a
+truncation notice for both operator and model and retained projection loss metadata.
+Only the typed `mcp` blocks retain the uncapped payload in the session artifact; its text `content` uses the capped projection.
+Typed resource text/blob bytes, MIME types, URIs and projection losses survive
+session saving and replay. Listing notifications invalidate in-flight metadata;
+list again for current metadata. They never update previously inserted content.
+Resource subscriptions and automatic content refresh are not supported.
+
+`/mcp select-resources <server>` explicitly exposes resource listing/read tools to
+the model for that activated server. Selection grants no execution permission.
+Use `/mcp select-resources <server> --off` to deselect, including while disconnected.
+Disconnecting, disabling or revoking a server clears its selection.
+Resource operations have distinct permission identities `mcp__<server>__resource_list`,
+`mcp__<server>__resource_templates` and `mcp__<server>__resource_read` (using ordinary
+MCP name normalization). Template listing is available to operators and API consumers only. Server and capability deny constraints still apply.
+Tool filters do not authorize resources.
+
+Public consumers use `listResources(server, context?)`,
+`listResourceTemplates(server, context?)`, `readResource(server, uri, context?)`,
+and optionally `selectResourceServer(server, selected?)`. Supply
+`authorizeResource(request, signal)` on `McpConnectionManager`; without this
+callback resource requests are denied. The callback belongs to that manager's
+owner/policy and receives the selected server, operation, URI and actor. Capability,
+activation, cancellation and generation checks surround authorization. Results
+carry structured `success`, `denied`, `unavailable`, `cancelled` or `error` status,
+text projection and optional typed `mcp` payload. Catalog count/byte/deadline
+limits bound listings; result/projection limits apply to reads. Existing config
+and session formats need no migration.

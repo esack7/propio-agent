@@ -414,6 +414,25 @@ export class ConversationManager {
     }
   }
 
+  /** Insert completed user-owned external context, retaining the original typed artifact. */
+  insertExternalContext(content: string, payload: ArtifactRecord["mcp"]): void {
+    this.beginUserTurn(content);
+    const turn = this.currentTurn()!;
+    const id = randomUUID();
+    this.artifacts.set(id, {
+      id,
+      type: "tool_result",
+      mediaType: "text/plain",
+      createdAt: new Date().toISOString(),
+      content,
+      contentSizeChars: content.length,
+      estimatedTokens: this.tokenEstimator.estimateCharacters(content.length),
+      referencingTurnIds: [turn.id],
+      mcp: payload ? structuredClone(payload) : undefined,
+    });
+    this.completeTurn(turn);
+  }
+
   /**
    * Drop the in-progress turn when the user cancels before any assistant or
    * tool entries were recorded (e.g. Escape during provider "thinking").

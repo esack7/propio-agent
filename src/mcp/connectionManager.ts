@@ -1,3 +1,10 @@
+import {
+  requestResources,
+  runResourceRequest,
+  type McpResourceContext,
+  type McpResourceResult,
+  type McpResourceOperation,
+} from "./resources.js";
 import { readToolCatalog } from "./catalog.js";
 import { boundMcpText, projectMcpResult } from "./content.js";
 import {
@@ -13,6 +20,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ExplicitStdioTransport } from "./stdioTransport.js";
 import { isAbsolute } from "node:path";
 import {
+  ResourceListChangedNotificationSchema,
   ToolListChangedNotificationSchema,
   ErrorCode,
   McpError,
@@ -38,6 +46,51 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 const CLEANUP_TIMEOUT_MS = 500;
 function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function resourceToolStatus(
+  status: McpResourceResult["status"],
+): McpToolResult["status"] {
+  if (status === "success") return "success";
+  if (status === "denied" || status === "unavailable") return "tool_disabled";
+  return "error";
+}
+
+function resourceClient(
+  runtime: McpServerRuntime | undefined,
+): Client | undefined {
+  if (!runtime?.enabled || runtime.status !== "connected") return undefined;
+  const client = runtime.client;
+  return client?.getServerCapabilities()?.resources ? client : undefined;
+}
+
+function validateResourceUri(
+  operation: McpResourceOperation,
+  uri: string | undefined,
+): McpResourceResult | undefined {
+  if (operation === "read" && (typeof uri !== "string" || !uri.trim()))
+    return { status: "error", content: "A concrete resource URI is required" };
+  return undefined;
+}
+
+function resourceRequestState(
+  runtime: McpServerRuntime,
+  client: Client,
+  generation: number | undefined,
+  signal: AbortSignal,
+): McpResourceResult | undefined {
+  if (signal.aborted)
+    return { status: "cancelled", content: "MCP resource request cancelled" };
+  if (
+    runtime.connectionId !== generation ||
+    runtime.client !== client ||
+    runtime.status !== "connected"
+  )
+    return {
+      status: "unavailable",
+      content: "MCP connection changed during resource request",
+    };
+  return undefined;
 }
 
 function connectionError(config: McpServerConfigEntry, error: unknown): string {
@@ -282,6 +335,9 @@ function validateContextValues(
 }
 
 export class McpConnectionManager {
+  private readonly resourceSelections = new Set<string>();
+  private readonly resourceRequests = new Map<string, AbortController>();
+  private readonly authorizeResource: McpConnectionOptions["authorizeResource"];
   private readonly oauth?: McpConnectionOptions["oauth"];
   private config: McpConfigFile;
   private readonly executionContexts: NonNullable<
@@ -311,6 +367,7 @@ export class McpConnectionManager {
   private mutation: Promise<unknown> = Promise.resolve();
 
   constructor(options: McpConnectionOptions) {
+    this.authorizeResource = options.authorizeResource;
     this.config = validateMcpConfig(options.config);
     this.executionContexts = validateExecutionContexts(this.config, options);
     if (options.oauth && !options.oauth.owner.trim())
@@ -417,6 +474,9 @@ export class McpConnectionManager {
   private async disposeRuntimeConnection(
     runtime: McpServerRuntime,
   ): Promise<void> {
+    this.resourceRequests.get(runtime.name)?.abort();
+    this.resourceRequests.delete(runtime.name);
+    this.resourceSelections.delete(runtime.name);
     const activeClient = runtime.client;
     const activeTransport = runtime.transport;
     runtime.client = undefined;
@@ -433,6 +493,7 @@ export class McpConnectionManager {
   }
 
   private async listAllTools(client: Client): Promise<McpSdkTool[]> {
+    if (!client.getServerCapabilities()?.tools) return [];
     return readToolCatalog(client, this.catalogLimits);
   }
 
@@ -722,6 +783,18 @@ export class McpConnectionManager {
         throw new Error("MCP connection replaced");
       runtime.client = client;
       runtime.transport = transport;
+      if (client.getServerCapabilities()?.resources?.listChanged) {
+        client.setNotificationHandler(
+          ResourceListChangedNotificationSchema,
+          () => {
+            if (
+              runtime.connectionId === connectionId &&
+              runtime.client === client
+            )
+              runtime.resourceRevision = (runtime.resourceRevision ?? 0) + 1;
+          },
+        );
+      }
       finishCatalogStartup = this.watchCatalog(runtime, client, connectionId);
       const remoteTools = await this.listAllTools(client);
       const tools = this.createManagedTools(name, remoteTools);
@@ -775,12 +848,16 @@ export class McpConnectionManager {
   }
 
   private getRuntimeForTool(name: string): McpServerRuntime | undefined {
+    const resource = this.resourceTools().find((tool) => tool.name === name);
+    if (resource) return this.runtimes.get(resource.serverName);
     return Array.from(this.runtimes.values()).find((runtime) =>
       runtime.tools.some((tool) => tool.name === name),
     );
   }
 
   private getToolByName(name: string): McpToolDescriptor | undefined {
+    const resource = this.resourceTools().find((tool) => tool.name === name);
+    if (resource) return resource;
     for (const runtime of this.runtimes.values()) {
       const tool = runtime.tools.find((entry) => entry.name === name);
       if (tool) {
@@ -801,6 +878,7 @@ export class McpConnectionManager {
         runtime.status,
         runtime.catalogRevision,
         runtime.catalogStale,
+        this.resourceSelections.has(runtime.name),
       ]),
     );
   }
@@ -996,9 +1074,10 @@ export class McpConnectionManager {
       return undefined;
     return JSON.stringify([
       runtime.connectionId,
-      runtime.remoteTools.find(
-        (tool) => buildMcpToolName(runtime.name, tool.name) === name,
-      ),
+      this.resourceTools().find((tool) => tool.name === name) ??
+        runtime.remoteTools.find(
+          (tool) => buildMcpToolName(runtime.name, tool.name) === name,
+        ),
     ]);
   }
 
@@ -1061,7 +1140,8 @@ export class McpConnectionManager {
       runtime.enabled &&
       runtime.status === "connected" &&
       !runtime.catalogStale &&
-      this.isToolSelected(tool.serverName, tool.remoteToolName),
+      (this.resourceTools().some((entry) => entry.name === tool.name) ||
+        this.isToolSelected(tool.serverName, tool.remoteToolName)),
     );
   }
 
@@ -1097,12 +1177,33 @@ export class McpConnectionManager {
     const invalid = this.validateToolArguments(name, snapshot);
     if (invalid) return invalid;
 
+    const resourceTool = this.resourceTools().find(
+      (entry) => entry.name === name,
+    );
+    if (resourceTool) {
+      return this.executeResourceTool(tool, snapshot, context);
+    }
     return await this.callRemoteTool(
       tool.serverName,
       tool.remoteToolName,
       snapshot,
       context,
     );
+  }
+
+  private async executeResourceTool(
+    tool: McpToolDescriptor,
+    args: Record<string, unknown>,
+    context: { signal?: AbortSignal },
+  ): Promise<McpToolResult> {
+    const operation = tool.remoteToolName === "resource_read" ? "read" : "list";
+    const result = await this.resourceOperation(
+      tool.serverName,
+      operation,
+      args.uri as string | undefined,
+      { ...context, actor: "model" },
+    );
+    return { ...result, status: resourceToolStatus(result.status) };
   }
 
   getServerSummaries(): ReadonlyArray<McpServerSummary> {
@@ -1129,6 +1230,188 @@ export class McpConnectionManager {
     };
   }
 
+  clearResourceSelections(): void {
+    this.resourceSelections.clear();
+  }
+
+  /** Explicitly expose resource tools for an activated server; selection grants no permission. */
+  selectResourceServer(serverName: string, selected = true): void {
+    if (!selected) {
+      this.resourceSelections.delete(serverName);
+      return;
+    }
+    const runtime = this.runtimes.get(serverName);
+    if (!runtime || !resourceClient(runtime))
+      throw new Error("MCP resources unavailable for selected server");
+    for (const operation of ["resource_list", "resource_read"]) {
+      if (
+        runtime.tools.some(
+          (tool) => tool.name === buildMcpToolName(serverName, operation),
+        )
+      )
+        throw new Error("MCP resource tool name conflicts with remote tool");
+    }
+    this.resourceSelections.add(serverName);
+  }
+
+  private resourceTools(): McpToolDescriptor[] {
+    return [...this.resourceSelections].flatMap((serverName) => {
+      const runtime = this.runtimes.get(serverName);
+      if (
+        !runtime?.enabled ||
+        runtime.status !== "connected" ||
+        runtime.catalogStale ||
+        !runtime.client?.getServerCapabilities()?.resources
+      )
+        return [];
+      if (
+        ["resource_list", "resource_read"].some((operation) =>
+          runtime.tools.some(
+            (tool) => tool.name === buildMcpToolName(serverName, operation),
+          ),
+        )
+      )
+        return [];
+      return ["resource_list", "resource_read"].map((operation) => ({
+        name: buildMcpToolName(serverName, operation),
+        serverName,
+        remoteToolName: operation,
+        description:
+          operation === "resource_read"
+            ? "Read a concrete URI from the selected MCP server as external content"
+            : "List resources from the selected MCP server",
+        inputSchema: {
+          type: "object" as const,
+          properties:
+            operation === "resource_read"
+              ? { uri: { type: "string", minLength: 1 } }
+              : {},
+          required: operation === "resource_read" ? ["uri"] : [],
+          additionalProperties: false,
+        },
+      }));
+    });
+  }
+
+  listResources(
+    serverName: string,
+    context: McpResourceContext = {},
+  ): Promise<McpResourceResult> {
+    return this.resourceOperation(serverName, "list", undefined, context);
+  }
+
+  listResourceTemplates(
+    serverName: string,
+    context: McpResourceContext = {},
+  ): Promise<McpResourceResult> {
+    return this.resourceOperation(serverName, "templates", undefined, context);
+  }
+
+  readResource(
+    serverName: string,
+    uri: string,
+    context: McpResourceContext = {},
+  ): Promise<McpResourceResult> {
+    return this.resourceOperation(serverName, "read", uri, context);
+  }
+
+  private resourceLifetime(serverName: string): AbortController {
+    let lifetime = this.resourceRequests.get(serverName);
+    if (!lifetime) {
+      lifetime = new AbortController();
+      this.resourceRequests.set(serverName, lifetime);
+    }
+    return lifetime;
+  }
+
+  private async resourceOperation(
+    serverName: string,
+    operation: McpResourceOperation,
+    uri: string | undefined,
+    context: McpResourceContext,
+  ): Promise<McpResourceResult> {
+    const runtime = this.runtimes.get(serverName);
+    const client = resourceClient(runtime);
+    const generation = runtime?.connectionId;
+    const resourceRevision = runtime?.resourceRevision;
+    if (!runtime || !client)
+      return {
+        status: "unavailable",
+        content: "MCP resources unavailable for selected server",
+      };
+    const invalid = validateResourceUri(operation, uri);
+    if (invalid) return invalid;
+    const request = Object.freeze({
+      serverName,
+      operation,
+      uri,
+      actor: context.actor ?? "model",
+    } as const);
+    const lifetime = this.resourceLifetime(serverName);
+    return runResourceRequest(
+      {
+        ...context,
+        signal: AbortSignal.any([
+          lifetime.signal,
+          this.oauthAbort.signal,
+          ...(context.signal ? [context.signal] : []),
+        ]),
+      },
+      this.catalogLimits.timeoutMs,
+      async (signal, startDeadline) => {
+        const initialState = resourceRequestState(
+          runtime,
+          client,
+          generation,
+          signal,
+        );
+        if (initialState) return initialState;
+        if (!(await this.authorizeResource?.(request, signal)))
+          return {
+            status: "denied",
+            content: "MCP resource request denied by host policy",
+          };
+        const authorizedState = resourceRequestState(
+          runtime,
+          client,
+          generation,
+          signal,
+        );
+        if (authorizedState) return authorizedState;
+        startDeadline();
+        const result = await requestResources(client, request, signal, {
+          ...this.catalogLimits,
+          result: this.resultLimitBytes,
+          projection: this.projectionLimitBytes,
+        }).catch(async (error: unknown) => {
+          await this.invalidateFailedCall(
+            runtime,
+            generation!,
+            callFailure(error, signal),
+            error,
+          );
+          throw error;
+        });
+        const completedState = resourceRequestState(
+          runtime,
+          client,
+          generation,
+          signal,
+        );
+        if (completedState) return completedState;
+        if (
+          operation !== "read" &&
+          runtime.resourceRevision !== resourceRevision
+        )
+          return {
+            status: "unavailable",
+            content: "Resource metadata changed; list again",
+          };
+        return result;
+      },
+    );
+  }
+
   listTools(serverName?: string): ReadonlyArray<McpToolDescriptor> {
     if (serverName) {
       const runtime = this.runtimes.get(serverName);
@@ -1136,10 +1419,17 @@ export class McpConnectionManager {
         throw new Error(`Unknown MCP server: "${serverName}"`);
       }
 
-      return runtime.catalogStale ? [] : structuredClone(runtime.tools);
+      return runtime.catalogStale
+        ? []
+        : structuredClone([
+            ...runtime.tools,
+            ...this.resourceTools().filter(
+              (tool) => tool.serverName === serverName,
+            ),
+          ]);
     }
 
-    return structuredClone(this.getAllTools());
+    return structuredClone([...this.getAllTools(), ...this.resourceTools()]);
   }
 
   async reconnectServer(name: string): Promise<McpServerSummary> {

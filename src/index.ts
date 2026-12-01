@@ -1260,7 +1260,7 @@ export async function runInteractiveSession(
   const turnSession = createCliTurnSession(agent, ui, () =>
     visibilityState.getSnapshot(),
   );
-  agent.setApprovalChannel(turnSession.session.approvalChannel, "application");
+  agent.setApprovalChannel(turnSession.approvalChannel, "application");
   agent.setQuestionChannel(turnSession.session.questionChannel);
   const approvalPrompt = createApprovalPromptChannel(
     createTerminalApprovalIo(ui, inputStream),
