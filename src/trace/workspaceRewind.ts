@@ -203,6 +203,8 @@ export class WorkspaceRewind {
         latest.omittedWarnings = (latest.omittedWarnings ?? 0) + 1;
       } else if (latest.changes.length) {
         latest.changes.pop();
+        if (!latest.changes.some((change) => !change.before))
+          delete latest.protectedPaths;
         latest.omitted = (latest.omitted ?? 0) + 1;
       } else break;
       this.cachedMetadataBudget = undefined;
@@ -415,12 +417,18 @@ export class WorkspaceRewind {
       fs.existsSync(this.material(hash)) ||
       (!!this.baseline ? false : this.makeRoom(bytes.length));
     if (stored && !fs.existsSync(this.material(hash))) {
-      fs.writeFileSync(this.material(hash), bytes, { mode: 0o600, flag: "wx" });
-      const fd = fs.openSync(this.material(hash), "r");
+      const tmp = path.join(this.directory, `${randomUUID()}.tmp`);
       try {
-        fs.fsyncSync(fd);
+        fs.writeFileSync(tmp, bytes, { mode: 0o600, flag: "wx" });
+        const fd = fs.openSync(tmp, "r");
+        try {
+          fs.fsyncSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+        fs.renameSync(tmp, this.material(hash));
       } finally {
-        fs.closeSync(fd);
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
       }
       this.materialBytes += bytes.length;
     }
@@ -613,15 +621,18 @@ export class WorkspaceRewind {
             ]
           : []),
         ...checkpoint.warnings,
-        ...checkpoint.changes.map((change) => this.previewChange(change)),
+        ...checkpoint.changes.map((change) =>
+          this.previewChange(change, checkpoint),
+        ),
       ],
     };
   }
-  private previewChange(change: Change): string {
+  private previewChange(change: Change, checkpoint: Checkpoint): string {
     const line = previewLine(change);
     try {
       this.safe(change.path);
       this.validateMaterial(change.before);
+      if (!change.before) this.validateRemoval(change, checkpoint);
       return line;
     } catch (error) {
       return `${line} — INCOMPLETE: ${String(error)}`;
@@ -659,11 +670,36 @@ export class WorkspaceRewind {
       return undefined;
     }
   }
+  /** Inspect aliases without reading excluded content or following ancestors. */
+  private protectedStat(relative: string): fs.Stats | undefined {
+    const absolute = path.resolve(this.root, relative);
+    if (!absolute.startsWith(this.root + path.sep))
+      throw new Error(`Unsafe protected path: ${relative}`);
+    let cursor = this.root;
+    const parts = path.relative(this.root, absolute).split(path.sep);
+    try {
+      for (const part of parts.slice(0, -1)) {
+        cursor = path.join(cursor, part);
+        const stat = fs.lstatSync(cursor);
+        if (!stat.isDirectory() || stat.isSymbolicLink()) return undefined;
+      }
+      return fs.lstatSync(absolute);
+    } catch (error) {
+      if (
+        ["ENOENT", "ENOTDIR"].includes(
+          (error as NodeJS.ErrnoException).code ?? "",
+        )
+      )
+        return undefined;
+      throw error;
+    }
+  }
   private validateRemoval(change: Change, checkpoint: Checkpoint): void {
     const target = fs.lstatSync(this.safe(change.path));
     for (const relative of checkpoint.protectedPaths ?? []) {
       try {
-        const protectedFile = fs.lstatSync(this.safe(relative));
+        const protectedFile = this.protectedStat(relative);
+        if (!protectedFile) continue;
         if (
           target.dev === protectedFile.dev &&
           target.ino === protectedFile.ino
@@ -729,16 +765,26 @@ export class WorkspaceRewind {
   restore(id: string, beforeMutation?: () => void): string[] {
     const checkpoint = this.index.checkpoints.find((item) => item.id === id);
     if (!checkpoint) throw new Error("Stale rewind preview; preview again");
-    this.reconcileRestore(checkpoint);
-    const pending = checkpoint.changes.filter(pendingChange);
-    for (const change of pending) this.validate(change);
-    checkpoint.restoring = true;
-    this.save();
-    beforeMutation?.();
     const completed = checkpoint.changes
       .filter((change) => change.done)
       .map((change) => change.path);
     try {
+      this.reconcileRestore(checkpoint);
+      completed.splice(
+        0,
+        completed.length,
+        ...checkpoint.changes
+          .filter((change) => change.done)
+          .map((change) => change.path),
+      );
+      const pending = checkpoint.changes.filter(pendingChange);
+      for (const change of pending) {
+        this.validate(change);
+        if (!change.before) this.validateRemoval(change, checkpoint);
+      }
+      checkpoint.restoring = true;
+      this.save();
+      beforeMutation?.();
       for (const change of pending) {
         this.applyChange(change, checkpoint);
         change.done = true;

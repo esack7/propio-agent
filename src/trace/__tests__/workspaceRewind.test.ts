@@ -58,6 +58,60 @@ describe("private workspace rewind", () => {
     expect(fs.readFileSync(path.join(workspace, "dirty"))).toEqual(bytes);
     expect(fs.existsSync(path.join(workspace, "created"))).toBe(false);
   });
+  test.each(["unchanged", "file", "symlink"])(
+    "created-file removal tolerates excluded paths and %s ancestors",
+    (ancestor) => {
+      execFileSync("git", ["init", "-q", workspace]);
+      write(".env.example", "private");
+      write("dirty", "original dirty bytes");
+      fs.symlinkSync("dirty", path.join(workspace, "linked"));
+      fs.mkdirSync(path.join(workspace, "secrets"));
+      write("secrets/key", "private key");
+      execFileSync("git", ["-C", workspace, "add", "."]);
+      const store = WorkspaceRewind.open(options());
+      store.begin();
+      write("dirty", "changed");
+      write("created", "new");
+      store.finish();
+      if (ancestor !== "unchanged") {
+        fs.renameSync(
+          path.join(workspace, "secrets"),
+          path.join(directory, "moved"),
+        );
+        if (ancestor === "file") write("secrets", "replacement");
+        else
+          fs.symlinkSync(
+            path.join(directory, "moved"),
+            path.join(workspace, "secrets"),
+          );
+      }
+      expect(store.restore(store.preview().id)).toEqual(
+        expect.arrayContaining(["dirty", "created"]),
+      );
+      expect(fs.existsSync(path.join(workspace, "created"))).toBe(false);
+      expect(fs.readFileSync(path.join(workspace, "dirty"), "utf8")).toBe(
+        "original dirty bytes",
+      );
+      expect(() => store.preview()).toThrow("No captured workspace changes");
+    },
+  );
+  test("preflight rejects a created-file inode alias before modifying other paths", () => {
+    write("a", "original");
+    write(".env.example", "private");
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    write("a", "changed");
+    fs.linkSync(
+      path.join(workspace, ".env.example"),
+      path.join(workspace, "created"),
+    );
+    store.finish();
+    expect(() => store.restore(store.preview().id)).toThrow(
+      "aliases pre-existing",
+    );
+    expect(fs.readFileSync(path.join(workspace, "a"), "utf8")).toBe("changed");
+    expect(fs.existsSync(path.join(workspace, "created"))).toBe(true);
+  });
   test("close reclaims speculative copies and preserves checkpoint bytes", () => {
     write("dirty", Buffer.from([0, 255, 1]));
     write("unchanged", "speculative");

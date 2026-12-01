@@ -767,23 +767,24 @@ not attached.
 
 ### Session commands
 
-| Command              | Description                                          |
-| -------------------- | ---------------------------------------------------- |
-| `/trace`             | Inspect the latest foreground turn                   |
-| `/usage`             | Inspect current-session token and cache usage        |
-| `/help`              | Show slash-command help                              |
-| `/clear`             | Clear session context                                |
-| `/model`             | Switch the current provider/model or update defaults |
-| `/context`           | Show structured context overview                     |
-| `/context prompt`    | Show the latest prompt plan                          |
-| `/context memory`    | Show rolling summary and pinned memory               |
-| `/tools`             | Enable or disable tools at runtime                   |
-| `/permissions`       | Show or edit tool permission rules and grants        |
-| `/session list`      | List saved sessions and recovery checkpoints         |
-| `/session load`      | Load the latest saved session snapshot               |
-| `/session load <id>` | Load a specific saved session snapshot               |
-| `/session recover`   | Load the latest recovery checkpoint                  |
-| `/exit`              | Save a session snapshot and quit                     |
+| Command              | Description                                             |
+| -------------------- | ------------------------------------------------------- |
+| `/trace`             | Inspect the latest foreground turn                      |
+| `/usage`             | Inspect current-session token and cache usage           |
+| `/help`              | Show slash-command help                                 |
+| `/rewind`            | Preview and confirm restoring the previous turn’s files |
+| `/clear`             | Clear session context                                   |
+| `/model`             | Switch the current provider/model or update defaults    |
+| `/context`           | Show structured context overview                        |
+| `/context prompt`    | Show the latest prompt plan                             |
+| `/context memory`    | Show rolling summary and pinned memory                  |
+| `/tools`             | Enable or disable tools at runtime                      |
+| `/permissions`       | Show or edit tool permission rules and grants           |
+| `/session list`      | List saved sessions and recovery checkpoints            |
+| `/session load`      | Load the latest saved session snapshot                  |
+| `/session load <id>` | Load a specific saved session snapshot                  |
+| `/session recover`   | Load the latest recovery checkpoint                     |
+| `/exit`              | Save a session snapshot and quit                        |
 
 From the shell, run `propio --continue` to reopen the latest resumable session
 in the current workspace, or `propio --resume <id>` to choose an exact ID from
