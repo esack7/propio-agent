@@ -1,5 +1,5 @@
-import type { spawn as nodeSpawn, ChildProcess } from "node:child_process";
-import { createRequire } from "node:module";
+import type { ChildProcess } from "node:child_process";
+import spawn from "cross-spawn";
 import { PassThrough } from "node:stream";
 import {
   ReadBuffer,
@@ -8,8 +8,6 @@ import {
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import type { McpExecutionContext } from "./types.js";
-
-const spawn: typeof nodeSpawn = createRequire(import.meta.url)("cross-spawn");
 
 /** Unlike SDK stdio, never merges ambient environment into the supplied context. */
 export class ExplicitStdioTransport implements Transport {
@@ -28,8 +26,6 @@ export class ExplicitStdioTransport implements Transport {
     // contain credentials, so they are deliberately excluded from diagnostics.
     this.stderr.resume();
   }
-  // SDK Client invokes this Transport lifecycle method through its interface.
-  // fallow-ignore-next-line unused-class-member
   async start(): Promise<void> {
     if (this._process) throw new Error("MCP transport already started");
     await new Promise<void>((resolve, reject) => {
@@ -83,8 +79,6 @@ export class ExplicitStdioTransport implements Transport {
       ),
     );
   }
-  // SDK Client invokes this Transport lifecycle method through its interface.
-  // fallow-ignore-next-line unused-class-member
   async close(): Promise<void> {
     const child = this._process;
     if (!child) return;
