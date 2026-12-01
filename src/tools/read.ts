@@ -12,7 +12,6 @@ import {
 import type { ToolExecutionResult } from "./types.js";
 import { ChatTool } from "@propio-ai/providers";
 import {
-  normalizeToolPath,
   throwFileOperationError,
   readUtf8TextFile,
   throwToolPathAccessError,
@@ -55,8 +54,8 @@ export class ReadTool implements PresentedTool {
 
   private readonly resolvePath: (rawPath: unknown) => string;
 
-  constructor(config?: ReadToolConfig) {
-    this.resolvePath = config?.resolvePath ?? normalizeToolPath;
+  constructor(config: ReadToolConfig) {
+    this.resolvePath = config.resolvePath;
     this.outputInlineLimit = config?.outputInlineLimit ?? 50 * 1024;
   }
 

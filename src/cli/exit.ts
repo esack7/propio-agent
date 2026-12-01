@@ -1,7 +1,7 @@
 import {
   killShellProcessGroups,
   terminateShellProcessGroups,
-} from "../tools/processGroups.js";
+} from "./shellLifecycle.js";
 
 /**
  * Exit once every shell command this process started is gone.

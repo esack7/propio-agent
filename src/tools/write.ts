@@ -14,7 +14,6 @@ import {
 import { ChatTool } from "@propio-ai/providers";
 import {
   getPathToolInvocationLabel,
-  normalizeToolPath,
   throwToolPathAccessError,
   toStringArg,
   writeFileAtomically,
@@ -29,7 +28,7 @@ export class WriteTool implements PresentedTool {
   };
   readonly description = "Write a file atomically.";
 
-  constructor(private readonly options: PathToolOptions = {}) {}
+  constructor(private readonly options: PathToolOptions) {}
 
   describeCall(
     args: Readonly<Record<string, unknown>>,
@@ -38,7 +37,7 @@ export class WriteTool implements PresentedTool {
     return previewFileChange({
       title: getPathToolInvocationLabel(args, "Writing", "Writing file"),
       rawPath: args.path,
-      resolvePath: this.options.resolvePath ?? normalizeToolPath,
+      resolvePath: this.options.resolvePath,
       context,
       next: () => toStringArg(args.content, "content"),
     });
@@ -89,7 +88,7 @@ export class WriteTool implements PresentedTool {
     context.signal?.throwIfAborted();
     const rawPath = args.path;
     const content = toStringArg(args.content, "content");
-    const path = (this.options.resolvePath ?? normalizeToolPath)(rawPath);
+    const path = this.options.resolvePath(rawPath);
 
     try {
       const existed = await fileExists(path);

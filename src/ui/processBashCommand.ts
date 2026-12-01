@@ -1,3 +1,4 @@
+import { trackHostShellProcessGroup } from "../cli/shellLifecycle.js";
 import * as path from "node:path";
 import type { AgentTraceRun } from "../agent.js";
 import {
@@ -65,6 +66,7 @@ export async function processBashCommand(
 
     launchAttempted = true;
     const result = await runShellCommand({
+      trackProcessGroup: trackHostShellProcessGroup,
       command: trimmed,
       cwd,
       timeoutMs: options.timeoutMs,

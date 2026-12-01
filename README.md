@@ -1297,6 +1297,17 @@ remain future release milestones.
 
 ### Reusable tools API (provisional)
 
+`@propio-ai/agent/tools/core` exposes the execution contract, registry, adapters
+and display data without importing local filesystem or shell implementations.
+Use it for MCP-only consumers. `@propio-ai/agent/tools/local` exposes
+`createLocalTools` and the explicit Node shell adapter. The existing
+`@propio-ai/agent/tools` entry point re-exports both for compatibility.
+
+Direct internal tool constructors now require a path resolver; `BashTool` also
+requires a workspace and shell executor. Application configuration is resolved
+before constructing tools. CLI shell lifecycle tracking is host-owned; the local
+Node adapter cleans up cancelled calls without installing process exit hooks.
+
 `@propio-ai/agent/tools` exposes an execution-only contract, registry, seven local
 tools and an explicit Node shell adapter. Import and construction do not load CLI
 configuration, scan the workspace, start a shell or create output files. Node.js

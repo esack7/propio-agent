@@ -1,3 +1,5 @@
+import { executeNodeShell } from "../nodeShell.js";
+import { resolveToolPath } from "../shared.js";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -83,6 +85,7 @@ describe("shell command process group", () => {
   it("terminates a background child of the shell when cancelled", async () => {
     const controller = new AbortController();
     const pending = runShellCommand({
+      ...{ cwd: process.cwd() },
       command: `${idleChild(false)} & wait`,
       abortSignal: controller.signal,
     });
@@ -98,7 +101,11 @@ describe("shell command process group", () => {
 
   it("terminates what a bash tool call started when the call is cancelled", async () => {
     const controller = new AbortController();
-    const pending = new BashTool().executeWithStatus(
+    const pending = new BashTool({
+      workspaceRoot: process.cwd(),
+      resolvePath: (raw) => resolveToolPath(raw, process.cwd()),
+      shellExecutor: executeNodeShell,
+    }).executeWithStatus(
       { command: `${idleChild(false)} & wait` },
       { signal: controller.signal },
     );
@@ -117,6 +124,7 @@ describe("shell command process group", () => {
   it("kills a child that ignores SIGTERM after the grace period", async () => {
     const controller = new AbortController();
     const pending = runShellCommand({
+      ...{ cwd: process.cwd() },
       command: `${idleChild(true)} & wait`,
       abortSignal: controller.signal,
       killGraceMs: 200,
@@ -141,6 +149,7 @@ describe("shell command process group", () => {
   it("kills a SIGTERM-ignoring child with redirected output on cancel", async () => {
     const controller = new AbortController();
     const pending = runShellCommand({
+      ...{ cwd: process.cwd() },
       command: redirected(),
       abortSignal: controller.signal,
       killGraceMs: 200,
@@ -156,6 +165,7 @@ describe("shell command process group", () => {
 
   it("kills a SIGTERM-ignoring child with redirected output on timeout", async () => {
     const pending = runShellCommand({
+      ...{ cwd: process.cwd() },
       command: redirected(),
       abortSignal: new AbortController().signal,
       timeoutMs: 1500,
@@ -171,6 +181,7 @@ describe("shell command process group", () => {
 
   it("kills a SIGTERM-ignoring child with redirected output at the output cap", async () => {
     const pending = runShellCommand({
+      ...{ cwd: process.cwd() },
       command: `${idleChild(true)} >/dev/null 2>&1 & while [ ! -s ${quote(pidFile)} ]; do sleep 0.05; done; ${node} -e 'process.stdout.write("x".repeat(4096))'; wait`,
       abortSignal: new AbortController().signal,
       maxBuffer: 16,
@@ -186,6 +197,7 @@ describe("shell command process group", () => {
 
   it("terminates the group when the command times out", async () => {
     const pending = runShellCommand({
+      ...{ cwd: process.cwd() },
       command: `${idleChild(false)} & wait`,
       abortSignal: new AbortController().signal,
       timeoutMs: 1500,
@@ -200,6 +212,7 @@ describe("shell command process group", () => {
 
   it("terminates the group when the output cap is exceeded", async () => {
     const pending = runShellCommand({
+      ...{ cwd: process.cwd() },
       command: `${idleChild(false)} & while [ ! -s ${quote(pidFile)} ]; do sleep 0.05; done; ${node} -e 'process.stdout.write("x".repeat(4096))'; wait`,
       abortSignal: new AbortController().signal,
       maxBuffer: 16,
@@ -214,6 +227,7 @@ describe("shell command process group", () => {
 
   it("leaves a command that finishes on its own unaffected", async () => {
     const result = await runShellCommand({
+      ...{ cwd: process.cwd() },
       command: "printf done",
       abortSignal: new AbortController().signal,
     });

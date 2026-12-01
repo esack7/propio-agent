@@ -1,3 +1,13 @@
+let resolveToolPath: (raw: unknown, root: string) => string;
+let executeNodeShell: import("../nodeShell.js").ShellExecutor;
+const pathOptions = {
+  resolvePath: (raw: unknown) => resolveToolPath(raw, "/test"),
+};
+const localOptions = {
+  workspaceRoot: "/test",
+  shellExecutor: (options: import("../nodeShell.js").ShellExecutionOptions) =>
+    executeNodeShell(options),
+};
 import {
   jest,
   describe,
@@ -94,6 +104,8 @@ beforeAll(async () => {
   const util = await import("util");
   jest.mocked(util.promisify).mockReturnValue(mockExecFileAsync as any);
 
+  ({ resolveToolPath } = await import("../shared.js"));
+  ({ executeNodeShell } = await import("../nodeShell.js"));
   const factory = await import("../factory.js");
   createDefaultToolRegistry = factory.createDefaultToolRegistry;
 
@@ -133,7 +145,7 @@ describe("Tool Implementations", () => {
 
   describe("ReadTool", () => {
     it("reads file contents", async () => {
-      const tool = new ReadTool();
+      const tool = new ReadTool(pathOptions);
       jest.mocked(mockFsPromises.stat).mockResolvedValue({
         isDirectory: () => false,
       } as any);
@@ -147,7 +159,7 @@ describe("Tool Implementations", () => {
     });
 
     it("rejects directories", async () => {
-      const tool = new ReadTool();
+      const tool = new ReadTool(pathOptions);
       mockFileStat(true);
 
       await expect(tool.execute({ path: "/test/dir" })).rejects.toThrow(
@@ -156,7 +168,7 @@ describe("Tool Implementations", () => {
     });
 
     it("rejects missing files", async () => {
-      const tool = new ReadTool();
+      const tool = new ReadTool(pathOptions);
       const error = new Error("ENOENT") as NodeJS.ErrnoException;
       error.code = "ENOENT";
       jest.mocked(mockFsPromises.stat).mockRejectedValue(error);
@@ -167,7 +179,7 @@ describe("Tool Implementations", () => {
     });
 
     it("rejects permission failures", async () => {
-      const tool = new ReadTool();
+      const tool = new ReadTool(pathOptions);
       const error = new Error("EACCES") as NodeJS.ErrnoException;
       error.code = "EACCES";
       jest.mocked(mockFsPromises.stat).mockRejectedValue(error);
@@ -178,7 +190,7 @@ describe("Tool Implementations", () => {
     });
 
     it("returns full content for large files (agent layer handles persistence)", async () => {
-      const tool = new ReadTool();
+      const tool = new ReadTool(pathOptions);
       const content = "x".repeat(60 * 1024);
       jest.mocked(mockFsPromises.stat).mockResolvedValue({
         isDirectory: () => false,
@@ -196,7 +208,7 @@ describe("Tool Implementations", () => {
 
   describe("WriteTool", () => {
     it("writes content and creates parent directories", async () => {
-      const tool = new WriteTool();
+      const tool = new WriteTool(pathOptions);
       jest.mocked(mockFsPromises.writeFile).mockResolvedValue(undefined);
       jest.mocked(mockFsPromises.rename).mockResolvedValue(undefined);
 
@@ -217,7 +229,7 @@ describe("Tool Implementations", () => {
     });
 
     it("reports resolved path and content hashes for a completed replacement", async () => {
-      const tool = new WriteTool();
+      const tool = new WriteTool(pathOptions);
       mockFileStat(false);
       mockOpenFileContents("old content");
       jest.mocked(mockFsPromises.writeFile).mockResolvedValue(undefined);
@@ -241,7 +253,7 @@ describe("Tool Implementations", () => {
     });
 
     it("propagates permission errors", async () => {
-      const tool = new WriteTool();
+      const tool = new WriteTool(pathOptions);
       const error = new Error("EPERM") as NodeJS.ErrnoException;
       error.code = "EPERM";
       jest.mocked(mockFsPromises.writeFile).mockRejectedValue(error);
@@ -252,7 +264,7 @@ describe("Tool Implementations", () => {
     });
 
     it("cleans up the temp file when atomic rename fails", async () => {
-      const tool = new WriteTool();
+      const tool = new WriteTool(pathOptions);
       const error = new Error("rename failed");
       jest.mocked(mockFsPromises.writeFile).mockResolvedValue(undefined);
       jest.mocked(mockFsPromises.rename).mockRejectedValue(error);
@@ -271,7 +283,7 @@ describe("Tool Implementations", () => {
 
   describe("EditTool", () => {
     it("replaces a single exact match", async () => {
-      const tool = new EditTool();
+      const tool = new EditTool(pathOptions);
       mockFileStat(false);
       mockFileContents("hello world");
       jest.mocked(mockFsPromises.writeFile).mockResolvedValue(undefined);
@@ -287,7 +299,7 @@ describe("Tool Implementations", () => {
     });
 
     it("reports before and after hashes for a completed edit", async () => {
-      const tool = new EditTool();
+      const tool = new EditTool(pathOptions);
       mockFileStat(false);
       mockFileContents("hello world");
       jest.mocked(mockFsPromises.writeFile).mockResolvedValue(undefined);
@@ -311,7 +323,7 @@ describe("Tool Implementations", () => {
     });
 
     it("fails when the match is missing", async () => {
-      const tool = new EditTool();
+      const tool = new EditTool(pathOptions);
       mockFileStat(false);
       mockFileContents("hello world");
 
@@ -325,7 +337,7 @@ describe("Tool Implementations", () => {
     });
 
     it("fails when multiple matches are ambiguous", async () => {
-      const tool = new EditTool();
+      const tool = new EditTool(pathOptions);
       mockFileStat(false);
       mockFileContents("foo foo");
 
@@ -339,7 +351,7 @@ describe("Tool Implementations", () => {
     });
 
     it("replaces all matches when replace_all is true", async () => {
-      const tool = new EditTool();
+      const tool = new EditTool(pathOptions);
       mockFileStat(false);
       mockFileContents("foo foo");
       jest.mocked(mockFsPromises.writeFile).mockResolvedValue(undefined);
@@ -358,7 +370,7 @@ describe("Tool Implementations", () => {
 
   describe("BashTool", () => {
     it("returns structured JSON output for success", async () => {
-      const tool = new BashTool();
+      const tool = new BashTool({ ...pathOptions, ...localOptions });
       mockExecFileAsync.mockResolvedValue({
         stdout: "hello world\n",
         stderr: "",
@@ -373,7 +385,7 @@ describe("Tool Implementations", () => {
     });
 
     it("returns structured JSON output for non-zero exit", async () => {
-      const tool = new BashTool();
+      const tool = new BashTool({ ...pathOptions, ...localOptions });
       const error: any = new Error("failed");
       error.code = 1;
       error.stdout = "partial";
@@ -389,7 +401,7 @@ describe("Tool Implementations", () => {
     });
 
     it("keeps legacy success status while classifying a nonzero command exit", async () => {
-      const tool = new BashTool();
+      const tool = new BashTool({ ...pathOptions, ...localOptions });
       const error: any = new Error("failed");
       error.code = 7;
       error.stderr = "problem";
@@ -410,7 +422,7 @@ describe("Tool Implementations", () => {
     });
 
     it("handles timeouts", async () => {
-      const tool = new BashTool();
+      const tool = new BashTool({ ...pathOptions, ...localOptions });
       const error: any = new Error("timed out");
       error.killed = true;
       mockExecFileAsync.mockRejectedValue(error);
@@ -426,7 +438,7 @@ describe("Tool Implementations", () => {
     });
 
     it("supports cwd and env overrides", async () => {
-      const tool = new BashTool();
+      const tool = new BashTool({ ...pathOptions, ...localOptions });
       mockExecFileAsync.mockResolvedValue({ stdout: "", stderr: "" });
 
       await tool.execute({
@@ -448,7 +460,7 @@ describe("Tool Implementations", () => {
     });
 
     it("treats a null env override as empty after the command completes", async () => {
-      const tool = new BashTool();
+      const tool = new BashTool({ ...pathOptions, ...localOptions });
       mockExecFileAsync.mockResolvedValue({ stdout: "done", stderr: "" });
 
       const result = await tool.executeWithStatus({
@@ -465,7 +477,7 @@ describe("Tool Implementations", () => {
     });
 
     it("classifies maxBuffer termination as an output limit", async () => {
-      const tool = new BashTool();
+      const tool = new BashTool({ ...pathOptions, ...localOptions });
       const error: any = new Error("stdout maxBuffer length exceeded");
       error.code = "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
       error.killed = true;
@@ -481,7 +493,7 @@ describe("Tool Implementations", () => {
     });
 
     it("returns full output for large results (agent layer handles persistence)", async () => {
-      const tool = new BashTool();
+      const tool = new BashTool({ ...pathOptions, ...localOptions });
       const largeOutput = "x".repeat(60 * 1024);
       mockExecFileAsync.mockResolvedValue({
         stdout: largeOutput,
@@ -496,7 +508,7 @@ describe("Tool Implementations", () => {
     });
 
     it("leaves global installs to policy and runs what it is given", async () => {
-      const tool = new BashTool();
+      const tool = new BashTool({ ...pathOptions, ...localOptions });
       mockExecFileAsync.mockResolvedValue({
         stdout: "",
         stderr: "",
@@ -510,7 +522,7 @@ describe("Tool Implementations", () => {
 
   describe("GrepTool", () => {
     it("finds literal matches in files", async () => {
-      const tool = new GrepTool();
+      const tool = new GrepTool(pathOptions);
       mockFileStat(false);
       mockFileContents("line 1\nquery line\nline 3");
 
@@ -523,7 +535,7 @@ describe("Tool Implementations", () => {
     });
 
     it("finds regex matches recursively", async () => {
-      const tool = new GrepTool();
+      const tool = new GrepTool(pathOptions);
       mockFileStat(true);
       mockGlobFiles(["/test/dir/a.txt", "/test/dir/b.txt"]);
       mockFileContents("match 123");
@@ -539,7 +551,7 @@ describe("Tool Implementations", () => {
     });
 
     it("reads recursive matches sequentially to bound open files", async () => {
-      const tool = new GrepTool();
+      const tool = new GrepTool(pathOptions);
       mockFileStat(true);
       mockGlobFiles(["/test/dir/a.txt", "/test/dir/b.txt"]);
 
@@ -571,7 +583,7 @@ describe("Tool Implementations", () => {
     });
 
     it("returns a no matches message", async () => {
-      const tool = new GrepTool();
+      const tool = new GrepTool(pathOptions);
       mockFileStat(false);
       mockFileContents("nothing useful");
 
@@ -586,7 +598,7 @@ describe("Tool Implementations", () => {
 
   describe("FindTool", () => {
     it("finds matching files under a directory", async () => {
-      const tool = new FindTool();
+      const tool = new FindTool(pathOptions);
       mockFileStat(true);
       mockGlobFiles(["/test/src/a.ts", "/test/src/b.ts"]);
 
@@ -599,7 +611,7 @@ describe("Tool Implementations", () => {
     });
 
     it("returns a no matches message", async () => {
-      const tool = new FindTool();
+      const tool = new FindTool(pathOptions);
       mockFileStat(true);
       mockGlobFiles([]);
 
@@ -614,7 +626,7 @@ describe("Tool Implementations", () => {
 
   describe("LsTool", () => {
     it("lists directory contents with type information", async () => {
-      const tool = new LsTool();
+      const tool = new LsTool(pathOptions);
       mockFileStat(true);
       mockDirectoryEntries([
         {
@@ -641,7 +653,7 @@ describe("Tool Implementations", () => {
     });
 
     it("returns a helpful message for empty directories", async () => {
-      const tool = new LsTool();
+      const tool = new LsTool(pathOptions);
       mockFileStat(true);
       mockDirectoryEntries([]);
 
@@ -651,7 +663,7 @@ describe("Tool Implementations", () => {
     });
 
     it("rejects non-directory paths", async () => {
-      const tool = new LsTool();
+      const tool = new LsTool(pathOptions);
       jest.mocked(mockFsPromises.stat).mockResolvedValue({
         isDirectory: () => false,
       } as any);
@@ -664,7 +676,7 @@ describe("Tool Implementations", () => {
 
   describe("createDefaultToolRegistry", () => {
     it("registers the built-ins including the skill tool", () => {
-      const registry = createDefaultToolRegistry();
+      const registry = createDefaultToolRegistry(localOptions);
 
       expect(registry.getToolNames()).toEqual([
         "read",
@@ -679,7 +691,7 @@ describe("Tool Implementations", () => {
     });
 
     it("enables the default built-ins including skill", () => {
-      const registry = createDefaultToolRegistry();
+      const registry = createDefaultToolRegistry(localOptions);
 
       expect(
         registry.getEnabledSchemas().map((tool: any) => tool.function.name),
@@ -694,7 +706,7 @@ describe("Tool Implementations", () => {
         .mocked(mockFsPromises.readFile)
         .mockResolvedValue(Buffer.from("hello"));
 
-      const registry = createDefaultToolRegistry();
+      const registry = createDefaultToolRegistry(localOptions);
       const result = await registry.execute("read", { path: "/test/file.txt" });
 
       expect(result).toBe("hello");

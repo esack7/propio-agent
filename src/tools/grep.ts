@@ -6,11 +6,7 @@ import type { SearchDisplay, ToolDisplay } from "./display.js";
 import { describeSearchCall, describeSearchResult } from "./searchDisplay.js";
 import type { ToolExecutionResult } from "./types.js";
 import { ChatTool } from "@propio-ai/providers";
-import {
-  collectFilesForSearch,
-  normalizeToolPath,
-  readUtf8TextFile,
-} from "./shared.js";
+import { collectFilesForSearch, readUtf8TextFile } from "./shared.js";
 
 export interface GrepToolConfig extends PathToolOptions {
   readonly outputInlineLimit?: number;
@@ -79,8 +75,8 @@ export class GrepTool implements PresentedTool {
 
   private readonly resolvePath: (rawPath: unknown) => string;
 
-  constructor(config?: GrepToolConfig) {
-    this.resolvePath = config?.resolvePath ?? normalizeToolPath;
+  constructor(config: GrepToolConfig) {
+    this.resolvePath = config.resolvePath;
     this.outputInlineLimit = config?.outputInlineLimit ?? 50 * 1024;
   }
 

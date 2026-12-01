@@ -14,7 +14,6 @@ import {
 import { ChatTool } from "@propio-ai/providers";
 import {
   getPathToolInvocationLabel,
-  normalizeToolPath,
   throwFileOperationError,
   readUtf8TextFile,
   throwToolPathAccessError,
@@ -76,8 +75,8 @@ export class EditTool implements PresentedTool {
 
   private readonly resolvePath: (rawPath: unknown) => string;
 
-  constructor(options?: PathToolOptions) {
-    this.resolvePath = options?.resolvePath ?? normalizeToolPath;
+  constructor(options: PathToolOptions) {
+    this.resolvePath = options.resolvePath;
   }
 
   describeCall(

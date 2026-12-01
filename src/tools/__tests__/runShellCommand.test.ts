@@ -60,6 +60,7 @@ describe("runShellCommand", () => {
     jest.mocked(spawn).mockReturnValue(child as never);
     const chunks: unknown[] = [];
     const pending = runShellCommand({
+      ...{ cwd: process.cwd() },
       command: "test",
       onOutput: (chunk) => chunks.push(chunk),
     });
@@ -83,7 +84,10 @@ describe("runShellCommand", () => {
   it("uses execFile when no abort signal is provided", async () => {
     mockExecFileAsync.mockResolvedValue({ stdout: "ok", stderr: "" });
 
-    const result = await runShellCommand({ command: "echo ok" });
+    const result = await runShellCommand({
+      ...{ cwd: process.cwd() },
+      command: "echo ok",
+    });
 
     expect(result).toMatchObject({ stdout: "ok", stderr: "", exitCode: 0 });
     expect(result.durationMs).toBeGreaterThanOrEqual(0);
@@ -97,7 +101,11 @@ describe("runShellCommand", () => {
       stderr: "",
     });
 
-    const result = await runShellCommand({ command: "sleep 10", timeoutMs: 1 });
+    const result = await runShellCommand({
+      ...{ cwd: process.cwd() },
+      command: "sleep 10",
+      timeoutMs: 1,
+    });
 
     expect(result).toMatchObject({
       stdout: "partial",
@@ -117,6 +125,7 @@ describe("runShellCommand", () => {
     });
 
     const result = await runShellCommand({
+      ...{ cwd: process.cwd() },
       command: "yes",
       maxBuffer: 8,
     });
@@ -136,6 +145,7 @@ describe("runShellCommand", () => {
     jest.mocked(spawn).mockReturnValue(child as never);
 
     const resultPromise = runShellCommand({
+      ...{ cwd: process.cwd() },
       command: "yes",
       maxBuffer: 4,
       abortSignal: new AbortController().signal,
@@ -157,6 +167,7 @@ describe("runShellCommand", () => {
     const child = createMockChildProcess();
     jest.mocked(spawn).mockReturnValue(child as never);
     const pending = runShellCommand({
+      ...{ cwd: process.cwd() },
       command: "unicode",
       abortSignal: new AbortController().signal,
     });
@@ -172,6 +183,7 @@ describe("runShellCommand", () => {
 
     const controller = new AbortController();
     const resultPromise = runShellCommand({
+      ...{ cwd: process.cwd() },
       command: "sleep 10",
       abortSignal: controller.signal,
     });
@@ -192,6 +204,7 @@ describe("runShellCommand", () => {
     const child = createMockChildProcess();
     jest.mocked(spawn).mockReturnValue(child as never);
     const pending = runShellCommand({
+      ...{ cwd: process.cwd() },
       command: "true",
       abortSignal: new AbortController().signal,
     });
@@ -224,6 +237,7 @@ describe("runShellCommand", () => {
       const controller = new AbortController();
       let settled = false;
       const pending = runShellCommand({
+        ...{ cwd: process.cwd() },
         command: "stubborn",
         abortSignal: controller.signal,
         killGraceMs: 500,
@@ -255,6 +269,7 @@ describe("runShellCommand", () => {
       jest.mocked(spawn).mockReturnValue(quick as never);
       const quickController = new AbortController();
       const quickPending = runShellCommand({
+        ...{ cwd: process.cwd() },
         command: "quick",
         abortSignal: quickController.signal,
         killGraceMs: 500,

@@ -51,6 +51,7 @@ import {
 } from "./config/providersConfig.js";
 import { ToolRegistry } from "./tools/registry.js";
 import { genericDisplay, type ToolDisplay } from "./tools/display.js";
+import { executeHostShell } from "./cli/shellLifecycle.js";
 import { createDefaultToolRegistry } from "./tools/factory.js";
 import type { ApprovalChannel } from "./permissions/approvalChannel.js";
 import {
@@ -147,7 +148,7 @@ import type {
 } from "./skills/index.js";
 import { SkillRegistry, renderSkillDiscoveryBlock } from "./skills/index.js";
 import { createMissingSkillError } from "./skills/shared.js";
-import { normalizeToolPath } from "./tools/shared.js";
+import { resolveToolPath } from "./tools/shared.js";
 import { AttachmentResolver } from "./fileSearch/attachmentResolver.js";
 import { inlineSyntheticMentionPairs } from "./fileSearch/syntheticMention.js";
 import { resolveEffectiveToolAllowlist } from "./modes/policies.js";
@@ -663,8 +664,13 @@ export class Agent {
         this.runtimeConfig.pinnedMemoryMaxContentLength,
     });
     this.toolRegistry = createDefaultToolRegistry({
-      workspaceRoot: options.configurationSnapshot?.workspace,
-      runtimeConfig: this.runtimeConfig,
+      workspaceRoot: options.configurationSnapshot?.workspace ?? process.cwd(),
+      shellExecutor: executeHostShell,
+      outputInlineLimit: this.runtimeConfig.toolOutputInlineLimit,
+      shell: {
+        defaultTimeoutMs: this.runtimeConfig.bashDefaultTimeoutMs,
+        maxTimeoutMs: this.runtimeConfig.bashMaxTimeoutMs,
+      },
       skillToolInvoker: {
         invokeSkill: async (
           name: string,
@@ -1830,7 +1836,9 @@ export class Agent {
     }
     const touchedPaths = this.extractPathsFromToolArgs(args);
     if (touchedPaths.length > 0) {
-      this.recordSkillFileTouch(touchedPaths.map(normalizeToolPath));
+      this.recordSkillFileTouch(
+        touchedPaths.map((rawPath) => resolveToolPath(rawPath, process.cwd())),
+      );
     }
   }
 

@@ -42,6 +42,14 @@
     "./sessions": {
       "types": "./dist/sessions/index.d.ts",
       "import": "./dist/sessions/index.js"
+    },
+    "./tools/core": {
+      "types": "./dist/tools/core.d.ts",
+      "import": "./dist/tools/core.js"
+    },
+    "./tools/local": {
+      "types": "./dist/tools/local.d.ts",
+      "import": "./dist/tools/local.js"
     }
   },
   "bin": {

@@ -7,11 +7,7 @@ import type { SearchDisplay, ToolDisplay } from "./display.js";
 import { describeSearchCall, describeSearchResult } from "./searchDisplay.js";
 import type { ToolExecutionResult } from "./types.js";
 import { ChatTool } from "@propio-ai/providers";
-import {
-  formatFileType,
-  normalizeToolPath,
-  throwDirectoryOperationError,
-} from "./shared.js";
+import { formatFileType, throwDirectoryOperationError } from "./shared.js";
 
 export class LsTool implements PresentedTool {
   readonly name = "ls";
@@ -24,8 +20,8 @@ export class LsTool implements PresentedTool {
 
   private readonly resolvePath: (rawPath: unknown) => string;
 
-  constructor(options?: PathToolOptions) {
-    this.resolvePath = options?.resolvePath ?? normalizeToolPath;
+  constructor(options: PathToolOptions) {
+    this.resolvePath = options.resolvePath;
   }
 
   describeCall(

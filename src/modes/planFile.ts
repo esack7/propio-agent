@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { execSync } from "child_process";
-import { normalizeToolPath } from "../tools/shared.js";
+import { resolveToolPath } from "../tools/shared.js";
 
 const PLANS_DIR_NAME = "plans";
 const PROPIO_DIR = ".propio";
@@ -9,7 +9,7 @@ const PROPOSED_PLAN_BLOCK_PATTERN =
   "<proposed_plan>([\\s\\S]*?)</proposed_plan>";
 
 function canonicalizePath(rawPath: string): string {
-  const normalized = normalizeToolPath(rawPath);
+  const normalized = resolveToolPath(rawPath, process.cwd());
   try {
     return fs.realpathSync.native(normalized);
   } catch {
