@@ -359,7 +359,7 @@ export class WorkspaceRewind {
       ...Object.keys(after),
     ])) {
       let before = this.baseline[relative];
-      let final = after[relative];
+      let final: FileState | undefined = after[relative];
       if (
         !before &&
         (this.inventory.has(relative) ||
