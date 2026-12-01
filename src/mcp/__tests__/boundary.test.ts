@@ -131,8 +131,8 @@ it("discovers all pages, preserves schemas and sends the supplied identity", asy
   await manager.initialize();
   expect(manager.listTools().map((tool) => tool.name)).toEqual([
     "mcp__fixture__echo",
-    "mcp__fixture__result",
     "mcp__fixture__invalid_output",
+    "mcp__fixture__result",
   ]);
   expect(manager.listTools()[0]?.inputSchema.additionalProperties).toBe(false);
   expect(manager.getServerDetail("fixture")?.instructions).toBe(

@@ -1368,15 +1368,69 @@ export class Agent {
           ),
       );
     }
-    return this.authorizeCommandExecution(
-      name,
-      args,
-      scope,
-      toolCallId,
-      signal,
-      display,
-      beforeApproval,
+    // Registry tools have their own validation and admission, including public
+    // MCP adapters registered by an embedding host.
+    if (this.toolRegistry.hasTool(name))
+      return this.authorizeCommandExecution(
+        name,
+        args,
+        scope,
+        toolCallId,
+        signal,
+        display,
+        beforeApproval,
+      );
+    return this.authorizeCurrentMcpTool(name, args, signal, () =>
+      this.authorizeCommandExecution(
+        name,
+        args,
+        scope,
+        toolCallId,
+        signal,
+        display,
+        beforeApproval,
+      ),
     );
+  }
+
+  private async authorizeCurrentMcpTool(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    signal: AbortSignal | undefined,
+    authorize: () => Promise<AgentToolPolicyDecision>,
+  ): Promise<AgentToolPolicyDecision> {
+    // An approval reviews one exact catalog generation. A replacement descriptor
+    // requires current validation and a fresh policy decision before dispatch.
+    for (;;) {
+      const identity = this.mcpManager.getToolIdentity(name);
+      const unavailable = this.checkMcpCatalogCall(name, args, identity);
+      if (unavailable) return unavailable;
+      const decision = await authorize();
+      if (
+        !decision.allowed ||
+        signal?.aborted ||
+        identity === this.mcpManager.getToolIdentity(name)
+      )
+        return decision;
+    }
+  }
+
+  private checkMcpCatalogCall(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    identity: ReturnType<McpManager["getToolIdentity"]>,
+  ): AgentToolPolicyDecision | undefined {
+    const reason =
+      name.startsWith("mcp__") && identity === undefined
+        ? `Tool not available: ${name}`
+        : this.mcpManager.validateToolArguments(name, args)?.content;
+    if (reason === undefined) return undefined;
+    return {
+      allowed: false,
+      actor: "application",
+      rule: "mcp_catalog",
+      reason,
+    };
   }
 
   private async authorizeCommandExecution(

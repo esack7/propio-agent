@@ -74,6 +74,8 @@ export interface McpToolDescriptor extends McpToolSummary {
 
 export interface McpCallOutcome {
   readonly kind: "mcp_call";
+  readonly connectionGeneration?: number;
+  readonly catalogRevision?: number;
   readonly classification:
     | "succeeded"
     | "remote_error"
@@ -120,6 +122,10 @@ export interface McpConnectionOptions {
   oauth?: import("./oauth.js").McpOAuthOptions;
   config: McpConfigFile;
   clientIdentity: { name: string; version: string };
+  /** Live and initial catalog page bounds; defaults: connection timeout, 10000 tools, 8 MiB. */
+  catalogTimeoutMs?: number;
+  catalogMaxTools?: number;
+  catalogMaxBytes?: number;
   /** Total connection and discovery deadline; default 10 seconds. */
   connectTimeoutMs?: number;
   /** Explicit authorization deadline, independent of connection setup; default five minutes. */
