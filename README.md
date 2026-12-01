@@ -518,24 +518,26 @@ excluded from diagnostics because it may contain credentials.
 
 ### MCP commands
 
-| Command                          | Description                                     |
-| -------------------------------- | ----------------------------------------------- |
-| `/mcp`                           | Show MCP server status                          |
-| `/mcp list`                      | List configured MCP servers                     |
-| `/mcp get <name>`                | Show one MCP server, including discovered tools |
-| `/mcp tools`                     | List discovered MCP tools                       |
-| `/mcp resources <server>`        | List resources                                  |
-| `/mcp templates <server>`        | List resource templates                         |
-| `/mcp read <server> <uri>`       | Preview a concrete resource                     |
-| `/mcp insert`                    | Add the retained preview as user context        |
-| `/mcp select-resources <server>` | Select model resource tools                     |
-| `/mcp trust <name>`              | Review project connection trust                 |
-| `/mcp untrust <name>`            | Revoke project connection trust                 |
-| `/mcp login <name>`              | Sign in to a protected HTTP server              |
-| `/mcp logout <name>`             | Clear the configured endpoint authorization     |
-| `/mcp reconnect`                 | Reconnect one MCP server                        |
-| `/mcp enable`                    | Enable one MCP server                           |
-| `/mcp disable`                   | Disable one MCP server                          |
+| Command                                        | Description                                     |
+| ---------------------------------------------- | ----------------------------------------------- |
+| `/mcp`                                         | Show MCP server status                          |
+| `/mcp list`                                    | List configured MCP servers                     |
+| `/mcp get <name>`                              | Show one MCP server, including discovered tools |
+| `/mcp tools`                                   | List discovered MCP tools                       |
+| `/mcp prompts <server>`                        | List server prompt templates                    |
+| `/mcp prompt <server> <name> [arguments-json]` | Preview a server prompt                         |
+| `/mcp resources <server>`                      | List resources                                  |
+| `/mcp templates <server>`                      | List resource templates                         |
+| `/mcp read <server> <uri>`                     | Preview a concrete resource                     |
+| `/mcp insert`                                  | Add the retained preview as user context        |
+| `/mcp select-resources <server>`               | Select model resource tools                     |
+| `/mcp trust <name>`                            | Review project connection trust                 |
+| `/mcp untrust <name>`                          | Revoke project connection trust                 |
+| `/mcp login <name>`                            | Sign in to a protected HTTP server              |
+| `/mcp logout <name>`                           | Clear the configured endpoint authorization     |
+| `/mcp reconnect`                               | Reconnect one MCP server                        |
+| `/mcp enable`                                  | Enable one MCP server                           |
+| `/mcp disable`                                 | Disable one MCP server                          |
 
 `/tools` continues to manage only built-in tools. MCP tools are discovered and shown through `/mcp`, but they are still exposed to the model as normal tools during a turn when the server is connected.
 
@@ -1293,7 +1295,7 @@ try {
   resolves with the disabled shutdown state; the saved preference is retained and
   no connection is restarted. Enable/disable writes
   are serialized; applications own cross-process coordination.
-- **Stdio and Streamable HTTP tool listing/calling** are supported. SSE and prompts APIs are not supported. Resource listing, templates and explicit
+- **Stdio and Streamable HTTP tool listing/calling** are supported. SSE is not supported. Explicit prompt listing and retrieval are supported. Resource listing, templates and explicit
   reads are supported through the scoped resource APIs described below. Negotiated tool-list change
   notifications hide the affected catalog immediately, including during startup,
   and publish refreshed descriptors atomically. Pending and failed refreshes block
@@ -2450,3 +2452,9 @@ carry structured `success`, `denied`, `unavailable`, `cancelled` or `error` stat
 text projection and optional typed `mcp` payload. Catalog count/byte/deadline
 limits bound listings; result/projection limits apply to reads. Existing config
 and session formats need no migration.
+
+### MCP prompts
+
+Use `/mcp prompts <server>` to list bounded pages and `/mcp prompt <server> <name> [arguments-json]` to retrieve a template, for example `/mcp prompt docs explain {"topic":"pagination"}`. Arguments must be strings; missing required arguments are reported before retrieval. The escaped preview is retained until `/mcp insert` explicitly adds it as attributed external user context. Remote roles remain data and grant no permissions or system authority. The existing 16,000-character insertion limit and typed session retention apply; saved content and replay never refetch the prompt.
+
+Public consumers use `listPrompts(server, context?)` and `getPrompt(server, name, arguments?, context?)`. Supply `authorizePrompt(request, signal)`; absent authorization denies requests. Capability, activation, generation and cancellation checks surround authorization. Listing uses the catalog item/byte/deadline bounds and retrieval uses result/projection bounds. Negotiated list-change notifications invalidate in-flight results. CLI permission identities are `mcp__<server>__prompt_list` and `mcp__<server>__prompt_get`; current server/capability denies still apply. No model prompt tool is exposed. Existing configurations and sessions need no migration.

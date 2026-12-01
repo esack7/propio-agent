@@ -117,6 +117,10 @@ export interface McpExecutionContext {
 }
 
 export interface McpConnectionOptions {
+  authorizePrompt?: (
+    request: import("./prompts.js").McpPromptRequest,
+    signal: AbortSignal,
+  ) => boolean | Promise<boolean>;
   /** Explicit resource authorization; absent callbacks deny every operation. */
   authorizeResource?: (
     request: import("./resources.js").McpResourceRequest,

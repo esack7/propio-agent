@@ -1,4 +1,9 @@
 import {
+  requestPrompts,
+  type McpPromptContext,
+  type McpPromptResult,
+} from "./prompts.js";
+import {
   requestResources,
   runResourceRequest,
   type McpResourceContext,
@@ -20,6 +25,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ExplicitStdioTransport } from "./stdioTransport.js";
 import { isAbsolute } from "node:path";
 import {
+  PromptListChangedNotificationSchema,
   ResourceListChangedNotificationSchema,
   ToolListChangedNotificationSchema,
   ErrorCode,
@@ -337,6 +343,7 @@ function validateContextValues(
 export class McpConnectionManager {
   private readonly resourceSelections = new Set<string>();
   private readonly resourceRequests = new Map<string, AbortController>();
+  private readonly authorizePrompt: McpConnectionOptions["authorizePrompt"];
   private readonly authorizeResource: McpConnectionOptions["authorizeResource"];
   private readonly oauth?: McpConnectionOptions["oauth"];
   private config: McpConfigFile;
@@ -368,6 +375,7 @@ export class McpConnectionManager {
 
   constructor(options: McpConnectionOptions) {
     this.authorizeResource = options.authorizeResource;
+    this.authorizePrompt = options.authorizePrompt;
     this.config = validateMcpConfig(options.config);
     this.executionContexts = validateExecutionContexts(this.config, options);
     if (options.oauth && !options.oauth.owner.trim())
@@ -785,6 +793,7 @@ export class McpConnectionManager {
       runtime.transport = transport;
       if (client.getServerCapabilities()?.resources?.listChanged) {
         client.setNotificationHandler(
+          PromptListChangedNotificationSchema,
           ResourceListChangedNotificationSchema,
           () => {
             if (
@@ -792,6 +801,18 @@ export class McpConnectionManager {
               runtime.client === client
             )
               runtime.resourceRevision = (runtime.resourceRevision ?? 0) + 1;
+          },
+        );
+      }
+      if (client.getServerCapabilities()?.prompts?.listChanged) {
+        client.setNotificationHandler(
+          PromptListChangedNotificationSchema,
+          () => {
+            if (
+              runtime.connectionId === connectionId &&
+              runtime.client === client
+            )
+              runtime.promptRevision = (runtime.promptRevision ?? 0) + 1;
           },
         );
       }
@@ -1313,6 +1334,111 @@ export class McpConnectionManager {
     context: McpResourceContext = {},
   ): Promise<McpResourceResult> {
     return this.resourceOperation(serverName, "read", uri, context);
+  }
+
+  listPrompts(
+    serverName: string,
+    context: McpPromptContext = {},
+  ): Promise<McpPromptResult> {
+    return this.promptOperation(serverName, undefined, undefined, context);
+  }
+
+  getPrompt(
+    serverName: string,
+    name: string,
+    args: Record<string, string> = {},
+    context: McpPromptContext = {},
+  ): Promise<McpPromptResult> {
+    return this.promptOperation(serverName, name, args, context);
+  }
+
+  private async promptOperation(
+    serverName: string,
+    name: string | undefined,
+    args: Record<string, string> | undefined,
+    context: McpPromptContext,
+  ): Promise<McpPromptResult> {
+    const runtime = this.runtimes.get(serverName);
+    const client = runtime?.client;
+    const generation = runtime?.connectionId;
+    if (
+      !runtime ||
+      runtime.status !== "connected" ||
+      !runtime.enabled ||
+      !client?.getServerCapabilities()?.prompts
+    )
+      return {
+        status: "unavailable",
+        content: "MCP prompts unavailable for selected server",
+      };
+    if (
+      name !== undefined &&
+      (typeof name !== "string" ||
+        !name.trim() ||
+        !args ||
+        typeof args !== "object" ||
+        Array.isArray(args) ||
+        Object.values(args).some((value) => typeof value !== "string"))
+    )
+      return {
+        status: "error",
+        content: "Prompt name and string arguments are required",
+      };
+    const revision = runtime.promptRevision;
+    const request = Object.freeze({
+      serverName,
+      operation: name === undefined ? "list" : "get",
+      name,
+      arguments: args ? Object.freeze(structuredClone(args)) : undefined,
+      actor: context.actor ?? "model",
+    } as const);
+    return runResourceRequest(
+      {
+        ...context,
+        signal: AbortSignal.any([
+          this.resourceLifetime(serverName).signal,
+          this.oauthAbort.signal,
+          ...(context.signal ? [context.signal] : []),
+        ]),
+      },
+      this.catalogLimits.timeoutMs,
+      async (signal, startDeadline) => {
+        const initial = resourceRequestState(
+          runtime,
+          client,
+          generation,
+          signal,
+        );
+        if (initial) return initial;
+        if (!(await this.authorizePrompt?.(request, signal)))
+          return {
+            status: "denied",
+            content: "MCP prompt request denied by host policy",
+          };
+        const authorized = resourceRequestState(
+          runtime,
+          client,
+          generation,
+          signal,
+        );
+        if (authorized) return authorized;
+        startDeadline();
+        const result = await requestPrompts(client, request, signal, {
+          ...this.catalogLimits,
+          result: this.resultLimitBytes,
+          projection: this.projectionLimitBytes,
+        });
+        return (
+          resourceRequestState(runtime, client, generation, signal) ??
+          (runtime.promptRevision !== revision
+            ? {
+                status: "unavailable",
+                content: "Prompt metadata changed; retry explicitly",
+              }
+            : result)
+        );
+      },
+    );
   }
 
   private resourceLifetime(serverName: string): AbortController {
