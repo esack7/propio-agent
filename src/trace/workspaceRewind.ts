@@ -16,6 +16,7 @@ interface Change {
   before?: FileState;
   after?: FileState;
   done?: boolean;
+  removalReason?: string;
 }
 interface UnstoredSource {
   path: string;
@@ -82,7 +83,7 @@ const digest = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
 function incomplete(change: Change): string | undefined {
-  return change.before?.reason ?? change.after?.reason;
+  return change.removalReason ?? change.before?.reason ?? change.after?.reason;
 }
 function pendingChange(change: Change): boolean {
   return !change.done && !incomplete(change);
@@ -649,29 +650,43 @@ export class WorkspaceRewind {
     this.save();
   }
   private retainChanges(changes: Change[], baseline: Snapshot): void {
-    if (changes.length)
-      this.index.checkpoints.push({
-        unstoredSources: changes.some((change) => !change.before)
-          ? this.inventoryFiles.filter((source) => {
-              const state = baseline[source.path];
-              if (state?.hash && state.stored) return false;
-              source.hash = state?.hash;
-              source.missingAtCapture =
-                !source.hash && !this.protectedStat(source.path);
-              return true;
-            })
-          : undefined,
-        inventoryIncomplete: this.inventoryIncomplete,
-        protectedPaths: changes.some((change) => !change.before)
-          ? Object.keys(baseline)
-          : undefined,
+    if (changes.length) {
+      // Resolve conservative copy/move coverage while the baseline inventory is
+      // available. Persist verdicts per change, never the whole workspace tree.
+      const sources = this.inventoryFiles.filter((source) => {
+        const state = baseline[source.path];
+        if (state?.hash && state.stored) return false;
+        source.hash = state?.hash;
+        source.missingAtCapture =
+          !source.hash && !this.protectedStat(source.path);
+        return true;
+      });
+      const checkpoint: Checkpoint = {
+        unstoredSources: [],
         id: randomUUID(),
         started: this.started,
         ended: new Date().toISOString(),
         changes,
-
         warnings: [...new Set(this.warnings)],
-      });
+      };
+      for (const change of changes) {
+        if (change.before) continue;
+        try {
+          if (this.inventoryIncomplete)
+            throw new Error(
+              "baseline inventory unavailable; preserve created files and restore manually",
+            );
+          this.validateUnstoredSources(
+            change,
+            fs.lstatSync(this.safe(change.path)),
+            sources,
+          );
+        } catch (error) {
+          change.removalReason = `INCOMPLETE: ${String(error)}`;
+        }
+      }
+      this.index.checkpoints.push(checkpoint);
+    }
     while (this.index.checkpoints.length > this.limits.turns) {
       if (!this.evictOldest()) break;
     }
@@ -793,7 +808,7 @@ export class WorkspaceRewind {
     if (current !== change.after?.hash)
       throw new Error(`Conflict: ${change.path}; later edits preserved`);
     this.validateMaterial(change.before);
-    let parent = filename;
+    let parent = path.dirname(filename);
     while (!fs.existsSync(parent)) parent = path.dirname(parent);
     fs.accessSync(parent, fs.constants.W_OK);
   }
@@ -847,11 +862,7 @@ export class WorkspaceRewind {
         "INCOMPLETE: baseline inventory unavailable; preserve created files and restore manually",
       );
     this.validateUnstoredSources(change, target, checkpoint.unstoredSources);
-    this.validateProtectedAliases(
-      change,
-      target,
-      checkpoint.protectedPaths ?? [],
-    );
+    this.validateProtectedAliases(change, target, this.liveAliasPaths());
   }
   private validateUnstoredSources(
     change: Change,
@@ -874,12 +885,23 @@ export class WorkspaceRewind {
         );
     }
   }
+  private liveAliasPaths(directory = this.root): string[] {
+    const paths: string[] = [];
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const filename = path.join(directory, entry.name);
+      if (this.excluded(filename)) continue;
+      if (entry.isDirectory()) paths.push(...this.liveAliasPaths(filename));
+      else if (entry.isFile()) paths.push(path.relative(this.root, filename));
+    }
+    return paths;
+  }
   private validateProtectedAliases(
     change: Change,
     target: fs.Stats,
     protectedPaths: string[],
   ): void {
     for (const relative of protectedPaths) {
+      if (relative === change.path) continue;
       try {
         const protectedFile = this.protectedStat(relative);
         if (!protectedFile) continue;
@@ -925,7 +947,7 @@ export class WorkspaceRewind {
     fs.renameSync(source, destination);
   }
   private reconcileRestore(checkpoint: Checkpoint): void {
-    if (checkpoint.restoring) {
+    {
       for (const change of checkpoint.changes.filter(pendingChange)) {
         if (
           this.currentDigest(this.safe(change.path), change.path) ===
@@ -963,12 +985,19 @@ export class WorkspaceRewind {
       const pending = checkpoint.changes.filter(pendingChange);
       for (const change of pending) {
         this.validate(change);
-        if (!change.before) this.validateRemoval(change, checkpoint);
+        if (!change.before) {
+          try {
+            this.validateRemoval(change, checkpoint);
+          } catch (error) {
+            if (!String(error).includes("INCOMPLETE:")) throw error;
+            change.removalReason = String(error);
+          }
+        }
       }
       checkpoint.restoring = true;
       this.save();
       beforeMutation?.();
-      for (const change of pending) {
+      for (const change of pending.filter(pendingChange)) {
         this.applyChange(change, checkpoint);
         change.done = true;
         completed.push(change.path);

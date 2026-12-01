@@ -156,7 +156,7 @@ describe("private workspace rewind", () => {
       expect(() => resumed.preview()).toThrow("No captured workspace changes");
     },
   );
-  test("preflight rejects a created-file inode alias before modifying other paths", () => {
+  test("capture skips an unverifiable created-file alias and restores other paths", () => {
     write("a", "original");
     write(".env.example", "private");
     const store = WorkspaceRewind.open(options());
@@ -168,11 +168,87 @@ describe("private workspace rewind", () => {
     );
     store.finish();
     expect(() => store.restore(store.preview().id)).toThrow(
-      "aliases pre-existing",
+      "incomplete capture",
     );
-    expect(fs.readFileSync(path.join(workspace, "a"), "utf8")).toBe("changed");
+    expect(fs.readFileSync(path.join(workspace, "a"), "utf8")).toBe("original");
     expect(fs.existsSync(path.join(workspace, "created"))).toBe(true);
   });
+  test.each(["dist", "oversized", "unreadable"])(
+    "incomplete %s coverage preserves created files while restoring dirty bytes",
+    (kind) => {
+      write("dirty", "earlier");
+      const store = WorkspaceRewind.open({
+        ...options(),
+        limits: { bytes: 50 * 1024 * 1024, file: 1024, turns: 10 },
+      });
+      store.begin();
+      write("dirty", "original dirty bytes");
+      store.finish();
+      const previous = store.preview().id;
+      fs.mkdirSync(path.join(workspace, "dist"));
+      write("dist/stale", "stale");
+      if (kind === "oversized") write("large", "x".repeat(2048));
+      if (kind === "unreadable") fs.chmodSync(path.join(workspace, "dist"), 0);
+      try {
+        store.begin();
+      } finally {
+        fs.chmodSync(path.join(workspace, "dist"), 0o700);
+      }
+      write("dirty", "turn edit");
+      write("created", "keep me");
+      if (kind === "dist") fs.unlinkSync(path.join(workspace, "dist/stale"));
+      if (kind === "oversized") fs.unlinkSync(path.join(workspace, "large"));
+      store.finish();
+      expect(
+        store.preview().lines.find((line) => line.includes("created")),
+      ).toContain("INCOMPLETE");
+      expect(() => store.restore(store.preview().id)).toThrow(
+        "incomplete capture",
+      );
+      expect(fs.readFileSync(path.join(workspace, "dirty"), "utf8")).toBe(
+        "original dirty bytes",
+      );
+      expect(fs.readFileSync(path.join(workspace, "created"), "utf8")).toBe(
+        "keep me",
+      );
+      expect(store.preview().id).toBe(previous);
+    },
+  );
+
+  test("first restore accepts paths manually returned to their before-state", () => {
+    write("dirty", "original");
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    write("dirty", "edit");
+    write("created", "new");
+    store.finish();
+    write("dirty", "original");
+    fs.unlinkSync(path.join(workspace, "created"));
+    expect(store.restore(store.preview().id).sort()).toEqual([
+      "created",
+      "dirty",
+    ]);
+  });
+
+  test("ten small turns retain bounded metadata with thousands of ignored files", () => {
+    fs.mkdirSync(path.join(workspace, "node_modules"));
+    for (let i = 0; i < 2000; i++)
+      write(`node_modules/ignored-${i}`, "ignored");
+    const store = WorkspaceRewind.open(options());
+    for (let turn = 0; turn < 10; turn++) {
+      store.begin();
+      write(`created-${turn}`, `turn ${turn}`);
+      store.finish();
+    }
+    store.close();
+    const scope = fs.readdirSync(options().directory)[0];
+    const indexPath = path.join(options().directory, scope, "index.json");
+    const indexText = fs.readFileSync(indexPath, "utf8");
+    expect(Buffer.byteLength(indexText)).toBeLessThan(20000);
+    expect(JSON.parse(indexText).checkpoints).toHaveLength(10);
+    expect(indexText).not.toContain("ignored-1999");
+  });
+
   test("close reclaims speculative copies and preserves checkpoint bytes", () => {
     write("dirty", Buffer.from([0, 255, 1]));
     write("unchanged", "speculative");
@@ -338,7 +414,7 @@ describe("private workspace rewind", () => {
       expect(
         preview.lines.find((line) => line.includes("destination")),
       ).toContain("INCOMPLETE");
-      expect(() => resumed.restore(preview.id)).toThrow("INCOMPLETE");
+      expect(() => resumed.restore(preview.id)).toThrow("incomplete capture");
       expect(fs.readFileSync(path.join(workspace, "destination"), "utf8")).toBe(
         bytes,
       );
