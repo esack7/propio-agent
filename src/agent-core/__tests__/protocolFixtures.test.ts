@@ -58,6 +58,7 @@ const fixtures: { [K in CoreEvent["type"]]: Extract<CoreEvent, { type: K }> } =
       text: "use staging",
       iteration: 1,
     },
+    tool_state: { type: "tool_state", toolCallId: "call", state: "queued" },
     tool_started: {
       type: "tool_started",
       ...tool,

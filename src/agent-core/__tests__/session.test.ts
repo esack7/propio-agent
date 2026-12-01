@@ -197,7 +197,13 @@ function expectSteeredConversation(
   const results = toolResults(last);
   expect(results["call-1"]).toBe("result of a");
   expect(results["call-2"]).toMatch(denial);
-  expect(results["call-3"]).toMatch(/^\[Interrupted before this call finished/);
+  // tool_started precedes authorization and dispatch. A synchronous interrupt
+  // prevents execution; a command arriving from the child may follow dispatch.
+  expect(results["call-3"]).toMatch(
+    executed.includes("lookup:b")
+      ? /^\[Interrupted before this call finished/
+      : /^\[Not run: the turn was interrupted before this call started\.\]$/,
+  );
   const called = last.messages.flatMap((message) =>
     (message.toolCalls ?? []).map((toolCall) => toolCall.id),
   );

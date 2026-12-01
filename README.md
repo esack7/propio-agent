@@ -796,7 +796,7 @@ saved snapshot and `/session recover` selects the latest recovery checkpoint.
 
 Session snapshots are stored under `~/.propio/sessions/` and are scoped by workspace, so different repositories keep separate histories automatically.
 
-The CLI writes one private recovery journal per session independently of tracing. A prompt checkpoint establishes a full baseline; tool dispatch, completed results, guidance delivery and run completion append conversation changes and metadata. Completed results are synced before the next tool is dispatched. Accepted guidance is checkpointed by command identity and remains queued until delivery is checkpointed with its conversation entry. Restart returns undelivered guidance to the prompt in order. Loading a saved session selects a newer coherent recovery journal for that same runtime session when available, and reports protocol events beyond the conversation checkpoint. An interrupted final journal line is ignored, preserving the last complete checkpoint. After a process crash, `/session list` shows the journal and `/session recover` can restore it; `/session load` continues to mean the latest normally saved snapshot. Results in the last successful checkpoint are retained once; missing responses are represented as unresolved with unknown completion, never automatically replayed. A crash between tool completion and journal commit can leave a completed trace outcome without recoverable raw result content. When captured, the trace distinguishes tool calls that started from those never dispatched. If recovery storage fails, the tool's recorded outcome remains a separate fact and the CLI warns that session recovery is degraded. The CLI can continue checkpointing if trace-run creation fails, but the trace itself is then unavailable. Embedders that supply `sessionsDir` enable recovery journals even without `createTraceRun`. Without either option, recovery journals are disabled. Journals contain conversation and tool-result content in plaintext and are not included in standard portable trace exports. The initial baseline is proportional to existing session size; subsequent appends are proportional to new changes. Journals are not compacted during an active session. On resume, maintenance runs after restoration with the selected writer held: its stale crash marker is cleared and its recovery material is protected while other sessions are pruned. On startup, inactive journals, legacy checkpoints, and interrupted temporary files older than `artifactRetentionDays` (seven days by default) are pruned; a confirmed session switch discards the outgoing recovery state.
+The CLI writes one private recovery journal per session independently of tracing. A prompt checkpoint establishes a full baseline; tool dispatch, completed results, guidance delivery and run completion append conversation changes and metadata. Completed outcomes are synced immediately, including reads that finish ahead of earlier calls. Accepted guidance is checkpointed by command identity and remains queued until delivery is checkpointed with its conversation entry. Restart returns undelivered guidance to the prompt in order. Loading a saved session selects a newer coherent recovery journal for that same runtime session when available, and reports protocol events beyond the conversation checkpoint. An interrupted final journal line is ignored, preserving the last complete checkpoint. After a process crash, `/session list` shows the journal and `/session recover` can restore it; `/session load` continues to mean the latest normally saved snapshot. Results in the last successful checkpoint are retained once; missing responses are represented as unresolved with unknown completion, never automatically replayed. A crash between tool completion and journal commit can leave a completed trace outcome without recoverable raw result content. When captured, the trace distinguishes tool calls that started from those never dispatched. If recovery storage fails, the tool's recorded outcome remains a separate fact and the CLI warns that session recovery is degraded. The CLI can continue checkpointing if trace-run creation fails, but the trace itself is then unavailable. Embedders that supply `sessionsDir` enable recovery journals even without `createTraceRun`. Without either option, recovery journals are disabled. Journals contain conversation and tool-result content in plaintext and are not included in standard portable trace exports. The initial baseline is proportional to existing session size; subsequent appends are proportional to new changes. Journals are not compacted during an active session. On resume, maintenance runs after restoration with the selected writer held: its stale crash marker is cleared and its recovery material is protected while other sessions are pruned. On startup, inactive journals, legacy checkpoints, and interrupted temporary files older than `artifactRetentionDays` (seven days by default) are pruned; a confirmed session switch discards the outgoing recovery state.
 
 In an active session, `/session recover` can select that same session's latest checkpoint. Its confirmation warns that any newer in-memory changes will be lost when the checkpoint is reloaded.
 
@@ -1375,6 +1375,13 @@ reading that file would itself need approval. Payloads are capped (400 diff
 lines, 200 lines and 16 KB of output per stream) and say when they were cut;
 the model still receives the tool's full result.
 
+When used by `AgentRuntime`, registry approval participates in the batch barrier:
+questions wait for earlier calls and are presented one at a time. A call waiting
+for registry approval is `awaiting-approval`; interruption records it as not run.
+Executors declaring `managesExecutionAdmission` must honor the execution context's
+`beforeApproval` and `admitted` hooks before asking and dispatching respectively.
+Direct registry callers can omit these hooks.
+
 Registry approval runs before execution, fails closed on exceptions and receives
 a detached copy of arguments. Execution uses the reviewed snapshot, even if the
 caller or approval callback mutates its copy. When approval is configured, arguments
@@ -1455,9 +1462,15 @@ outside the workspace; shell commands can access whatever the host permits.
 Process-tree termination and cross-process filesystem coordination are not
 provided. Use application/OS isolation where required.
 
-Tool batches commit each completed result to conversation state before dispatching
-the next call. If a later call is cancelled or interrupted, earlier artifacts and
-tool associations remain available for recovery and are not replayed automatically.
+Tool batches overlap up to four authorized calls whose registered metadata declares
+both read-only and concurrency-safe execution. Writes and tools with unknown effects
+run exclusively in request order. Approval integrations await `beforeApproval()`
+before presenting a question so earlier reads finish first. Results are checkpointed
+as they finish, including results waiting for earlier calls; conversation state,
+model-facing results and output budgets remain in request order. Numbered `tool_state` events identify queued,
+awaiting-approval, running and completed calls. Interruption records terminal outcomes
+for every outstanding call, preserves completed results and never retries uncertain
+work automatically.
 
 Run `npm run example:tools` after building for a standalone consumer that performs
 local read/write and adapts an integration without terminal rendering. Public
@@ -1921,8 +1934,8 @@ incompatible changes require explicit migration notes.
   existing Escape-only discard policy. Turns with committed entries are retained.
 - When a turn is cancelled during a tool batch, the runtime records a result
   for every call the batch left open before it emits `turn_cancelled`: the
-  call that was running or awaiting approval is recorded as interrupted with
-  possibly partial effects, and calls that had not started as not run. Results
+  calls that were running are recorded as interrupted with possibly partial
+  effects; queued calls and calls awaiting approval are recorded as not run. Results
   that completed earlier are kept as they were, a late result from the
   interrupted call is ignored, and nothing is replayed. The next request then
   has exactly one result for each tool call. `turn_cancelled` carries the
@@ -2198,3 +2211,9 @@ MCP file before provider authentication, first-run setup, model requests or MCP
 startup. Help, version and offline trace commands remain independent of settings,
 including through the sandbox launcher. No repository-supplied MCP command is
 activated: project MCP definitions, trust and activation belong to Phase 12.
+
+Agent-core migration: custom `AgentContextStore.recordToolResults` implementations
+must upsert by `toolCallId`, keeping exactly one result per call, and render results
+in the originating request's call order. Concurrent batches record raw outcomes in
+completion order, then may replace the same call's result after output processing.
+Completed outcomes are processed in request order even when the batch is interrupted.

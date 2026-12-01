@@ -41,6 +41,8 @@ export interface AgentToolScope {
 }
 
 export interface AgentToolAuthorizationRequest {
+  /** Await before presenting an approval prompt; drains earlier reads. */
+  readonly beforeApproval?: () => Promise<void>;
   readonly display?: ToolDisplay;
   readonly name: string;
   /** The model's identifier for this call, for correlating an approval. */
@@ -83,6 +85,13 @@ export interface AgentPromptTraceMetadata {
 }
 
 export interface AgentToolExecutor {
+  /** Executor honors context approval and admission hooks before dispatch. */
+  readonly managesExecutionAdmission?: boolean;
+  getToolMetadata?(
+    name: string,
+  ):
+    | { readonly readOnly: boolean; readonly concurrencySafe: boolean }
+    | undefined;
   getEnabledSchemas(): ChatTool[];
   /**
    * Optional argument check owned by the executor, which knows each tool's
@@ -149,7 +158,7 @@ export interface AgentIntegrations {
   onToolSuccess?(name: string, args: Record<string, unknown>): void;
   onToolBatch?(): void;
   processToolResult?(result: ArtifactToolResult): ArtifactToolResult;
-  /** Called after the result is in context, before the next tool is dispatched. */
+  /** Checkpoint a raw outcome immediately, and again if ordered output processing changes it. */
   onToolResultCommitted?(result: ArtifactToolResult): void;
 }
 
@@ -172,6 +181,11 @@ export interface AgentContextStore {
     toolCalls?: ChatToolCall[],
     options?: { reasoningContent?: string },
   ): void;
+  /**
+   * Upsert by toolCallId, retaining exactly one result per call. Results arrive in
+   * completion order and may be replaced after request-ordered output processing.
+   * Render model-facing results in the originating request's call order.
+   */
   recordToolResults(results: ArtifactToolResult[]): void;
   /** Add an operator message to the turn in progress, reopening it if it had ended. */
   appendOperatorGuidance(text: string): void;
