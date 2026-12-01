@@ -969,16 +969,16 @@ The agent has a built-in tool registry and an agentic loop: it calls tools, proc
 
 ### Built-in tools
 
-| Tool    | Category   | Default  | Description                     |
-| ------- | ---------- | -------- | ------------------------------- |
-| `web_fetch` | Network | enabled | GET bounded HTTP(S) external content |
-| `read`  | Filesystem | enabled  | Read file contents              |
-| `write` | Filesystem | enabled  | Write content to a file         |
-| `edit`  | Filesystem | enabled  | Replace exact strings in a file |
-| `bash`  | Execution  | enabled  | Execute shell commands ⚠️       |
-| `grep`  | Search     | disabled | Search file contents            |
-| `find`  | Search     | disabled | Find files by glob pattern      |
-| `ls`    | Filesystem | disabled | List directory contents         |
+| Tool        | Category   | Default  | Description                          |
+| ----------- | ---------- | -------- | ------------------------------------ |
+| `web_fetch` | Network    | enabled  | GET bounded HTTP(S) external content |
+| `read`      | Filesystem | enabled  | Read file contents                   |
+| `write`     | Filesystem | enabled  | Write content to a file              |
+| `edit`      | Filesystem | enabled  | Replace exact strings in a file      |
+| `bash`      | Execution  | enabled  | Execute shell commands ⚠️            |
+| `grep`      | Search     | disabled | Search file contents                 |
+| `find`      | Search     | disabled | Find files by glob pattern           |
+| `ls`        | Filesystem | disabled | List directory contents              |
 
 `grep`, `find`, and `ls` are **disabled by default**. `bash` is enabled by default because it is part of the core tool surface, but it can execute arbitrary commands, so use it carefully. Enable or disable tools at runtime with `/tools`, or programmatically:
 
