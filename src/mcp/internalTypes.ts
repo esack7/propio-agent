@@ -13,6 +13,8 @@ export interface McpServerRuntime {
   enabled: boolean;
   status: McpServerStatus;
   connectionId: number;
+  catalogRevision?: number;
+  catalogStale?: boolean;
   lastError?: string;
   instructions?: string;
   client?: Client;

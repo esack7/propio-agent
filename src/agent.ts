@@ -1368,15 +1368,34 @@ export class Agent {
           ),
       );
     }
-    return this.authorizeCommandExecution(
-      name,
-      args,
-      scope,
-      toolCallId,
-      signal,
-      display,
-      beforeApproval,
-    );
+    // An approval reviews one exact catalog generation. A replacement descriptor
+    // requires current validation and a fresh policy decision before dispatch.
+    for (;;) {
+      const identity = this.mcpManager.getToolIdentity(name);
+      const invalid = this.mcpManager.validateToolArguments(name, args);
+      if (invalid)
+        return {
+          allowed: false,
+          actor: "application",
+          rule: "mcp_catalog",
+          reason: invalid.content,
+        };
+      const decision = await this.authorizeCommandExecution(
+        name,
+        args,
+        scope,
+        toolCallId,
+        signal,
+        display,
+        beforeApproval,
+      );
+      if (
+        !decision.allowed ||
+        signal?.aborted ||
+        identity === this.mcpManager.getToolIdentity(name)
+      )
+        return decision;
+    }
   }
 
   private async authorizeCommandExecution(
