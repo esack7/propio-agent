@@ -77,7 +77,7 @@ Project files accept runtime, permissions, skills and mcp namespaces, with stric
 Projects cannot set `permissions.allow`, `permissions.preset`, capture level or
 global-install approval. Provider/account/credential selection remains private.
 User files retain unrelated root fields for compatibility; those fields are
-excluded from sandbox settings and settings provenance. Project MCP records are read-only and require connection trust; resources/prompts follow in later Phase 12 slices.
+excluded from sandbox settings and settings provenance. Project MCP records are read-only and require connection trust. Activated servers support explicit resource and prompt operations; see the README's MCP resources and prompts sections.
 
 Scalars use explicit application/CLI > supported environment > project > user >
 defaults. All selected files are validated even when overridden. Missing optional
@@ -180,8 +180,10 @@ permissions or OAuth access. Sandbox durable writes must be made on the host.
 only schemas currently exposed to the model. Inspection does not select a deferred
 schema. The host still downloads the bounded full server catalog; the default
 32,768-byte `runtime.mcpSchemaBudgetBytes` limits serialized active MCP schemas in
-model requests, not server discovery traffic or built-in schemas. Only the user
-settings file can change this positive integer limit.
+model requests, not server discovery traffic or built-in schemas. User settings,
+`PROPIO_MCP_SCHEMA_BUDGET_BYTES` and application overrides can set this positive
+integer limit. Among settings files, only the user file may set it; project
+settings reject it.
 
 For larger catalogs the local `mcp_discover_tools` operation searches eligible
 names/descriptions and selects an exact revision for the next model step. This
@@ -194,6 +196,8 @@ rather than a weakened schema. Inspection never changes selection or eviction.
 The credential-free `maturityWorkflow.test.ts` acceptance fixture builds and packs
 the package, installs the tarball into a disposable consumer with offline npm,
 and runs `examples/mcp-workflow-consumer.mjs` against a local stdio server. The
+offline install requires a warm npm cache (run `npm ci` first), plus cached Node
+headers and a native build toolchain if `os-lock` needs to build locally. The
 consumer demonstrates explicit cwd/environment, two independent owners, typed
 prompt media, and authorized resource/prompt operations. Its authorization
 callbacks are fixture policy; applications must supply their own owner policy.

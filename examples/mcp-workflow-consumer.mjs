@@ -49,12 +49,12 @@ try {
       ).status,
       "success",
     );
-    let observations = 0;
+    const refreshDeadline = Date.now() + 10_000;
     while (
       !manager.listTools().some((tool) => tool.remoteToolName === "added_tool")
     ) {
-      assert.ok(++observations <= 1000, "Live catalog did not publish");
-      await new Promise(setImmediate);
+      assert.ok(Date.now() < refreshDeadline, "Live catalog did not publish");
+      await new Promise((resolve) => setTimeout(resolve, 25));
     }
     assert.equal(manager.listTools().length, 499);
     assert.ok(
