@@ -2258,3 +2258,34 @@ must upsert by `toolCallId`, keeping exactly one result per call, and render res
 in the originating request's call order. Concurrent batches record raw outcomes in
 completion order, then may replace the same call's result after output processing.
 Completed outcomes are processed in request order even when the batch is interrupted.
+
+### Background shell jobs
+
+Start with `bash` arguments `{"command":"npm run dev","background":true}`.
+The authorized command returns an opaque `job_id`. Inspect it with
+`{"action":"status","job_id":"…"}` and stop it with
+`{"action":"stop","job_id":"…"}`. Do not combine job operations with command,
+working-directory, environment or launch options. Job operations are checked against
+the owned job's original command and execution context, so matching command grants
+also cover inspection and stop; current deny rules still apply. Use execute mode
+for job operations. Jobs belong to the active conversation;
+other sessions and restarted processes cannot use their handles. Local hosts
+supply `backgroundJobs: () => jobs` using a `BackgroundJobs` instance from
+`@propio-ai/agent/tools/local`, and await `jobs.close()` on disposal. Hosts can
+inject their process-group tracker through the `BackgroundJobs` constructor; the
+CLI uses its shared shutdown and forced-exit tracker.
+
+Four jobs may run per session. Background commands have no default timeout;
+an optional positive `timeout` in milliseconds is independent of foreground
+limits (maximum 2147483647 ms). Status includes exit code, combined output and
+discarded byte count. Only the latest 1 MiB is retained, with a truncation marker;
+output rollover keeps the command running.
+
+Acknowledged jobs survive turn interruption and `/clear`. Loading or recovering
+a session validates its target and asks before stopping outgoing jobs. Cancelling
+keeps the current session and jobs. Headless callers must supply the optional
+confirmation callback to `importSessionWithWriter`, or stop jobs first. Orderly
+session close, CLI exit and completion of a noninteractive invocation stop owned
+process groups, including descendants. Other live sessions continue running.
+Uncatchable host termination cannot guarantee cleanup; restart never signals a
+persisted PID. Foreground bash retains its timeout and output behavior.

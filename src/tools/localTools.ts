@@ -12,7 +12,10 @@ import type { ExecutableTool } from "./execution.js";
 import type { PresentedTool } from "./interface.js";
 import type { ShellExecutor } from "./nodeShell.js";
 
+import type { BackgroundJobs } from "./backgroundJobs.js";
+
 export interface LocalToolOptions {
+  readonly backgroundJobs?: () => BackgroundJobs;
   readonly webFetch?: WebFetchOptions;
   readonly workspaceRoot: string;
   readonly shellExecutor: ShellExecutor;
@@ -74,6 +77,7 @@ export function createLocalToolDefinitions(
         ...options.shell,
         workspaceRoot,
         shellExecutor: options.shellExecutor,
+        backgroundJobs: options.backgroundJobs,
       }),
       enabledByDefault: true,
     },
@@ -91,6 +95,9 @@ function executionOnly(tool: PresentedTool): ExecutableTool {
     getSchema: () => tool.getSchema(),
     ...(tool.metadata ? { metadata: tool.metadata } : {}),
     execute: (args, context) => tool.execute(args, context),
+    ...(tool.validateArguments
+      ? { validateArguments: tool.validateArguments.bind(tool) }
+      : {}),
     ...(tool.executeWithStatus
       ? { executeWithStatus: tool.executeWithStatus.bind(tool) }
       : {}),

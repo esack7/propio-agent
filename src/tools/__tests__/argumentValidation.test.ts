@@ -553,14 +553,19 @@ describe("built-in tools", () => {
     for (const { tool } of definitions) {
       const { required = [], properties = {} } =
         tool.getSchema().function.parameters;
-      // Every built-in declares required arguments; a tool without any would
-      // need its own invalid case here.
-      expect(required.length).toBeGreaterThan(0);
+      const parameters = tool.getSchema().function.parameters;
+      for (const combinator of ["anyOf", "oneOf", "allOf"])
+        expect(parameters).not.toHaveProperty(combinator);
+      if (tool.name !== "bash") expect(required.length).toBeGreaterThan(0);
       const wrongTypes = Object.fromEntries(
         Object.keys(properties).map((key) => [key, { not: "a scalar" }]),
       );
 
-      for (const args of [{}, wrongTypes]) {
+      const invalidArgs: Record<string, unknown>[] = [{}, wrongTypes];
+      if (tool.name === "bash") {
+        invalidArgs.push({ job_id: "missing-action" }, { action: "status" });
+      }
+      for (const args of invalidArgs) {
         const result = await registry.executeWithStatus(tool.name, args);
         expect({ tool: tool.name, status: result.status }).toEqual({
           tool: tool.name,

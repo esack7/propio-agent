@@ -14,7 +14,11 @@ import {
 } from "./display.js";
 import { ChatTool } from "@propio-ai/providers";
 
+import { ToolArgumentValidator } from "./argumentValidation.js";
+import type { BackgroundJobs } from "./backgroundJobs.js";
+
 export interface BashToolConfig extends PathToolOptions {
+  readonly backgroundJobs?: () => BackgroundJobs;
   readonly workspaceRoot: string;
   readonly shellExecutor: ShellExecutor;
   readonly defaultTimeoutMs?: number;
@@ -99,13 +103,44 @@ export class BashTool implements PresentedTool {
     this.outputInlineLimit = config?.outputInlineLimit ?? 50 * 1024;
   }
 
+  private readonly argumentValidator = new ToolArgumentValidator();
+
+  validateArguments(
+    args: Record<string, unknown>,
+  ): ToolExecutionResult | undefined {
+    const schemaError = this.argumentValidator.check(
+      this.name,
+      this.getSchema().function.parameters,
+      args,
+    );
+    if (schemaError) return schemaError;
+    const job = typeof args.job_id === "string" && args.job_id.length > 0;
+    const valid = job
+      ? ["status", "stop"].includes(String(args.action)) &&
+        Object.keys(args).every((key) => ["job_id", "action"].includes(key))
+      : typeof args.command === "string" &&
+        args.action === undefined &&
+        args.job_id === undefined;
+    return valid
+      ? undefined
+      : {
+          status: "invalid_arguments",
+          content:
+            "Supply command (optionally background), or only job_id and action (status/stop); do not mix forms.",
+        };
+  }
+
   describeCall(
     args: Readonly<Record<string, unknown>>,
   ): ToolDisplay<CommandDisplay> {
     const command = typeof args.command === "string" ? args.command : "";
     return {
       title: displayTitle(
-        command ? `Running ${command}` : "Running shell command",
+        args.job_id
+          ? `${String(args.action)} background job ${String(args.job_id)}`
+          : command
+            ? `Running ${command}`
+            : "Running shell command",
       ),
       body: {
         kind: "command",
@@ -148,10 +183,16 @@ export class BashTool implements PresentedTool {
       function: {
         name: "bash",
         description:
-          "Executes a shell command and returns structured stdout, stderr, and exit code output.",
+          "Execute a foreground shell command, start a session-owned background job with background:true, or inspect/stop one with only job_id and action. Background jobs have no default timeout.",
         parameters: {
           type: "object",
           properties: {
+            background: {
+              type: "boolean",
+              description: "Start a session-owned background job",
+            },
+            job_id: { type: "string" },
+            action: { type: "string", enum: ["status", "stop"] },
             command: {
               type: "string",
               description: "The shell command to execute",
@@ -162,18 +203,18 @@ export class BashTool implements PresentedTool {
                 "Working directory for command execution. Defaults to the configured workspace. For throwaway scripts or temp files you create, use the path from # Scratchpad Directory when that section is present. Prefer python -c or node -e when a script file is unnecessary.",
             },
             env: {
-              type: "object",
+              type: ["object", "null"],
               description:
                 "Additional environment variables (merged with process.env)",
               additionalProperties: { type: "string" },
             },
             timeout: {
               type: "number",
-              description: `Timeout in milliseconds. Default: ${this.defaultTimeoutMs}`,
-              default: this.defaultTimeoutMs,
+              description: `Positive timeout in milliseconds. Foreground default: ${this.defaultTimeoutMs}. Background: no timeout unless explicitly supplied.`,
+              exclusiveMinimum: 0,
             },
           },
-          required: ["command"],
+          additionalProperties: false,
         },
       },
     };
@@ -183,7 +224,11 @@ export class BashTool implements PresentedTool {
     args: Record<string, unknown>,
     context: ToolExecutionContext = {},
   ): Promise<ToolExecutionResult> {
+    const invalid = this.validateArguments(args);
+    if (invalid) return invalid;
     context.signal?.throwIfAborted();
+    if (args.job_id !== undefined || args.background === true)
+      return this.executeBackground(args, context);
     const command = args.command as string;
     const executionOptions = this.resolveExecutionOptions(args);
 
@@ -220,6 +265,39 @@ export class BashTool implements PresentedTool {
         outputDiscarded: result.maxBufferExceeded === true,
         sideEffect: "unknown",
       },
+    };
+  }
+
+  private async executeBackground(
+    args: Record<string, unknown>,
+    context: ToolExecutionContext,
+  ): Promise<ToolExecutionResult> {
+    const jobs = this.config.backgroundJobs?.();
+    if (!jobs)
+      throw new Error(
+        "Background jobs are unavailable; configure a session job owner",
+      );
+    if (args.job_id !== undefined) {
+      return {
+        status: "success",
+        content:
+          args.action === "stop"
+            ? await jobs.stop(String(args.job_id))
+            : jobs.inspect(String(args.job_id)),
+      };
+    }
+    const id = jobs.start(
+      {
+        command: args.command as string,
+        cwd: this.config.resolvePath(args.cwd ?? this.config.workspaceRoot),
+        env: args.env as Record<string, string> | undefined,
+        timeout: args.timeout as number | undefined,
+      },
+      context.signal,
+    );
+    return {
+      status: "success",
+      content: JSON.stringify({ job_id: id, state: "running" }),
     };
   }
 

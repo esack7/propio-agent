@@ -31,7 +31,10 @@ export interface SessionAgent {
   getReplayCoverageWarning?(): string | undefined;
   exportSession(): string;
   importSession(json: string): void;
-  importSessionWithWriter?(json: string): Promise<void>;
+  importSessionWithWriter?(
+    json: string,
+    confirm?: (message: string) => Promise<boolean>,
+  ): Promise<void>;
   getSessionEventLog?():
     | {
         readonly lastSequence?: number;
@@ -192,7 +195,9 @@ async function loadSavedSession(
   try {
     const json = readSnapshot(sessionsDir, entry.snapshotFile);
     if (agent.importSessionWithWriter)
-      await agent.importSessionWithWriter(json);
+      await agent.importSessionWithWriter(json, (message) =>
+        io.promptConfirm(message),
+      );
     else agent.importSession(json);
     replayLoadedSession(agent, io);
     io.success(
