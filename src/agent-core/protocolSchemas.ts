@@ -177,6 +177,12 @@ export const bodySchema = z.discriminatedUnion("type", [
     args: object,
     argumentChars: count,
   }),
+  z.strictObject({
+    type: z.literal("tool_state"),
+    toolCallId: text,
+    state: z.enum(["queued", "awaiting-approval", "running", "completed"]),
+    outcome: z.enum(["success", "error", "interrupted", "not_run"]).optional(),
+  }),
   z.strictObject({ type: z.literal("tool_finished"), ...result }),
   z.strictObject({ type: z.literal("tool_failed"), ...result }),
   z.strictObject({

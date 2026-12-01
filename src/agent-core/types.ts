@@ -41,6 +41,8 @@ export interface AgentToolScope {
 }
 
 export interface AgentToolAuthorizationRequest {
+  /** Await before presenting an approval prompt; drains earlier reads. */
+  readonly beforeApproval?: () => Promise<void>;
   readonly display?: ToolDisplay;
   readonly name: string;
   /** The model's identifier for this call, for correlating an approval. */
@@ -83,6 +85,11 @@ export interface AgentPromptTraceMetadata {
 }
 
 export interface AgentToolExecutor {
+  getToolMetadata?(
+    name: string,
+  ):
+    | { readonly readOnly: boolean; readonly concurrencySafe: boolean }
+    | undefined;
   getEnabledSchemas(): ChatTool[];
   /**
    * Optional argument check owned by the executor, which knows each tool's

@@ -1455,9 +1455,15 @@ outside the workspace; shell commands can access whatever the host permits.
 Process-tree termination and cross-process filesystem coordination are not
 provided. Use application/OS isolation where required.
 
-Tool batches commit each completed result to conversation state before dispatching
-the next call. If a later call is cancelled or interrupted, earlier artifacts and
-tool associations remain available for recovery and are not replayed automatically.
+Tool batches overlap up to four authorized calls whose registered metadata declares
+both read-only and concurrency-safe execution. Writes and tools with unknown effects
+run exclusively in request order. Approval integrations await `beforeApproval()`
+before presenting a question so earlier reads finish first. Results are checkpointed
+as they finish, including results waiting for earlier calls; model-facing results
+remain in request order. Numbered `tool_state` events identify queued,
+awaiting-approval, running and completed calls. Interruption records terminal outcomes
+for every outstanding call, preserves completed results and never retries uncertain
+work automatically.
 
 Run `npm run example:tools` after building for a standalone consumer that performs
 local read/write and adapts an integration without terminal rendering. Public

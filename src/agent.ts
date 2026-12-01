@@ -1140,6 +1140,7 @@ export class Agent {
     toolCallId?: string,
     signal?: AbortSignal,
     display?: ToolDisplay,
+    beforeApproval?: () => Promise<void>,
   ): Promise<AgentToolPolicyDecision> {
     const mode = resolveScopeMode(scope, this.modeState.mode);
     const planDecision = authorizePlanTool(
@@ -1165,6 +1166,7 @@ export class Agent {
       };
     }
     const decision = await this.toolPermissions.authorize({
+      beforeApproval,
       name,
       args,
       metadata:
@@ -2735,6 +2737,7 @@ export class Agent {
         resolveToolScope: () => this.resolveRuntimeToolScope(),
       },
       tools: {
+        getToolMetadata: (name) => this.toolRegistry.getToolMetadata(name),
         getEnabledSchemas: () => this.getMergedToolSchemas(),
         validateArguments: (name, args) =>
           this.toolRegistry.hasTool(name)
@@ -2775,7 +2778,15 @@ export class Agent {
           this.describeToolCall(name, args, scope),
         describeToolResult: ({ name, args, result, before }) =>
           this.describeToolResult(name, args, result, before),
-        authorizeTool: ({ name, args, scope, toolCallId, signal, display }) =>
+        authorizeTool: ({
+          name,
+          args,
+          scope,
+          toolCallId,
+          signal,
+          display,
+          beforeApproval,
+        }) =>
           this.authorizeToolExecution(
             name,
             args,
@@ -2783,6 +2794,7 @@ export class Agent {
             toolCallId,
             signal,
             display,
+            beforeApproval,
           ),
         shrinkContext: (plan) => this.attemptSynchronousShrink(plan),
         onAssistantResponse: (content) =>

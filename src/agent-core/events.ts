@@ -18,6 +18,12 @@ export type AgentLifecycleEvent =
 export type AgentVisibilityEvent =
   | AgentLifecycleEvent
   | {
+      type: "tool_state";
+      toolCallId: string;
+      state: "queued" | "awaiting-approval" | "running" | "completed";
+      outcome?: "success" | "error" | "interrupted" | "not_run";
+    }
+  | {
       type: "tool_output";
       toolCallId: string;
       stream: "stdout" | "stderr";

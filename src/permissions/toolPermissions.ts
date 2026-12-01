@@ -84,6 +84,7 @@ export interface PermissionsOverview extends PolicyDescription {
 }
 
 export interface ToolAuthorizationInput {
+  readonly beforeApproval?: () => Promise<void>;
   readonly display?: ToolDisplay;
   readonly name: string;
   readonly args: Readonly<Record<string, unknown>>;
@@ -504,6 +505,8 @@ export class ToolPermissions {
       );
     }
     try {
+      await input.beforeApproval?.();
+      input.signal?.throwIfAborted();
       const answer = await channel.request(
         { ...request, ...(input.display ? { display: input.display } : {}) },
         input.signal,

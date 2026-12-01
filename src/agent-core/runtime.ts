@@ -170,6 +170,14 @@ export class AgentRuntime {
   private readonly argumentValidator = new ToolArgumentValidator();
   private readonly toolOperationIds = new Map<string, string>();
   /** Time each finished call spent running, until its event is emitted. */
+  private readonly toolAdmissions = new Map<
+    string,
+    {
+      admitted(): void;
+      awaiting(): void;
+      beforeApproval(): Promise<void>;
+    }
+  >();
   private readonly toolRunMs = new Map<string, number>();
   private readonly toolArgumentFingerprintKey = randomBytes(32);
   constructor(private readonly dependencies: AgentRuntimeOptions) {}
@@ -332,8 +340,23 @@ export class AgentRuntime {
     });
   }
   private prepareMessagesForProvider(messages: ChatMessage[]): ChatMessage[] {
+    const order = new Map<string, number>();
+    const ordered = messages.map((message) => {
+      for (const [index, call] of (message.toolCalls ?? []).entries()) {
+        if (call.id) order.set(call.id, index);
+      }
+      return message.toolResults
+        ? {
+            ...message,
+            toolResults: [...message.toolResults].sort(
+              (a, b) =>
+                (order.get(a.toolCallId) ?? 0) - (order.get(b.toolCallId) ?? 0),
+            ),
+          }
+        : message;
+    });
     return (
-      this.dependencies.integrations?.prepareMessages?.(messages) ?? messages
+      this.dependencies.integrations?.prepareMessages?.(ordered) ?? ordered
     );
   }
   private async executeToolWithStatus(
@@ -1350,49 +1373,120 @@ export class AgentRuntime {
   ): Promise<void> {
     this.dependencies.integrations?.onToolBatch?.();
     this.turnPhase = "tool";
-    for (const [index, toolCall] of toolCallsToExecute.entries()) {
-      let raw: ArtifactToolResult;
-      try {
-        raw = await this.processToolCall(
+    const completed = new Set<string>();
+    const active = new Set<Promise<void>>();
+    const states = new Map<
+      string,
+      "queued" | "awaiting-approval" | "running" | "completed"
+    >(toolCallsToExecute.map((call) => [call.id!, "queued"]));
+    const setState = (
+      id: string,
+      state: "queued" | "awaiting-approval" | "running" | "completed",
+      outcome?: "success" | "error" | "interrupted" | "not_run",
+    ) => {
+      states.set(id, state);
+      this.emitVisibilityEvent(options, {
+        type: "tool_state",
+        toolCallId: id,
+        state,
+        ...(outcome ? { outcome } : {}),
+      });
+    };
+    for (const call of toolCallsToExecute) setState(call.id!, "queued");
+    let failure: unknown;
+    let stopped = false;
+    const drain = async () => {
+      await Promise.all(active);
+    };
+    try {
+      for (const toolCall of toolCallsToExecute) {
+        this.throwIfAbortCancelled(options?.abortSignal);
+        const metadata = this.dependencies.tools.getToolMetadata?.(
+          toolCall.function.name,
+        );
+        const parallel =
+          metadata?.readOnly === true && metadata.concurrencySafe === true;
+        if (!parallel) await drain();
+        while (active.size >= 4) await Promise.race(active);
+        this.throwIfAbortCancelled(options?.abortSignal);
+        const earlier = [...active];
+        let admit!: () => void;
+        const admitted = new Promise<void>((resolve) => {
+          admit = resolve;
+        });
+        this.toolAdmissions.set(toolCall.id!, {
+          awaiting: () => setState(toolCall.id!, "awaiting-approval"),
+          admitted: () => {
+            setState(toolCall.id!, "running");
+            admit();
+          },
+          beforeApproval: async () => {
+            setState(toolCall.id!, "awaiting-approval");
+            await Promise.all(earlier);
+          },
+        });
+        const task = this.processToolCall(
           toolCall,
           allowedTools,
           iteration,
           options,
           onToken,
           toolExecutionEvents,
-        );
-      } catch (error) {
-        if (options?.abortSignal?.aborted)
-          this.resolveInterruptedToolCalls(toolCallsToExecute.slice(index));
-        throw error;
+        )
+          .then((raw) => {
+            if (stopped) return;
+            const result =
+              this.dependencies.integrations?.processToolResult?.(raw) ?? raw;
+            this.contextManager.recordToolResults([result]);
+            completed.add(toolCall.id!);
+            setState(
+              toolCall.id!,
+              "completed",
+              result.status === "success" ? "success" : "error",
+            );
+            this.dependencies.integrations?.onToolResultCommitted?.(result);
+          })
+          .catch((error: unknown) => {
+            failure = error;
+            throw error;
+          })
+          .finally(() => {
+            admit();
+            this.toolAdmissions.delete(toolCall.id!);
+          });
+        active.add(task);
+        void task.finally(() => active.delete(task)).catch(() => {});
+        await this.awaitWithAbortSignal(admitted, options?.abortSignal);
+        if (failure) throw failure;
+        if (!parallel) await task;
       }
-      const completedResult =
-        this.dependencies.integrations?.processToolResult?.(raw) ?? raw;
-      // Commit each completed result before dispatching the next call. A later
-      // cancellation must not erase evidence from an earlier side effect.
-      this.contextManager.recordToolResults([completedResult]);
-      this.dependencies.integrations?.onToolResultCommitted?.(completedResult);
-    }
-  }
-
-  /**
-   * Give every call the interrupt left open a result, so the conversation
-   * stays well-formed and the next request does not invite a replay. The
-   * first call was dispatched or awaiting approval; the rest never started.
-   * Their real results, if any arrive later, are ignored.
-   */
-  private resolveInterruptedToolCalls(unresolved: ChatToolCall[]): void {
-    const results = unresolved.map((toolCall, index): ArtifactToolResult => ({
-      toolCallId: toolCall.id!,
-      toolName: toolCall.function.name,
-      status: "error",
-      rawContent:
-        index === 0 ? INTERRUPTED_RUNNING_RESULT : INTERRUPTED_PENDING_RESULT,
-    }));
-    this.contextManager.recordToolResults(results);
-    for (const result of results) {
-      this.interruptedToolCallIds.push(result.toolCallId);
-      this.dependencies.integrations?.onToolResultCommitted?.(result);
+      await drain();
+      if (failure) throw failure;
+    } catch (error) {
+      stopped = true;
+      if (options?.abortSignal?.aborted) {
+        for (const call of toolCallsToExecute) {
+          if (completed.has(call.id!)) continue;
+          const result: ArtifactToolResult = {
+            toolCallId: call.id!,
+            toolName: call.function.name,
+            status: "error",
+            rawContent:
+              states.get(call.id!) === "running"
+                ? INTERRUPTED_RUNNING_RESULT
+                : INTERRUPTED_PENDING_RESULT,
+          };
+          this.contextManager.recordToolResults([result]);
+          setState(
+            call.id!,
+            "completed",
+            states.get(call.id!) === "running" ? "interrupted" : "not_run",
+          );
+          this.interruptedToolCallIds.push(call.id!);
+          this.dependencies.integrations?.onToolResultCommitted?.(result);
+        }
+      }
+      throw error;
     }
   }
 
@@ -1461,6 +1555,7 @@ export class AgentRuntime {
       });
       this.throwIfAbortCancelled(abortSignal);
     }
+    this.toolAdmissions.get(toolCallId)?.awaiting();
     const denied = await this.authorizeToolExecution(
       toolName,
       toolCallId,
@@ -1480,6 +1575,7 @@ export class AgentRuntime {
     }
     this.throwIfAbortCancelled(abortSignal);
     if (denied) return denied;
+    this.toolAdmissions.get(toolCallId)?.admitted();
     // Local tools receive cooperative cancellation; integrations may still run.
     const startedAt = Date.now();
     const output = observeToolOutput(toolCallId, options);
@@ -1632,6 +1728,7 @@ export class AgentRuntime {
           authorize({
             name: toolName,
             toolCallId,
+            beforeApproval: this.toolAdmissions.get(toolCallId)?.beforeApproval,
             args: structuredClone(args),
             scope: this.currentToolScope ?? { allowedTools },
             signal: abortSignal,
