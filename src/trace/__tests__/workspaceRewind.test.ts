@@ -293,6 +293,57 @@ describe("private workspace rewind", () => {
     );
     expect(fs.existsSync(path.join(workspace, "created"))).toBe(true);
   });
+  test.each([
+    ["budget", "source", false],
+    ["budget", "source", true],
+    ["sensitive", ".env", false],
+    ["sensitive", ".env", true],
+    ["ignored", "ignored.db", false],
+    ["skipped", "dist/source", false],
+  ])(
+    "preserves %s source moved to a listed destination (copy=%s)",
+    (kind, source, copy) => {
+      if (kind === "ignored") {
+        execFileSync("git", ["init", "-q"], { cwd: workspace });
+        write(".gitignore", "ignored.db\n");
+      }
+      if (kind === "skipped") fs.mkdirSync(path.join(workspace, "dist"));
+      const bytes =
+        kind === "budget" ? "dirty".repeat(1000) : "private dirty bytes";
+      write(source, bytes);
+      const settings = {
+        ...options(),
+        ...(kind === "budget"
+          ? { limits: { bytes: 8192, file: 8192, turns: 10 } }
+          : {}),
+      };
+      const store = WorkspaceRewind.open(settings);
+      store.begin();
+      if (copy) {
+        fs.copyFileSync(
+          path.join(workspace, source),
+          path.join(workspace, "destination"),
+        );
+        fs.unlinkSync(path.join(workspace, source));
+      } else
+        fs.renameSync(
+          path.join(workspace, source),
+          path.join(workspace, "destination"),
+        );
+      store.finish();
+      store.close();
+      const resumed = WorkspaceRewind.open(settings);
+      const preview = resumed.preview();
+      expect(
+        preview.lines.find((line) => line.includes("destination")),
+      ).toContain("INCOMPLETE");
+      expect(() => resumed.restore(preview.id)).toThrow("INCOMPLETE");
+      expect(fs.readFileSync(path.join(workspace, "destination"), "utf8")).toBe(
+        bytes,
+      );
+    },
+  );
+
   test("ordinary rename remains restorable despite sharing the old inode", () => {
     write("original", "dirty bytes");
     const store = WorkspaceRewind.open(options());

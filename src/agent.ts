@@ -1114,6 +1114,8 @@ export class Agent {
     if (preview.id !== id)
       throw new Error("Stale rewind preview; preview again");
     await this.authorizeRewind(preview.paths, confirmation);
+    if (this.activeTurn)
+      throw new Error("Wait for the active turn before rewinding");
     if (this.backgroundJobs.runningCount)
       throw new Error("Stop tracked background jobs before /rewind");
     let paths: string[];

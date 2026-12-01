@@ -1123,7 +1123,7 @@ export async function handleInteractiveSubmission(
           );
         } else context.ui.info("Rewind cancelled; workspace unchanged.");
       } catch (error) {
-        context.ui.error(String(error));
+        context.ui.error(visibleText(String(error)));
       }
       return null;
     },

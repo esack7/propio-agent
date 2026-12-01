@@ -17,7 +17,14 @@ interface Change {
   after?: FileState;
   done?: boolean;
 }
+interface UnstoredSource {
+  path: string;
+  identity: string;
+  hash?: string;
+}
 interface Checkpoint {
+  unstoredSources?: UnstoredSource[];
+  inventoryIncomplete?: boolean;
   protectedPaths?: string[];
   omitted?: number;
   omittedWarnings?: number;
@@ -124,6 +131,8 @@ export class WorkspaceRewind {
   private baseline?: Snapshot;
   private started = "";
   private inventory = new Set<string>();
+  private inventoryFiles: UnstoredSource[] = [];
+  private inventoryIncomplete = false;
   private scope = "";
   private baselineScope = "";
   private baselineAliases = new Map<string, string[]>();
@@ -565,22 +574,35 @@ export class WorkspaceRewind {
     this.save();
     this.started = new Date().toISOString();
     this.inventory.clear();
-    const visit = (directory: string) => {
-      for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-        const filename = path.join(directory, entry.name);
-        if (this.excluded(filename)) continue;
-        this.inventory.add(aliasKey(path.relative(this.root, filename)));
-        if (
-          entry.isDirectory() &&
-          ![".git", "node_modules", "dist", "coverage"].includes(entry.name)
-        )
-          visit(filename);
-      }
-    };
-    visit(this.root);
+    this.inventoryFiles = [];
+    this.inventoryIncomplete = false;
+    this.visitInventory(this.root);
     this.baseline = this.snapshot(listed);
     this.baselineScope = this.scope;
     this.baselineAliases = aliasesFor(this.baseline);
+  }
+
+  private visitInventory(directory: string): void {
+    try {
+      for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        const filename = path.join(directory, entry.name);
+        if (this.excluded(filename)) continue;
+        const relative = path.relative(this.root, filename);
+        this.inventory.add(aliasKey(relative));
+        const stat = fs.lstatSync(filename);
+        if (stat.isFile())
+          this.inventoryFiles.push({
+            path: relative,
+            identity: `${stat.dev}:${stat.ino}`,
+          });
+        else if (stat.isDirectory()) this.visitInventory(filename);
+      }
+    } catch (error) {
+      this.inventoryIncomplete = true;
+      this.warnings.push(
+        `INCOMPLETE: inventory unavailable for ${path.relative(this.root, directory)}: ${String(error)}`,
+      );
+    }
   }
 
   checkpoint(): void {
@@ -621,6 +643,13 @@ export class WorkspaceRewind {
   private retainChanges(changes: Change[], baseline: Snapshot): void {
     if (changes.length)
       this.index.checkpoints.push({
+        unstoredSources: this.inventoryFiles.filter((source) => {
+          const state = baseline[source.path];
+          if (state?.hash && state.stored) return false;
+          source.hash = state?.hash;
+          return true;
+        }),
+        inventoryIncomplete: this.inventoryIncomplete,
         protectedPaths: changes.some((change) => !change.before)
           ? Object.keys(baseline)
           : undefined,
@@ -733,6 +762,7 @@ export class WorkspaceRewind {
   }
   private previewChange(change: Change, checkpoint: Checkpoint): string {
     const line = previewLine(change);
+    if (change.done) return line;
     try {
       this.safe(change.path);
       this.validateMaterial(change.before);
@@ -800,6 +830,22 @@ export class WorkspaceRewind {
   }
   private validateRemoval(change: Change, checkpoint: Checkpoint): void {
     const target = fs.lstatSync(this.safe(change.path));
+    if (!checkpoint.unstoredSources || checkpoint.inventoryIncomplete)
+      throw new Error(
+        "INCOMPLETE: baseline inventory unavailable; preserve created files and restore manually",
+      );
+    for (const source of checkpoint.unstoredSources ?? []) {
+      const identityMatches = source.identity === `${target.dev}:${target.ino}`;
+      const hashMatches = source.hash && source.hash === change.after?.hash;
+      // Excluded content is never read. If an excluded source disappeared,
+      // a copy-and-delete move cannot be distinguished from new content.
+      const unknownSourceMissing =
+        !source.hash && !this.protectedStat(source.path);
+      if (identityMatches || hashMatches || unknownSourceMissing)
+        throw new Error(
+          `INCOMPLETE: ${change.path} may contain unrestorable baseline content from ${source.path}; preserve it and restore manually`,
+        );
+    }
     for (const relative of checkpoint.protectedPaths ?? []) {
       try {
         const protectedFile = this.protectedStat(relative);
