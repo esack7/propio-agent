@@ -26,6 +26,7 @@ import type {
   McpConnectionOptions,
   McpConfigFile,
   McpServerConfigEntry,
+  McpStdioConfigEntry,
   McpServerDetail,
   McpServerSummary,
 } from "./types.js";
@@ -455,27 +456,39 @@ export class McpConnectionManager {
     name: string,
     config: McpServerConfigEntry,
   ): Transport {
+    if (config.transport !== "streamable-http") {
+      return this.createStdioTransport(name, config);
+    }
     const oauth = this.createOAuth(name, config);
-    return config.transport === "streamable-http"
-      ? new StreamableHTTPClientTransport(new URL(config.url), {
-          authProvider: oauth?.provider,
-          fetch:
-            oauth?.fetch ??
-            ((input, init) => fetch(input, { ...init, redirect: "error" })),
-          reconnectionOptions: {
-            maxRetries: 0,
-            initialReconnectionDelay: 1000,
-            maxReconnectionDelay: 1000,
-            reconnectionDelayGrowFactor: 1,
-          },
-        })
-      : new ExplicitStdioTransport(config.command, [...(config.args ?? [])], {
-          cwd: this.executionContexts[name]?.cwd ?? config.cwd ?? "/",
-          env: {
-            ...(this.executionContexts[name]?.env ?? {}),
-            ...config.env,
-          },
-        });
+    return new StreamableHTTPClientTransport(new URL(config.url), {
+      authProvider: oauth?.provider,
+      fetch:
+        oauth?.fetch ??
+        ((input, init) => fetch(input, { ...init, redirect: "error" })),
+      reconnectionOptions: {
+        maxRetries: 0,
+        initialReconnectionDelay: 1000,
+        maxReconnectionDelay: 1000,
+        reconnectionDelayGrowFactor: 1,
+      },
+    });
+  }
+
+  private createStdioTransport(
+    name: string,
+    config: McpStdioConfigEntry,
+  ): Transport {
+    return new ExplicitStdioTransport(
+      config.command,
+      [...(config.args ?? [])],
+      {
+        cwd: this.executionContexts[name]?.cwd ?? config.cwd ?? "/",
+        env: {
+          ...(this.executionContexts[name]?.env ?? {}),
+          ...config.env,
+        },
+      },
+    );
   }
 
   private createConnection(
