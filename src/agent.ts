@@ -1331,21 +1331,10 @@ export class Agent {
     allowedTools?: ReadonlySet<string>,
     inspect = false,
   ): ChatTool[] {
-    const schemas = new Map<string, ChatTool>();
-
-    for (const schema of this.toolRegistry.getEnabledSchemas()) {
-      if (allowedTools && !allowedTools.has(schema.function.name)) {
-        continue;
-      }
-      schemas.set(schema.function.name, schema);
-    }
-
+    const eligible = (schema: ChatTool) =>
+      !allowedTools || allowedTools.has(schema.function.name);
     const catalog = inspect
-      ? this.mcpManager
-          .getConnectedToolSchemas()
-          .filter(
-            (schema) => !allowedTools || allowedTools.has(schema.function.name),
-          )
+      ? this.mcpManager.getConnectedToolSchemas().filter(eligible)
       : this.eligibleMcpSchemas();
     const exposure = inspect
       ? this.deferredMcpSchemas.preview(
@@ -1353,15 +1342,16 @@ export class Agent {
           this.runtimeConfig.mcpSchemaBudgetBytes,
         )
       : this.deferredMcpSchemas.read(catalog);
-    for (const schema of exposure) {
-      if (allowedTools && !allowedTools.has(schema.function.name)) {
-        continue;
-      }
+    const schemas = new Map<string, ChatTool>();
+    // Local tools take precedence over remote schemas with the same name.
+    for (const schema of [
+      ...this.toolRegistry.getEnabledSchemas(),
+      ...exposure,
+    ].filter(eligible)) {
       if (!schemas.has(schema.function.name)) {
         schemas.set(schema.function.name, schema);
       }
     }
-
     return Array.from(schemas.values());
   }
 

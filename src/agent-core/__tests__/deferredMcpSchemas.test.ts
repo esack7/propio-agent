@@ -307,6 +307,51 @@ test.each(["guess", "same_batch", "changed", "removed"] as const)(
       id: "invoke",
       function: { name, arguments: { value: "ok" } },
     };
+    const initialCalls = () =>
+      scenario === "guess"
+        ? [
+            invoke,
+            {
+              id: "hidden",
+              function: { name: "mcp__fixture__hidden", arguments: {} },
+            },
+            {
+              id: "disabled",
+              function: {
+                name: "mcp__disabled__tool_000",
+                arguments: { value: "ok" },
+              },
+            },
+          ]
+        : [
+            {
+              id: "search",
+              function: {
+                name: MCP_DISCOVERY,
+                arguments: { query: name },
+              },
+            },
+          ];
+    const refreshCatalog = async (request: ChatRequest) => {
+      expect(request.tools?.some((t) => t.function.name === name)).toBe(true);
+      list.mockResolvedValue({
+        tools:
+          scenario === "removed"
+            ? []
+            : [
+                {
+                  name: "tool_000",
+                  inputSchema: {
+                    type: "object",
+                    properties: { value: { type: "string" } },
+                    required: ["value"],
+                    description: "changed",
+                  },
+                },
+              ],
+      });
+      await manager.reconnectServer("fixture");
+    };
     const provider: LLMProvider = {
       name: "dispatch-fixture",
       getCapabilities: () => ({ contextWindowTokens: 128000 }),
@@ -314,34 +359,7 @@ test.each(["guess", "same_batch", "changed", "removed"] as const)(
         requests.push(request);
         step++;
         if (step === 1) {
-          yield {
-            delta: "",
-            toolCalls:
-              scenario === "guess"
-                ? [
-                    invoke,
-                    {
-                      id: "hidden",
-                      function: { name: "mcp__fixture__hidden", arguments: {} },
-                    },
-                    {
-                      id: "disabled",
-                      function: {
-                        name: "mcp__disabled__tool_000",
-                        arguments: { value: "ok" },
-                      },
-                    },
-                  ]
-                : [
-                    {
-                      id: "search",
-                      function: {
-                        name: MCP_DISCOVERY,
-                        arguments: { query: name },
-                      },
-                    },
-                  ],
-          };
+          yield { delta: "", toolCalls: initialCalls() };
         } else if (step === 2 && scenario !== "guess") {
           const result = request.messages
             .flatMap((m) => m.toolResults ?? [])
@@ -367,26 +385,7 @@ test.each(["guess", "same_batch", "changed", "removed"] as const)(
           step === 3 &&
           (scenario === "changed" || scenario === "removed")
         ) {
-          expect(request.tools?.some((t) => t.function.name === name)).toBe(
-            true,
-          );
-          list.mockResolvedValue({
-            tools:
-              scenario === "removed"
-                ? []
-                : [
-                    {
-                      name: "tool_000",
-                      inputSchema: {
-                        type: "object",
-                        properties: { value: { type: "string" } },
-                        required: ["value"],
-                        description: "changed",
-                      },
-                    },
-                  ],
-          });
-          await manager.reconnectServer("fixture");
+          await refreshCatalog(request);
           yield { delta: "", toolCalls: [invoke] };
         } else yield { delta: "done" };
       },
