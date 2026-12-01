@@ -217,6 +217,42 @@ function positiveTimeout(value: number | undefined, fallback: number): number {
   return result;
 }
 
+function validateExecutionContexts(
+  config: McpConfigFile,
+  options: McpConnectionOptions,
+): NonNullable<McpConnectionOptions["executionContexts"]> {
+  for (const [name, entry] of Object.entries(config.mcpServers ?? {})) {
+    if (
+      entry.transport !== "streamable-http" &&
+      entry.cwd !== undefined &&
+      !isAbsolute(entry.cwd) &&
+      !options.executionContexts?.[name]
+    )
+      throw new Error(
+        "Public MCP cwd must be absolute; resolve relative configuration paths before construction",
+      );
+  }
+  const contexts = structuredClone(options.executionContexts ?? {});
+  validateContextValues(contexts);
+  return contexts;
+}
+
+function validateContextValues(
+  contexts: NonNullable<McpConnectionOptions["executionContexts"]>,
+): void {
+  for (const context of Object.values(contexts)) {
+    if (
+      !isAbsolute(context.cwd) ||
+      Object.values(context.env).some(
+        (value) => typeof value !== "string" || value.includes("\0"),
+      )
+    )
+      throw new Error(
+        "MCP execution context requires absolute cwd and string environment values",
+      );
+  }
+}
+
 export class McpConnectionManager {
   private readonly oauth?: McpConnectionOptions["oauth"];
   private config: McpConfigFile;
@@ -244,29 +280,7 @@ export class McpConnectionManager {
 
   constructor(options: McpConnectionOptions) {
     this.config = validateMcpConfig(options.config);
-    for (const [name, entry] of Object.entries(this.config.mcpServers ?? {})) {
-      if (
-        entry.transport !== "streamable-http" &&
-        entry.cwd !== undefined &&
-        !isAbsolute(entry.cwd) &&
-        !options.executionContexts?.[name]
-      )
-        throw new Error(
-          "Public MCP cwd must be absolute; resolve relative configuration paths before construction",
-        );
-    }
-    this.executionContexts = structuredClone(options.executionContexts ?? {});
-    for (const context of Object.values(this.executionContexts)) {
-      if (
-        !isAbsolute(context.cwd) ||
-        Object.values(context.env).some(
-          (value) => typeof value !== "string" || value.includes("\0"),
-        )
-      )
-        throw new Error(
-          "MCP execution context requires absolute cwd and string environment values",
-        );
-    }
+    this.executionContexts = validateExecutionContexts(this.config, options);
     if (options.oauth && !options.oauth.owner.trim())
       throw new Error("MCP OAuth requires an owner");
     this.oauth = options.oauth && {
@@ -437,33 +451,39 @@ export class McpConnectionManager {
     return adapter;
   }
 
+  private createTransport(
+    name: string,
+    config: McpServerConfigEntry,
+  ): Transport {
+    const oauth = this.createOAuth(name, config);
+    return config.transport === "streamable-http"
+      ? new StreamableHTTPClientTransport(new URL(config.url), {
+          authProvider: oauth?.provider,
+          fetch:
+            oauth?.fetch ??
+            ((input, init) => fetch(input, { ...init, redirect: "error" })),
+          reconnectionOptions: {
+            maxRetries: 0,
+            initialReconnectionDelay: 1000,
+            maxReconnectionDelay: 1000,
+            reconnectionDelayGrowFactor: 1,
+          },
+        })
+      : new ExplicitStdioTransport(config.command, [...(config.args ?? [])], {
+          cwd: this.executionContexts[name]?.cwd ?? config.cwd ?? "/",
+          env: {
+            ...(this.executionContexts[name]?.env ?? {}),
+            ...config.env,
+          },
+        });
+  }
+
   private createConnection(
     runtime: McpServerRuntime,
     config: McpServerConfigEntry,
     connectionId: number,
   ): { client: Client; transport: Transport } {
-    const oauth = this.createOAuth(runtime.name, config);
-    const transport =
-      config.transport === "streamable-http"
-        ? new StreamableHTTPClientTransport(new URL(config.url), {
-            authProvider: oauth?.provider,
-            fetch:
-              oauth?.fetch ??
-              ((input, init) => fetch(input, { ...init, redirect: "error" })),
-            reconnectionOptions: {
-              maxRetries: 0,
-              initialReconnectionDelay: 1000,
-              maxReconnectionDelay: 1000,
-              reconnectionDelayGrowFactor: 1,
-            },
-          })
-        : new ExplicitStdioTransport(config.command, [...(config.args ?? [])], {
-            cwd: this.executionContexts[runtime.name]?.cwd ?? config.cwd ?? "/",
-            env: {
-              ...(this.executionContexts[runtime.name]?.env ?? {}),
-              ...config.env,
-            },
-          });
+    const transport = this.createTransport(runtime.name, config);
 
     const client = new Client(this.clientIdentity);
     runtime.client = client;

@@ -21,6 +21,8 @@ export class ExplicitStdioTransport implements Transport {
     private readonly args: string[],
     private readonly context: McpExecutionContext,
   ) {}
+  // SDK Client invokes this Transport lifecycle method through its interface.
+  // fallow-ignore-next-line unused-class-members
   async start(): Promise<void> {
     if (this._process) throw new Error("MCP transport already started");
     await new Promise<void>((resolve, reject) => {
@@ -59,6 +61,8 @@ export class ExplicitStdioTransport implements Transport {
       );
     });
   }
+  // SDK Client invokes this Transport lifecycle method through its interface.
+  // fallow-ignore-next-line unused-class-members
   async send(message: JSONRPCMessage): Promise<void> {
     const input = this._process?.stdin;
     if (!input) throw new Error("MCP stdio is not connected");
@@ -68,6 +72,8 @@ export class ExplicitStdioTransport implements Transport {
       ),
     );
   }
+  // SDK Client invokes this Transport lifecycle method through its interface.
+  // fallow-ignore-next-line unused-class-members
   async close(): Promise<void> {
     const child = this._process;
     if (!child) return;

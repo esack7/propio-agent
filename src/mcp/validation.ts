@@ -119,6 +119,19 @@ function validateMcpServerFields(
     );
   }
 
+  validateStdioContextFields(serverName, rawEntry);
+
+  if (rawEntry.enabled !== undefined && typeof rawEntry.enabled !== "boolean") {
+    throw new Error(
+      `MCP server "${serverName}" field "enabled" must be a boolean`,
+    );
+  }
+}
+
+function validateStdioContextFields(
+  serverName: string,
+  rawEntry: Record<string, unknown>,
+): void {
   if (rawEntry.cwd !== undefined && !isNonEmptyString(rawEntry.cwd)) {
     throw new Error(
       `MCP server "${serverName}" field "cwd" must be a non-empty string`,
@@ -128,12 +141,6 @@ function validateMcpServerFields(
   if (rawEntry.env !== undefined && !isStringRecord(rawEntry.env)) {
     throw new Error(
       `MCP server "${serverName}" field "env" must be an object with string values`,
-    );
-  }
-
-  if (rawEntry.enabled !== undefined && typeof rawEntry.enabled !== "boolean") {
-    throw new Error(
-      `MCP server "${serverName}" field "enabled" must be a boolean`,
     );
   }
 }

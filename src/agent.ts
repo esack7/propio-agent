@@ -728,10 +728,7 @@ export class Agent {
     });
     this.mcpManager = new McpManager({
       ...Agent.buildMcpManagerOptions(Agent.resolveMcpOptions(options)),
-      workspace:
-        options.cwd ??
-        options.configurationSnapshot?.workspace ??
-        process.cwd(),
+      workspace: this.skillContext.cwd,
     });
     this.summaryManager = new SummaryManager();
     this.summaryPolicy = {
