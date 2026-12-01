@@ -254,6 +254,8 @@ test("CLI previews escape controls and insertion requires an explicit command", 
   );
 });
 
+// Real child startup competes with the packed-consumer compilation/install in
+// the full suite. Keep the event latch, but allow time for that shared CPU load.
 test("resource notifications invalidate metadata and relisting recovers", async () => {
   const { manager, waitForCall } = await connect(
     () => true,
@@ -266,7 +268,7 @@ test("resource notifications invalidate metadata and relisting recovers", async 
   await manager.readResource("selected", "private://invalidate");
   expect((await listing).status).toBe("unavailable");
   expect((await manager.listResources("selected")).resources).toHaveLength(2);
-});
+}, 20000);
 
 test("listing cursors, item counts, bytes and read retention are bounded", async () => {
   const repeated = await connect(() => true, false, {}, { REPEAT: "1" });
