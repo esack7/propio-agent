@@ -1,3 +1,4 @@
+import { parseSessionTasks, type SessionTask } from "../sessions/taskList.js";
 import {
   SessionParseError,
   assertObject,
@@ -30,6 +31,7 @@ import type { AgentMode } from "../modes/types.js";
 // ---------------------------------------------------------------------------
 
 export interface SessionMetadata {
+  readonly tasks?: ReadonlyArray<SessionTask>;
   readonly accessMode?: "chatgpt" | "api-key";
   readonly accountId?: string;
   readonly providerName: string;
@@ -344,6 +346,7 @@ function validateMetadata(metadata: unknown): void {
       "metadata.recoveryCheckpoint must be a boolean",
     );
   }
+  parseSessionTasks(meta.tasks);
   validateAgentModeMetadata(meta);
   validateStringArrayField(meta, "sessionGrants", "metadata");
   validatePlanMetadata(meta);

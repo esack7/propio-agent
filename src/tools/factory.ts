@@ -1,3 +1,4 @@
+import type { SessionTaskList } from "../sessions/taskList.js";
 import { ToolRegistry } from "./registry.js";
 import { createBuiltinToolManifest } from "./manifest.js";
 import type { SkillToolInvoker } from "./skill.js";
@@ -6,6 +7,7 @@ import type { LocalToolOptions } from "./localTools.js";
 export function createDefaultToolRegistry(
   options: LocalToolOptions & {
     readonly skillToolInvoker?: SkillToolInvoker;
+    readonly taskList?: SessionTaskList;
   },
 ): ToolRegistry {
   const registry = new ToolRegistry();

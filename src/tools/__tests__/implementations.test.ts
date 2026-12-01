@@ -687,6 +687,9 @@ describe("Tool Implementations", () => {
         "find",
         "ls",
         "web_fetch",
+        "task_create",
+        "task_list",
+        "task_update",
         "skill",
       ]);
     });
@@ -696,7 +699,17 @@ describe("Tool Implementations", () => {
 
       expect(
         registry.getEnabledSchemas().map((tool: any) => tool.function.name),
-      ).toEqual(["read", "write", "edit", "bash", "web_fetch", "skill"]);
+      ).toEqual([
+        "read",
+        "write",
+        "edit",
+        "bash",
+        "web_fetch",
+        "task_create",
+        "task_list",
+        "task_update",
+        "skill",
+      ]);
     });
 
     it("executes enabled built-ins", async () => {

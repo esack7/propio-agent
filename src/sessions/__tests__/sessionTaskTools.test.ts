@@ -1,0 +1,140 @@
+import type { ChatStreamEvent, LLMProvider } from "@propio-ai/providers";
+import { createDefaultToolRegistry } from "../../tools/factory.js";
+import { SessionTaskList } from "../taskList.js";
+import { createTestAgent } from "../../__tests__/testHelpers.js";
+import { parseSession } from "../../context/persistence.js";
+
+function registry(taskList = new SessionTaskList()) {
+  return createDefaultToolRegistry({
+    workspaceRoot: "/fixture",
+    shellExecutor: async () => {
+      throw new Error("Shell must not run");
+    },
+    taskList,
+  });
+}
+
+it("exposes enabled task tools and keeps rejected updates intact", async () => {
+  const tools = registry();
+  const created = await tools.executeWithStatus("task_create", {
+    title: "Ship feature",
+  });
+  expect(created.status).toBe("success");
+  const task = JSON.parse(created.content);
+  expect(task).toMatchObject({ title: "Ship feature", status: "pending" });
+  for (const status of ["in_progress", "completed", "pending"]) {
+    const result = await tools.executeWithStatus("task_update", {
+      id: task.id,
+      status,
+    });
+    expect(JSON.parse(result.content)).toMatchObject({ id: task.id, status });
+  }
+  const before = await tools.executeWithStatus("task_list", {});
+  expect(
+    (
+      await tools.executeWithStatus("task_update", {
+        id: task.id,
+        status: "invalid",
+      })
+    ).status,
+  ).toBe("invalid_arguments");
+  expect(
+    (
+      await tools.executeWithStatus("task_update", {
+        id: "unknown",
+        status: "completed",
+      })
+    ).status,
+  ).toBe("error");
+  expect(
+    (await tools.executeWithStatus("task_create", { title: "   " })).status,
+  ).toBe("error");
+  expect(await tools.executeWithStatus("task_list", {})).toEqual(before);
+});
+
+it("isolates concurrently used registries, including foreign task IDs", async () => {
+  const first = registry();
+  const second = registry();
+  const results = await Promise.all(
+    [first, second].map((tools, index) =>
+      tools.executeWithStatus("task_create", { title: `Session ${index}` }),
+    ),
+  );
+  const [a, b] = results.map((result) => JSON.parse(result.content));
+  expect(a.id).not.toBe(b.id);
+  expect(
+    (
+      await second.executeWithStatus("task_update", {
+        id: a.id,
+        status: "completed",
+      })
+    ).status,
+  ).toBe("error");
+  expect(
+    JSON.parse((await first.executeWithStatus("task_list", {})).content).tasks,
+  ).toEqual([a]);
+  expect(
+    JSON.parse((await second.executeWithStatus("task_list", {})).content).tasks,
+  ).toEqual([b]);
+});
+
+function taskProvider(title?: string): LLMProvider {
+  let requested = false;
+  return {
+    name: "fixture",
+    getCapabilities: () => ({ contextWindowTokens: 32000 }),
+    async *streamChat(): AsyncIterable<ChatStreamEvent> {
+      if (title && !requested) {
+        requested = true;
+        yield {
+          type: "tool_calls",
+          toolCalls: [
+            {
+              id: "create",
+              function: { name: "task_create", arguments: { title } },
+            },
+          ],
+        };
+      } else yield { delta: "Done" };
+    },
+  };
+}
+
+it("persists stable IDs through the production Agent and clears tasks on legacy import", async () => {
+  const first = createTestAgent(taskProvider("Retained task"), {
+    mcpConfig: { mcpServers: {} },
+  });
+  const resumed = createTestAgent(taskProvider(), {
+    mcpConfig: { mcpServers: {} },
+  });
+  try {
+    await first.streamChat({ text: "Create a task" }, () => {});
+    const snapshot = first.exportSession();
+    const tasks = parseSession(snapshot).metadata.tasks;
+    expect(tasks).toHaveLength(1);
+    resumed.importSession(snapshot);
+    expect(parseSession(resumed.exportSession()).metadata.tasks).toEqual(tasks);
+    const legacy = JSON.parse(snapshot);
+    delete legacy.metadata.tasks;
+    resumed.importSession(JSON.stringify(legacy));
+    expect(parseSession(resumed.exportSession()).metadata.tasks).toEqual([]);
+    expect(parseSession(first.exportSession()).metadata.tasks).toEqual(tasks);
+    const invalid = JSON.parse(snapshot);
+    invalid.metadata.tasks[0].status = "invalid";
+    expect(() => first.importSession(JSON.stringify(invalid))).toThrow();
+    expect(parseSession(first.exportSession()).metadata.tasks).toEqual(tasks);
+  } finally {
+    await first.close();
+    await resumed.close();
+  }
+});
+
+it("detaches snapshots and rejects malformed task restores atomically", () => {
+  const tasks = new SessionTaskList();
+  const task = tasks.create("Keep me");
+  const copy = tasks.list();
+  copy.length = 0;
+  expect(() => tasks.restore([{ ...task, status: "invalid" }])).toThrow();
+  expect(() => tasks.restore([task, task])).toThrow();
+  expect(tasks.list()).toEqual([task]);
+});
