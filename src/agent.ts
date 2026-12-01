@@ -3196,6 +3196,8 @@ export class Agent {
         display: event.display,
         durationMs: event.durationMs,
         fullOutputPath: event.fullOutputPath,
+        mcp: event.mcp,
+        mcpOutcome: event.mcpOutcome,
       };
     }
     return event;

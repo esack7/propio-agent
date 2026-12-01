@@ -1,4 +1,9 @@
 import { Agent } from "../../agent.js";
+import { DurableEventLog } from "../../sessions/durableEventLog.js";
+import {
+  BYPASS_PERMISSIONS,
+  testProvidersConfig,
+} from "../../__tests__/testHelpers.js";
 import type { ToolExecutionContext } from "../../tools/execution.js";
 import { projectMcpResult } from "../content.js";
 import { createServer } from "node:http";
@@ -19,6 +24,7 @@ import { ConversationManager } from "../../context/conversationManager.js";
 import { serializeContext, parseContext } from "../../context/codec.js";
 import {
   AgentRuntime,
+  AgentSession,
   type AgentVisibilityEvent,
   normalizeSessionEvent,
   parseProtocolEvent,
@@ -88,6 +94,87 @@ const response = {
   structuredContent: { nested: [true, null, { value: 3 }] },
   isError: true,
 };
+it.each([{ result: response }, { fail: true }])(
+  "retains MCP metadata through Agent and durable numbered replay: %j",
+  async (args) => {
+    const manager = await connect({ projectionLimitBytes: 96 });
+    const directory = mkdtempSync(path.join(tmpdir(), "mcp-agent-replay-"));
+    const agent = new Agent({
+      providersConfig: testProvidersConfig,
+      permissions: BYPASS_PERMISSIONS,
+      mcpConfig: { mcpServers: {} },
+      cwd: directory,
+      homeDir: directory,
+    });
+    let requests = 0;
+    const provider: LLMProvider = {
+      name: "fixture",
+      getCapabilities: () => ({ contextWindowTokens: 128000 }),
+      async *streamChat() {
+        if (requests++ === 0) {
+          yield {
+            type: "tool_calls" as const,
+            toolCalls: [{ id: "call", function: { name, arguments: args } }],
+          };
+        } else yield { type: "assistant_text" as const, delta: "done" };
+      },
+    };
+    Object.assign(agent, { provider, toolRegistry: registryFor(manager) });
+    const filename = path.join(directory, "events.jsonl");
+    const session = new AgentSession<AgentVisibilityEvent>({
+      eventLog: new DurableEventLog(filename),
+      runTurn: (submission, control) =>
+        agent.streamChat(submission, () => {}, {
+          abortSignal: control.abortSignal,
+          onEvent: control.emit,
+        }),
+    });
+    try {
+      const ended = new Promise<void>((resolve) => {
+        session.subscribe((event) => {
+          if (event.type === "session_turn_ended") resolve();
+        });
+      });
+      expect(
+        session.dispatch({ type: "submit", commandId: "submit", text: "read" })
+          .accepted,
+      ).toBe(true);
+      await ended;
+      const replayed = new DurableEventLog(filename)
+        .after(0)
+        .find(({ event }) => event.type === "tool_failed");
+      expect(replayed).toBeDefined();
+      expect(replayed).toMatchObject({
+        event: {
+          mcpOutcome: {
+            classification: "remote_error",
+            completion: "result" in args ? "confirmed" : "unknown",
+          },
+        },
+      });
+      if ("result" in args) {
+        expect(replayed).toMatchObject({
+          event: {
+            mcp: {
+              isError: true,
+              blocks: response.content,
+              projection: {
+                truncated: true,
+                losses: expect.arrayContaining([
+                  { blockIndex: 1, reason: "media_description" },
+                  { reason: "truncated" },
+                ]),
+              },
+            },
+          },
+        });
+      }
+    } finally {
+      await agent.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
 it("preserves bytes, MIME, URIs, structured JSON and remote error through adaptation and snapshots", async () => {
   const manager = await connect();
   const registry = new ToolRegistry();
