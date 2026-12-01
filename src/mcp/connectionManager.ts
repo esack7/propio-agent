@@ -1442,14 +1442,6 @@ export class McpConnectionManager {
           ...this.catalogLimits,
           result: this.resultLimitBytes,
           projection: this.projectionLimitBytes,
-        }).catch(async (error: unknown) => {
-          await this.invalidateFailedCall(
-            runtime,
-            generation!,
-            callFailure(error, signal),
-            error,
-          );
-          throw error;
         });
         return (
           resourceRequestState(runtime, client, generation, signal) ??
@@ -1459,6 +1451,14 @@ export class McpConnectionManager {
                 content: "Prompt metadata changed; retry explicitly",
               }
             : result)
+        );
+      },
+      async (error, signal) => {
+        await this.invalidateFailedCall(
+          runtime,
+          generation!,
+          callFailure(error, signal),
+          error,
         );
       },
     );
