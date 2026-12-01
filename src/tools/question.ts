@@ -24,7 +24,9 @@ export function createQuestionTool(
           description: this.description,
           parameters: {
             type: "object",
-            properties: { question: { type: "string", minLength: 1 } },
+            properties: {
+              question: { type: "string", minLength: 1, pattern: "\\S" },
+            },
             required: ["question"],
             additionalProperties: false,
           },
@@ -32,7 +34,14 @@ export function createQuestionTool(
       };
     },
     async execute(args, context) {
-      const answer = await channel()?.request(
+      const available = channel();
+      if (!available)
+        return JSON.stringify({
+          status: "unavailable",
+          message:
+            "No answer channel is available. Supply an interactive or session protocol answer channel.",
+        });
+      const answer = await available.request(
         String(args.question),
         context?.signal,
       );
@@ -41,7 +50,7 @@ export function createQuestionTool(
           ? {
               status: "unavailable",
               message:
-                "No answer channel is available, or the question was withdrawn. Supply an interactive or session protocol answer channel.",
+                "The question was withdrawn or another question is already pending.",
             }
           : { status: "answered", answer },
       );

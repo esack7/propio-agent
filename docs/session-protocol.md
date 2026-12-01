@@ -67,7 +67,8 @@ live output and `replaySession`. Replay validates the entire recording and its
 contiguous sequence before drawing. Use a complete turn recording and the same
 width and visibility options as live rendering. `skipTransient` omits command
 progress while retaining final tool tails. `onEvent` lets the host present stored
-approval requests using `formatApprovalRequest`; replay never asks for an answer
+approval requests using `formatApprovalRequest`, and recorded operator questions,
+answers and withdrawals; replay never asks for an answer
 or executes a tool. Keyboard prompts and temporary bottom regions remain host UI,
 not durable transcript data. The CLI still returns its original result and error
 objects to its in-process caller.

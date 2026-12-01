@@ -449,6 +449,11 @@ export class AgentSession<TEvent = never> {
     });
   }
 
+  /** Withdraw one question without cancelling its turn or any approval. */
+  withdrawQuestion(requestId: string): void {
+    if (this.pendingQuestion?.id === requestId) this.pendingQuestion.finish();
+  }
+
   private requestQuestion(
     question: string,
     signal?: AbortSignal,

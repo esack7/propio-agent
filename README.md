@@ -575,6 +575,7 @@ in `ask`:
 | `bash`                                                   | asks     |
 | `web_fetch`                                              | asks     |
 | `task_list`                                              | runs     |
+| `ask_operator`                                           | runs     |
 | `task_create`, `task_update`                             | asks     |
 | any MCP tool, and any tool that declares no capabilities | asks     |
 
@@ -989,7 +990,9 @@ with a new conversation clears tasks; transferring the transcript keeps them. Ta
 These tools are enabled by default and follow normal tool permissions.
 
 `ask_operator` accepts `{"question":"Which environment should I use?"}`.
-Interactive CLI users type an answer at the question prompt. Answers are tool data
+Interactive CLI users type an answer at the question prompt. Ctrl+C or Ctrl+D
+withdraws the question and continues the turn; Escape interrupts the turn.
+Answers are tool data
 and never grant permissions. Noninteractive CLI runs return `unavailable` immediately.
 Headless hosts provide `session.questionChannel` to `createQuestionTool` (or the
 registry factory's `questionChannel` callback), listen for `question_requested`,
@@ -1855,12 +1858,13 @@ const parsed = parseSessionCommand(JSON.parse(body)); // validate what arrives
 if (parsed.ok) reply(session.dispatch(parsed.command));
 ```
 
-| Command                              | Effect                                         | Refused when                                    |
-| ------------------------------------ | ---------------------------------------------- | ----------------------------------------------- |
-| `submit` (`text`, optional `images`) | Starts a turn                                  | A turn is running (`turn_running`)              |
-| `guide` (`text`)                     | Queues guidance for the running turn           | No turn is running (`no_turn`)                  |
-| `interrupt`                          | Stops the running turn, keeping completed work | No turn is running (`no_turn`)                  |
-| `answer_approval` (`answer`)         | Answers a waiting approval request             | No such request is waiting (`unknown_approval`) |
+| Command                                   | Effect                                           | Refused when                                     |
+| ----------------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| `submit` (`text`, optional `images`)      | Starts a turn                                    | A turn is running (`turn_running`)               |
+| `guide` (`text`)                          | Queues guidance for the running turn             | No turn is running (`no_turn`)                   |
+| `interrupt`                               | Stops the running turn, keeping completed work   | No turn is running (`no_turn`)                   |
+| `answer_approval` (`answer`)              | Answers a waiting approval request               | No such request is waiting (`unknown_approval`)  |
+| `answer_question` (`requestId`, `answer`) | Answers a waiting operator question as tool data | No such question is waiting (`unknown_question`) |
 
 - Every command carries a `commandId` chosen by the sender. `dispatch` returns
   at once with `{ commandId, accepted }` and, when refused, a `code` and

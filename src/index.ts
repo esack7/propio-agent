@@ -67,6 +67,7 @@ import { createShellRunOptionsFromRuntimeConfig } from "./tools/runShellCommand.
 import { exitAfterShellCleanup } from "./cli/exit.js";
 import {
   answerApprovalsThrough,
+  answerQuestionsThrough,
   borrowingKeyboard,
   createCliTurnSession,
   type CliTurnSession,
@@ -442,7 +443,9 @@ export function createTerminalReplay(
             );
           if (event.type === "question_resolved")
             ui.subtle(
-              `Recorded answer: ${visibleText(event.answer ?? "withdrawn")}`,
+              event.resolution === "withdrawn"
+                ? "Recorded question withdrawn"
+                : `Recorded answer: ${visibleText(event.answer ?? "")}`,
             );
           if (event.type === "approval_requested")
             for (const line of formatApprovalRequest(event.request))
@@ -1240,43 +1243,12 @@ export async function runInteractiveSession(
   );
   let activeTurnInput: TurnInput | null = null;
   let restoredInput = "";
-  const questionIo = createTerminalApprovalIo(ui, inputStream);
-  const openQuestions = new Map<string, AbortController>();
-  turnSession.session.subscribeProtocol(({ event }) => {
-    if (event.type === "question_resolved") {
-      openQuestions.get(event.requestId)?.abort();
-      openQuestions.delete(event.requestId);
-    }
-    if (event.type !== "question_requested") return;
-    const { id, question } = event.request;
-    const controller = new AbortController();
-    openQuestions.set(id, controller);
-    const typing = activeTurnInput;
-    typing?.suspend();
-    questionIo.show([`Question ${visibleText(id)}: ${visibleText(question)}`]);
-    void questionIo
-      .readLine("Answer: ", controller.signal)
-      .then((answer) => {
-        if (controller.signal.aborted) return;
-        if (answer === null) {
-          turnSession.session.stop("question_closed");
-          return;
-        }
-        turnSession.session.dispatch({
-          type: "answer_question",
-          commandId: randomUUID(),
-          requestId: id,
-          answer,
-        });
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        turnSession.session.stop("question_failed");
-      })
-      .finally(() => {
-        typing?.resume();
-      });
-  });
+  answerQuestionsThrough(
+    turnSession.session,
+    createTerminalApprovalIo(ui, inputStream),
+    ui,
+    () => activeTurnInput,
+  );
   answerApprovalsThrough(
     turnSession.session,
     borrowingKeyboard(approvalPrompt, () => activeTurnInput),
