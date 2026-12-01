@@ -110,9 +110,10 @@ function renderActivationDetail(
 ): void {
   renderTrustDetail(ui, detail);
   if (detail.cwd) ui.info(`Cwd: ${detail.cwd}`);
-  ui.info(
-    "Environment: runtime allowlist plus configured overrides (values hidden)",
-  );
+  if (detail.transport !== "streamable-http")
+    ui.info(
+      "Environment: runtime allowlist plus configured overrides (values hidden)",
+    );
   if (detail.filters)
     ui.info(`Tool filters: ${JSON.stringify(detail.filters)}`);
 }
@@ -251,6 +252,10 @@ async function handleMcpEnableDisable(
   try {
     const summary = await agent.setMcpServerEnabled(rest, enabling);
     if (agent.getMcpServerDetail(rest)?.preferredEnabled !== undefined) {
+      if (enabling && summary.status === "failed") {
+        renderToggleResult(summary, enabling, ui);
+        return;
+      }
       ui.success(
         `Saved ${enabling ? "enabled" : "disabled"} preference for ${summary.name}; ${summary.trustRequired ? "inactive pending trust" : "connection trust is separate"}.`,
       );

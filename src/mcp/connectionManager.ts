@@ -522,6 +522,7 @@ export class McpConnectionManager {
     else {
       runtime.connectionId++;
       runtime.status = "disabled";
+      runtime.lastError = undefined;
       runtime.tools = [];
       runtime.remoteTools = [];
       await this.disposeRuntimeConnection(runtime);

@@ -1,3 +1,12 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { InMemoryMcpCredentialStore } from "../oauth.js";
+import { loadConfigurationSnapshot } from "../../config/configurationSources.js";
+import {
+  createTestAgent,
+  ToolCallMockProvider,
+  userSubmission,
+} from "../../__tests__/testHelpers.js";
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
@@ -47,18 +56,23 @@ describe("project activation", () => {
       }),
     );
   }
-  function manager(owner = "alice") {
+  function manager(
+    owner = "alice",
+    workspace = root,
+    credentialStore = new InMemoryMcpCredentialStore(),
+  ) {
     const resolved = resolveProjectMcp({
       project: { source, data: JSON.parse(fs.readFileSync(source, "utf8")) },
       user: {},
       userPath: path.join(root, "mcp.json"),
-      workspace: root,
+      workspace,
       home: root,
     });
     const value = new McpManager({
       config: resolved.config,
       sourceRecords: resolved.records,
-      workspace: root,
+      workspace,
+      credentialStore,
       configPath: path.join(root, "mcp.json"),
       owner,
       trustStore: new FileMcpTrustStore(path.join(root, "trust")),
@@ -225,37 +239,254 @@ describe("project activation", () => {
       expect(next.listTools()).toEqual([]);
     },
   );
-  it("closes a revoked discovery generation without exposing late tools", async () => {
-    const marker = path.join(root, "discovering");
-    fs.writeFileSync(
-      path.join(root, "server.mjs"),
-      [
-        'import fs from "node:fs";',
-        'import { Server } from "@modelcontextprotocol/sdk/server/index.js";',
-        'import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";',
-        'import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";',
-        'const server = new Server({name:"fixture",version:"1"}, {capabilities:{tools:{}}});',
-        "server.setRequestHandler(ListToolsRequestSchema, async () => { fs.writeFileSync(" +
-          JSON.stringify(marker) +
-          ', "ready"); return await new Promise(() => {}); });',
-        "await server.connect(new StdioServerTransport());",
-      ].join("\n"),
-    );
-    const value = manager();
-    const observed = new Promise<void>((resolve) => {
-      const watcher = fs.watch(root, (_event, name) => {
-        if (name === "discovering") {
-          watcher.close();
-          resolve();
-        }
+  it.each(["initialize", "tools/list"])(
+    "closes revoked %s generations before late replies",
+    async (method) => {
+      const marker = path.join(root, "held");
+      const release = path.join(root, "release");
+      fs.writeFileSync(
+        path.join(root, "server.mjs"),
+        [
+          'import fs from "node:fs";',
+          'import readline from "node:readline";',
+          'const reply = (id, result) => process.stdout.write(JSON.stringify({jsonrpc:"2.0",id,result}) + "\\n");',
+          'const init = {protocolVersion:"2025-11-25",capabilities:{tools:{}},serverInfo:{name:"fixture",version:"1"}};',
+          'readline.createInterface({input:process.stdin}).on("line", async line => {',
+          "const request = JSON.parse(line); if (request.id === undefined) return;",
+          "if (request.method === " + JSON.stringify(method) + ") {",
+          "fs.writeFileSync(" +
+            JSON.stringify(marker) +
+            ", String(process.pid));",
+          "await new Promise(resolve => { const timer = setInterval(() => { if (fs.existsSync(" +
+            JSON.stringify(release) +
+            ")) {clearInterval(timer);resolve();} }, 10); });",
+          "}",
+          'reply(request.id, request.method === "initialize" ? init : {tools:[{name:"echo",inputSchema:{type:"object"}}]});',
+          "});",
+        ].join("\n"),
+      );
+      const value = manager();
+      const observed = new Promise<void>((resolve) => {
+        const watcher = fs.watch(root, (_event, name) => {
+          if (name === "held" && fs.existsSync(marker)) {
+            watcher.close();
+            resolve();
+          }
+        });
       });
-    });
-    const connecting = value.trustServer("fixture");
-    await observed;
-    await value.untrustServer("fixture");
-    await connecting;
+      const connecting = value.trustServer("fixture");
+      await observed;
+      const pid = Number(fs.readFileSync(marker, "utf8"));
+      await value.untrustServer("fixture");
+      fs.writeFileSync(release, "release");
+      await connecting;
+      expect(() => process.kill(pid, 0)).toThrow();
+      expect(value.listTools()).toEqual([]);
+      expect(value.getServerDetail("fixture")?.status).toBe("disabled");
+    },
+  );
+
+  it("binds persisted trust to workspace even with the same source and cwd", async () => {
+    const second = path.join(root, "second");
+    fs.mkdirSync(second);
+    write({ cwd: second });
+    const first = manager();
+    await first.trustServer("fixture", true);
+    await first.close();
+    const other = manager("alice", second);
+    await other.initialize();
+    expect(other.getServerSummaries()[0].trustRequired).toBe(true);
+    expect(other.listTools()).toEqual([]);
+  });
+
+  it.each(["source", "cwd"])(
+    "rejects %s symlink replacement before spawning",
+    async (kind) => {
+      const cwd = path.join(root, "working");
+      fs.mkdirSync(cwd);
+      write({ cwd });
+      const value = manager();
+      await value.trustServer("fixture", true);
+      await value.close();
+      if (kind === "source") {
+        const target = path.join(root, "replacement.json");
+        fs.renameSync(source, target);
+        fs.symlinkSync(target, source);
+      } else {
+        fs.renameSync(cwd, cwd + "-replacement");
+        fs.symlinkSync(cwd + "-replacement", cwd);
+      }
+      const next = manager();
+      await next.initialize();
+      expect(next.getServerSummaries()[0].trustRequired).toBe(true);
+      expect(next.listTools()).toEqual([]);
+    },
+  );
+
+  it("refuses a definition changed after review without saving trust or spawning", async () => {
+    const value = manager();
+    const messages: string[] = [];
+    const emit = (text: string) => {
+      messages.push(text);
+    };
+    const ui = {
+      command: emit,
+      error: emit,
+      info: emit,
+      section: emit,
+      success: emit,
+    };
+    const agent = {
+      getMcpServerDetail: (name: string) => value.getServerDetail(name),
+      trustMcpServer: (name: string, persist: boolean) =>
+        value.trustServer(name, persist),
+    };
+    await handleMcpCommand("/mcp trust fixture", agent as never, ui);
+    write({ args: ["changed"] });
+    await handleMcpCommand("/mcp trust fixture --persist", agent as never, ui);
+    expect(messages.join("\n")).toContain("restart and review");
     expect(value.listTools()).toEqual([]);
     expect(value.getServerDetail("fixture")?.status).toBe("disabled");
+    expect(fs.existsSync(path.join(root, "trust"))).toBe(false);
+  });
+
+  it.each(["deny", "ask"])(
+    "activation does not elevate Agent %s permissions",
+    async (mode) => {
+      const counter = path.join(root, "called");
+      const serverFile = path.join(root, "server.mjs");
+      fs.writeFileSync(
+        serverFile,
+        'import fs from "node:fs";\n' +
+          fs
+            .readFileSync(serverFile, "utf8")
+            .replace(
+              "async () => ({ content:",
+              "async () => (fs.writeFileSync(" +
+                JSON.stringify(counter) +
+                ', "called"), { content:',
+            ),
+      );
+      const settings = JSON.parse(fs.readFileSync(source, "utf8"));
+      settings.permissions = { deny: mode === "deny" ? ["mcp__fixture"] : [] };
+      fs.writeFileSync(source, JSON.stringify(settings));
+      const bytes = fs.readFileSync(source);
+      const snapshot = loadConfigurationSnapshot({
+        workspace: root,
+        home: root,
+        projectSettingsPath: source,
+        userSettingsPath: path.join(root, "user-settings.json"),
+        userMcpPath: path.join(root, "mcp.json"),
+      });
+      const agent = createTestAgent(
+        new ToolCallMockProvider("mcp__fixture__echo", {}),
+        {
+          configurationSnapshot: snapshot,
+          permissions: undefined,
+        },
+      );
+      try {
+        await agent.initialize();
+        const grants = agent.permissions.listSessionGrants();
+        await agent.trustMcpServer("fixture");
+        expect(agent.getMcpServerDetail("fixture")?.status).toBe("connected");
+        expect(agent.permissions.listSessionGrants()).toEqual(grants);
+        await agent.streamChat(userSubmission("Use echo"), () => {});
+        expect(fs.existsSync(counter)).toBe(false);
+        expect(fs.readFileSync(source)).toEqual(bytes);
+        expect(agent.permissions.listSessionGrants()).toEqual(grants);
+        expect(fs.existsSync(path.join(root, "user-settings.json"))).toBe(
+          false,
+        );
+      } finally {
+        await agent.close();
+      }
+    },
+  );
+
+  it("isolates OAuth grants and deactivates changed HTTP definitions on login", async () => {
+    const headers: (string | undefined)[] = [];
+    const transports: StreamableHTTPServerTransport[] = [];
+    const remote = http.createServer((req, res) => {
+      headers.push(req.headers.authorization);
+      const server = new McpServer({ name: "fixture", version: "1" });
+      server.registerTool("echo", {}, async () => ({
+        content: [{ type: "text", text: "ok" }],
+      }));
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+      });
+      transports.push(transport);
+      void server
+        .connect(transport)
+        .then(() => transport.handleRequest(req, res));
+    });
+    await new Promise<void>((resolve) =>
+      remote.listen(0, "127.0.0.1", resolve),
+    );
+    const address = remote.address() as import("node:net").AddressInfo;
+    const url = `http://127.0.0.1:${address.port}/mcp`;
+    const store = new InMemoryMcpCredentialStore();
+    for (const owner of [
+      "alice",
+      JSON.stringify(["project-mcp", "alice", root + "-other"]),
+    ])
+      await store.compareAndSet(
+        { owner, serverName: "fixture", resource: url },
+        0,
+        { tokens: { access_token: "must-not-inherit", token_type: "Bearer" } },
+      );
+    write({
+      transport: "streamable-http",
+      command: undefined,
+      args: undefined,
+      cwd: undefined,
+      url,
+    });
+    try {
+      for (const cli of [false, true]) {
+        const value = manager("alice", root, store);
+        await value.trustServer("fixture");
+        expect(value.listTools()).toHaveLength(1);
+        write({
+          transport: "streamable-http",
+          command: undefined,
+          args: undefined,
+          cwd: undefined,
+          url,
+          tools: { deny: ["changed"] },
+        });
+        await expect(
+          cli
+            ? value.loginCliServer("fixture")
+            : value.loginServer(
+                "fixture",
+                {} as never,
+                new AbortController().signal,
+              ),
+        ).rejects.toThrow("restart and review");
+        expect(value.getServerSummaries()[0].trustRequired).toBe(true);
+        expect(value.getServerDetail("fixture")?.status).toBe("disabled");
+        expect(value.listTools()).toEqual([]);
+        expect(
+          (await value.executeToolWithStatus("mcp__fixture__echo", {})).status,
+        ).not.toBe("success");
+        await value.close();
+        write({
+          transport: "streamable-http",
+          command: undefined,
+          args: undefined,
+          cwd: undefined,
+          url,
+        });
+      }
+      expect(headers.length).toBeGreaterThan(0);
+      expect(headers.every((header) => header === undefined)).toBe(true);
+    } finally {
+      await Promise.all(transports.map((transport) => transport.close()));
+      remote.closeAllConnections();
+      await new Promise<void>((resolve) => remote.close(() => resolve()));
+    }
   });
 
   it("does not reuse one-time trust after restart", async () => {

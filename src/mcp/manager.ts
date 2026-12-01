@@ -103,6 +103,8 @@ function sourceDetail(record: McpSourceRecord | undefined) {
 
 /** Propio configuration and executable-tool adapter. */
 export class McpManager extends McpConnectionManager {
+  private initialization?: Promise<void>;
+  private readonly projectLogins = new Map<string, AbortController>();
   private readonly trusted = new Set<string>();
   private readonly trustErrors = new Map<string, string>();
   private readonly owner: string;
@@ -139,23 +141,29 @@ export class McpManager extends McpConnectionManager {
     return this.activateServer(name, enabled && this.trusted.has(name));
   }
 
-  override async initialize(): Promise<void> {
+  override initialize(): Promise<void> {
+    return (this.initialization ??= this.initializeProjects());
+  }
+
+  private async initializeProjects(): Promise<void> {
     await super.initialize();
-    for (const [name, record] of Object.entries(this.sourceRecords)) {
-      if (record.scope !== "project" || !record.identity) continue;
-      try {
-        if (this.trustStore.has(this.owner, record.identity)) {
-          this.trusted.add(name);
-          if (record.preferredEnabled) await this.activateServer(name, true);
+    await Promise.all(
+      Object.entries(this.sourceRecords).map(async ([name, record]) => {
+        if (record.scope !== "project" || !record.identity) return;
+        try {
+          if (this.trustStore.has(this.owner, record.identity)) {
+            this.trusted.add(name);
+            if (record.preferredEnabled) await this.activateServer(name, true);
+          }
+        } catch {
+          this.trustErrors.set(
+            name,
+            "Cannot read private MCP trust; check private storage permissions",
+          );
+          await this.activateServer(name, true);
         }
-      } catch {
-        this.trustErrors.set(
-          name,
-          "Cannot read private MCP trust; check private storage permissions",
-        );
-        await this.activateServer(name, true);
-      }
-    }
+      }),
+    );
   }
 
   protected override oauthOwner(name: string, owner: string): string {
@@ -174,10 +182,20 @@ export class McpManager extends McpConnectionManager {
       throw new McpAuthorizationError(
         "Project MCP inactive pending trust; explicit trust required",
       );
+    await this.revalidateTrust(name, false);
+  }
+
+  private async revalidateTrust(
+    name: string,
+    deactivate = true,
+  ): Promise<void> {
+    const record = this.sourceRecords[name];
+    if (record?.scope !== "project") return;
     try {
       revalidateProjectMcp(name, record);
     } catch {
       this.trusted.delete(name);
+      if (deactivate) await this.activateServer(name, false);
       throw new McpAuthorizationError(
         "Project MCP definition changed; restart and review before trusting",
       );
@@ -188,15 +206,7 @@ export class McpManager extends McpConnectionManager {
     const record = this.sourceRecords[name];
     if (record?.scope !== "project" || !record.identity)
       throw new Error("Select a project MCP server");
-    try {
-      revalidateProjectMcp(name, record);
-    } catch {
-      this.trusted.delete(name);
-      await this.activateServer(name, false);
-      throw new McpAuthorizationError(
-        "Project MCP definition changed; restart and review before trusting",
-      );
-    }
+    await this.revalidateTrust(name);
     if (persist) this.trustStore.set(this.owner, record.identity, true);
     this.trustErrors.delete(name);
     this.trusted.add(name);
@@ -208,6 +218,7 @@ export class McpManager extends McpConnectionManager {
     if (record?.scope !== "project" || !record.identity)
       throw new Error("Select a project MCP server");
     this.trusted.delete(name);
+    this.projectLogins.get(name)?.abort();
     const closing = this.activateServer(name, false);
     if (this.trustStore.has(this.owner, record.identity))
       this.trustStore.set(this.owner, record.identity, false);
@@ -252,8 +263,21 @@ export class McpManager extends McpConnectionManager {
       throw new McpAuthorizationError(
         "Project MCP definitions require trust before sign-in",
       );
+    await this.revalidateTrust(args[0]);
     await this.beforeConnect(args[0]);
-    return super.loginServer(...args);
+    const controller = new AbortController();
+    this.projectLogins.get(args[0])?.abort();
+    this.projectLogins.set(args[0], controller);
+    try {
+      return await super.loginServer(
+        args[0],
+        args[1],
+        AbortSignal.any([args[2], controller.signal]),
+      );
+    } finally {
+      if (this.projectLogins.get(args[0]) === controller)
+        this.projectLogins.delete(args[0]);
+    }
   }
 
   private assertHttpServer(name: string): void {
@@ -276,6 +300,7 @@ export class McpManager extends McpConnectionManager {
   }
 
   async loginCliServer(name: string): Promise<McpServerSummary> {
+    await this.revalidateTrust(name);
     await this.beforeConnect(name);
     this.assertHttpServer(name);
     if (!process.stdin.isTTY)
