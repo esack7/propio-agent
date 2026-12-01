@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   createProtocolEvent,
   type SessionEventBody,
@@ -463,7 +462,7 @@ export class AgentSession<TEvent = never> {
     )
       return Promise.resolve(undefined);
     return new Promise((resolve) => {
-      const id = randomUUID();
+      const id = crypto.randomUUID();
       const onAbort = () => finish();
       const finish = (answer?: string) => {
         if (this.pendingQuestion?.id !== id) return;

@@ -1257,6 +1257,7 @@ export async function runInteractiveSession(
     void questionIo
       .readLine("Answer: ", controller.signal)
       .then((answer) => {
+        if (controller.signal.aborted) return;
         if (answer === null) {
           turnSession.session.stop("question_closed");
           return;
@@ -1269,6 +1270,7 @@ export async function runInteractiveSession(
         });
       })
       .catch(() => {
+        if (controller.signal.aborted) return;
         turnSession.session.stop("question_failed");
       })
       .finally(() => {

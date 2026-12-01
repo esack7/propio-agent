@@ -1,4 +1,4 @@
-import type { PresentedTool } from "./interface.js";
+import type { ExecutableTool } from "./execution.js";
 
 export interface QuestionChannel {
   request(question: string, signal?: AbortSignal): Promise<string | undefined>;
@@ -7,7 +7,7 @@ export interface QuestionChannel {
 /** Answers are conversation data and never permission decisions. */
 export function createQuestionTool(
   channel: () => QuestionChannel | undefined,
-): PresentedTool {
+): ExecutableTool {
   return {
     name: "ask_operator",
     description: "Ask the operator a question and return their answer as data.",
