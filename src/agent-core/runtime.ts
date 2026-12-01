@@ -1470,22 +1470,25 @@ export class AgentRuntime {
         this.dependencies.integrations?.onToolResultCommitted?.(result);
       }
     };
+    const canRunTogether = (toolCall: ChatToolCall) => {
+      const metadata = this.dependencies.tools.getToolMetadata?.(
+        toolCall.function.name,
+      );
+      return metadata?.readOnly === true && metadata.concurrencySafe === true;
+    };
+    const scheduleCall = async (toolCall: ChatToolCall) => {
+      this.throwIfAbortCancelled(options?.abortSignal);
+      const parallel = canRunTogether(toolCall);
+      if (!parallel) await drain();
+      while (active.size >= 4) await Promise.race(active);
+      this.throwIfAbortCancelled(options?.abortSignal);
+      const { admitted, task } = launch(toolCall);
+      await this.awaitWithAbortSignal(admitted, options?.abortSignal);
+      if (failure) throw failure;
+      if (!parallel) await task;
+    };
     const runScheduled = async () => {
-      for (const toolCall of toolCallsToExecute) {
-        this.throwIfAbortCancelled(options?.abortSignal);
-        const metadata = this.dependencies.tools.getToolMetadata?.(
-          toolCall.function.name,
-        );
-        const parallel =
-          metadata?.readOnly === true && metadata.concurrencySafe === true;
-        if (!parallel) await drain();
-        while (active.size >= 4) await Promise.race(active);
-        this.throwIfAbortCancelled(options?.abortSignal);
-        const { admitted, task } = launch(toolCall);
-        await this.awaitWithAbortSignal(admitted, options?.abortSignal);
-        if (failure) throw failure;
-        if (!parallel) await task;
-      }
+      for (const toolCall of toolCallsToExecute) await scheduleCall(toolCall);
       await drain();
       if (failure) throw failure;
     };
