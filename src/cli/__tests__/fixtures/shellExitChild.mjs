@@ -1,3 +1,5 @@
+import { executeHostShell } from "../../shellLifecycle.ts";
+import { resolveToolPath } from "../../../tools/shared.ts";
 // Runs a bash tool call that starts a child ignoring SIGTERM and SIGINT, then
 // leaves the way the CLI does. The test checks that the child does not
 // outlive this process.
@@ -29,7 +31,11 @@ const controller = new AbortController();
 abortState.setCurrentAbortController(controller);
 
 // Not awaited: on abort the runtime stops waiting for the tool, as here.
-void new BashTool()
+void new BashTool({
+  workspaceRoot: process.cwd(),
+  resolvePath: (raw) => resolveToolPath(raw, process.cwd()),
+  shellExecutor: executeHostShell,
+})
   .executeWithStatus({ command: stubbornChild }, { signal: controller.signal })
   .catch(() => {});
 

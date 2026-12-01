@@ -8,10 +8,6 @@ const DEFAULT_TRUNCATION_MARKER = "[output truncated]";
 const CONTROL_CHARACTERS = /[\x00-\x1f]/;
 const BINARY_BYTE = 0x00;
 
-export function normalizeToolPath(rawPath: unknown): string {
-  return resolveToolPath(rawPath, process.cwd());
-}
-
 export function resolveToolPath(
   rawPath: unknown,
   workspaceRoot: string,

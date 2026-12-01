@@ -8,7 +8,7 @@ import {
 } from "@propio-ai/providers";
 import { AgentRuntime } from "./agent-core/index.js";
 import { ConversationManager } from "./context/index.js";
-import { ToolRegistry, createExecutableTool } from "./tools/index.js";
+import { ToolRegistry, createExecutableTool } from "./tools/core.js";
 import {
   JsonlTraceJournal,
   RunTraceRecorder,

@@ -13,7 +13,8 @@ export const MAXBUFFER_TRUNCATION_MESSAGE =
 
 export interface RunShellCommandOptions {
   command: string;
-  cwd?: string;
+  trackProcessGroup?: typeof trackShellProcessGroup;
+  cwd: string;
   env?: Record<string, string>;
   timeoutMs?: number;
   maxBuffer?: number;
@@ -202,7 +203,7 @@ function spawnCloseStateToResult(
 function resolveShellRuntimeOptions(options: RunShellCommandOptions) {
   return {
     startedAt: performance.now(),
-    cwd: options.cwd ?? process.cwd(),
+    cwd: options.cwd,
     env: mergeEnv(options.env),
     maxBuffer: options.maxBuffer ?? 50 * 1024 * 2,
     timeoutMs: options.timeoutMs,
@@ -293,7 +294,10 @@ async function runWithSpawn(
     // period. The group is tracked until it has no members, independently of
     // the shell's output closing: a descendant that redirected its output
     // keeps running after the shell has gone.
-    const group = trackShellProcessGroup(child, options.killGraceMs);
+    const group = (options.trackProcessGroup ?? trackShellProcessGroup)(
+      child,
+      options.killGraceMs,
+    );
     const terminate = (): void => {
       if (!settled) group.terminate();
     };

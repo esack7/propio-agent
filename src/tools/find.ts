@@ -8,7 +8,7 @@ import { describeSearchCall, describeSearchResult } from "./searchDisplay.js";
 import type { ToolExecutionResult } from "./types.js";
 import { ChatTool } from "@propio-ai/providers";
 import { listContainedFiles } from "./containedFiles.js";
-import { normalizeToolPath, throwDirectoryOperationError } from "./shared.js";
+import { throwDirectoryOperationError } from "./shared.js";
 
 function recursivePattern(pattern: string): string {
   if (pattern.includes("/")) {
@@ -39,8 +39,8 @@ export class FindTool implements PresentedTool {
 
   private readonly resolvePath: (rawPath: unknown) => string;
 
-  constructor(options?: PathToolOptions) {
-    this.resolvePath = options?.resolvePath ?? normalizeToolPath;
+  constructor(options: PathToolOptions) {
+    this.resolvePath = options.resolvePath;
   }
 
   describeCall(

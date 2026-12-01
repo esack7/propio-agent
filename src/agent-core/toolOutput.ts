@@ -1,4 +1,4 @@
-import type { ToolOutputChunk } from "../tools/execution.js";
+import type { ToolOutputChunk } from "../tools/core.js";
 import { utf8Tail } from "../tools/display.js";
 import type { AgentToolOptions, AgentVisibilityEvent } from "./events.js";
 

@@ -4,7 +4,6 @@ import type { CommandOutcomeClassification } from "./types.js";
 import type { PathToolOptions } from "./localOptions.js";
 import type { ToolExecutionContext } from "./execution.js";
 import type { ShellExecutor } from "./nodeShell.js";
-import { normalizeToolPath } from "./shared.js";
 import { PresentedTool } from "./interface.js";
 import {
   displayTitle,
@@ -14,11 +13,10 @@ import {
   type ToolDisplay,
 } from "./display.js";
 import { ChatTool } from "@propio-ai/providers";
-import { runShellCommand } from "./runShellCommand.js";
 
 export interface BashToolConfig extends PathToolOptions {
-  readonly workspaceRoot?: string;
-  readonly shellExecutor?: ShellExecutor;
+  readonly workspaceRoot: string;
+  readonly shellExecutor: ShellExecutor;
   readonly defaultTimeoutMs?: number;
   readonly maxTimeoutMs?: number;
   readonly outputInlineLimit?: number;
@@ -95,7 +93,7 @@ export class BashTool implements PresentedTool {
   private readonly maxTimeoutMs: number;
   private readonly outputInlineLimit: number;
 
-  constructor(private readonly config?: BashToolConfig) {
+  constructor(private readonly config: BashToolConfig) {
     this.defaultTimeoutMs = config?.defaultTimeoutMs ?? 120000;
     this.maxTimeoutMs = config?.maxTimeoutMs ?? 600000;
     this.outputInlineLimit = config?.outputInlineLimit ?? 50 * 1024;
@@ -161,7 +159,7 @@ export class BashTool implements PresentedTool {
             cwd: {
               type: "string",
               description:
-                "Working directory for command execution. Defaults to process.cwd(). For throwaway scripts or temp files you create, use the path from # Scratchpad Directory when that section is present. Prefer python -c or node -e when a script file is unnecessary.",
+                "Working directory for command execution. Defaults to the configured workspace. For throwaway scripts or temp files you create, use the path from # Scratchpad Directory when that section is present. Prefer python -c or node -e when a script file is unnecessary.",
             },
             env: {
               type: "object",
@@ -190,7 +188,7 @@ export class BashTool implements PresentedTool {
     const executionOptions = this.resolveExecutionOptions(args);
 
     context.signal?.throwIfAborted();
-    const result = await (this.config?.shellExecutor ?? runShellCommand)({
+    const result = await this.config.shellExecutor({
       command,
       ...executionOptions,
       abortSignal: context.signal,
@@ -227,9 +225,7 @@ export class BashTool implements PresentedTool {
 
   // fallow-ignore-next-line complexity
   private resolveExecutionOptions(args: Record<string, unknown>) {
-    const cwd = (this.config?.resolvePath ?? normalizeToolPath)(
-      args.cwd ?? this.config?.workspaceRoot ?? process.cwd(),
-    );
+    const cwd = this.config.resolvePath(args.cwd ?? this.config.workspaceRoot);
     const envOverrides =
       args.env !== null && typeof args.env === "object"
         ? (args.env as Record<string, string>)

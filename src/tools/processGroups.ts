@@ -22,21 +22,6 @@ export interface ShellProcessGroup {
   readonly terminating: boolean;
   /** Stop tracking a group whose command finished without being terminated. */
   release(): void;
-}
-
-/**
- * Groups this process started that are running or being terminated.
- *
- * This is process-level state on purpose: a process group belongs to the
- * operating-system process that created it, and the only cleanup that cannot
- * be skipped is the one at that process's exit. Phase 11 (`tools-hardening`)
- * moves local shell execution behind its own primitive; this registry goes
- * with it.
- */
-const liveGroups = new Set<TrackedGroup>();
-let exitHookInstalled = false;
-
-interface TrackedGroup extends ShellProcessGroup {
   kill(): void;
 }
 
@@ -67,15 +52,6 @@ function signalGroup(
   }
 }
 
-function installExitHook(): void {
-  if (exitHookInstalled) return;
-  exitHookInstalled = true;
-  // Last resort when the process exits without draining (an uncaught error,
-  // a direct process.exit). Exit handlers run synchronously, so the only
-  // signal worth sending is one that cannot be ignored.
-  process.on("exit", killShellProcessGroups);
-}
-
 /** Track a spawned shell that was started with `detached: true`. */
 export function trackShellProcessGroup(
   child: ChildProcess,
@@ -94,11 +70,10 @@ export function trackShellProcessGroup(
     if (settled) return;
     settled = true;
     clearTimeout(poll);
-    liveGroups.delete(group);
     resolveGone();
   };
 
-  const group: TrackedGroup = {
+  const group: ShellProcessGroup = {
     get terminating() {
       return terminating;
     },
@@ -136,26 +111,5 @@ export function trackShellProcessGroup(
     },
   };
 
-  // Without a pid the spawn failed and there is no group to track.
-  if (pgid !== undefined) {
-    liveGroups.add(group);
-    installExitHook();
-  }
   return group;
-}
-
-/**
- * Terminate every group still running or being terminated, and resolve once
- * all are gone. The CLI awaits this before it exits, so the escalation to
- * SIGKILL is not lost with the process.
- */
-export async function terminateShellProcessGroups(): Promise<void> {
-  const groups = [...liveGroups];
-  for (const group of groups) group.terminate();
-  await Promise.all(groups.map((group) => group.gone));
-}
-
-/** SIGKILL every tracked group now. Safe to call from an exit handler. */
-export function killShellProcessGroups(): void {
-  for (const group of [...liveGroups]) group.kill();
 }
