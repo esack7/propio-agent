@@ -754,6 +754,7 @@ export class WorkspaceRewind {
           .filter(Boolean)
           .join("\n"),
       );
+    const aliases = this.removalAliases(checkpoint.changes);
     return {
       id: checkpoint.id,
       paths: checkpoint.changes.filter(pendingChange).flatMap((change) => {
@@ -782,18 +783,22 @@ export class WorkspaceRewind {
           : []),
         ...checkpoint.warnings,
         ...checkpoint.changes.map((change) =>
-          this.previewChange(change, checkpoint),
+          this.previewChange(change, checkpoint, aliases),
         ),
       ],
     };
   }
-  private previewChange(change: Change, checkpoint: Checkpoint): string {
+  private previewChange(
+    change: Change,
+    checkpoint: Checkpoint,
+    aliases: Map<string, string[]>,
+  ): string {
     const line = previewLine(change);
     if (change.done) return line;
     try {
       this.safe(change.path);
       this.validateMaterial(change.before);
-      if (!change.before) this.validateRemoval(change, checkpoint);
+      if (!change.before) this.validateRemoval(change, checkpoint, aliases);
       return line;
     } catch (error) {
       return `${line} — INCOMPLETE: ${String(error)}`;
@@ -855,14 +860,33 @@ export class WorkspaceRewind {
       throw error;
     }
   }
-  private validateRemoval(change: Change, checkpoint: Checkpoint): void {
-    const target = fs.lstatSync(this.safe(change.path));
+  private validateRemoval(
+    change: Change,
+    checkpoint: Checkpoint,
+    aliases: Map<string, string[]>,
+  ): void {
+    const filename = this.safe(change.path);
+    const target = fs.lstatSync(filename);
+    if (
+      !fs.readdirSync(path.dirname(filename)).includes(path.basename(filename))
+    )
+      throw new Error(
+        `Conflict: ${change.path}; filesystem spelling changed; later edits preserved`,
+      );
     if (!checkpoint.unstoredSources || checkpoint.inventoryIncomplete)
       throw new Error(
         "INCOMPLETE: baseline inventory unavailable; preserve created files and restore manually",
       );
     this.validateUnstoredSources(change, target, checkpoint.unstoredSources);
-    this.validateProtectedAliases(change, target, this.liveAliasPaths());
+    this.validateProtectedAliases(change, target, aliases);
+    if (target.nlink > 1)
+      throw new Error(
+        `Conflict: ${change.path} aliases pre-existing content; later edits preserved`,
+      );
+    if (!aliases.get(`${target.dev}:${target.ino}`)?.includes(change.path))
+      throw new Error(
+        `Conflict: ${change.path}; filesystem identity changed; later edits preserved`,
+      );
   }
   private validateUnstoredSources(
     change: Change,
@@ -890,34 +914,46 @@ export class WorkspaceRewind {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       const filename = path.join(directory, entry.name);
       if (this.excluded(filename)) continue;
-      if (entry.isDirectory()) paths.push(...this.liveAliasPaths(filename));
-      else if (entry.isFile()) paths.push(path.relative(this.root, filename));
+      if (entry.isDirectory()) {
+        for (const relative of this.liveAliasPaths(filename))
+          paths.push(relative);
+      } else if (entry.isFile()) paths.push(path.relative(this.root, filename));
     }
     return paths;
+  }
+  /** One identity inventory per preview/preflight, shared by all removals. */
+  private removalAliases(changes: Change[]): Map<string, string[]> {
+    const aliases = new Map<string, string[]>();
+    if (!changes.some((change) => pendingChange(change) && !change.before))
+      return aliases;
+    for (const relative of this.liveAliasPaths()) {
+      const stat = this.protectedStat(relative);
+      if (!stat?.isFile()) continue;
+      const identity = `${stat.dev}:${stat.ino}`;
+      const paths = aliases.get(identity) ?? [];
+      paths.push(relative);
+      aliases.set(identity, paths);
+    }
+    return aliases;
   }
   private validateProtectedAliases(
     change: Change,
     target: fs.Stats,
-    protectedPaths: string[],
+    aliases: Map<string, string[]>,
   ): void {
-    for (const relative of protectedPaths) {
-      if (relative === change.path) continue;
-      try {
-        const protectedFile = this.protectedStat(relative);
-        if (!protectedFile) continue;
-        if (
-          target.dev === protectedFile.dev &&
-          target.ino === protectedFile.ino
-        )
-          throw new Error(
-            `Conflict: ${change.path} aliases pre-existing ${relative}; later edits preserved`,
-          );
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
-    }
+    const other = aliases
+      .get(`${target.dev}:${target.ino}`)
+      ?.find((relative) => relative !== change.path);
+    if (other)
+      throw new Error(
+        `Conflict: ${change.path} aliases pre-existing ${other}; later edits preserved`,
+      );
   }
-  private applyChange(change: Change, checkpoint: Checkpoint): void {
+  private applyChange(
+    change: Change,
+    checkpoint: Checkpoint,
+    aliases: Map<string, string[]>,
+  ): void {
     const filename = this.safe(change.path);
     const bytes = change.before?.hash
       ? this.readPrivate(this.material(change.before.hash))
@@ -938,9 +974,10 @@ export class WorkspaceRewind {
         if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
       }
     } else {
+      this.validateRemoval(change, checkpoint, aliases);
+      // Alias inventory work must precede the final path and content checks.
       this.validate(change);
-      this.validateRemoval(change, checkpoint);
-      fs.unlinkSync(filename);
+      fs.unlinkSync(this.safe(change.path));
     }
   }
   private replaceFile(source: string, destination: string): void {
@@ -967,13 +1004,16 @@ export class WorkspaceRewind {
         `Rewind partial. Completed paths: ${JSON.stringify(completed)}. Skipped paths: ${skipped.map((change) => change.path).join(", ")}; incomplete capture cannot be restored (${checkpoint.omitted ?? 0} additional paths omitted).`,
       );
   }
-  private preflightRestore(checkpoint: Checkpoint): Change[] {
+  private preflightRestore(
+    checkpoint: Checkpoint,
+    aliases: Map<string, string[]>,
+  ): Change[] {
     const pending = checkpoint.changes.filter(pendingChange);
     for (const change of pending) {
       this.validate(change);
       if (change.before) continue;
       try {
-        this.validateRemoval(change, checkpoint);
+        this.validateRemoval(change, checkpoint, aliases);
       } catch (error) {
         if (!String(error).includes("INCOMPLETE:")) throw error;
         change.removalReason = String(error);
@@ -1006,12 +1046,13 @@ export class WorkspaceRewind {
           .filter((change) => change.done)
           .map((change) => change.path),
       );
-      const pending = this.preflightRestore(checkpoint);
+      const aliases = this.removalAliases(checkpoint.changes);
+      const pending = this.preflightRestore(checkpoint, aliases);
       checkpoint.restoring = true;
       this.save();
       beforeMutation?.();
       for (const change of pending.filter(pendingChange)) {
-        this.applyChange(change, checkpoint);
+        this.applyChange(change, checkpoint, aliases);
         change.done = true;
         completed.push(change.path);
         this.save();

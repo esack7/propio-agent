@@ -51,6 +51,52 @@ describe("private workspace rewind", () => {
     normalize.mockRestore();
   });
 
+  test("created-file removal checks content after alias validation", () => {
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    write("created", "captured");
+    store.finish();
+    const id = store.preview().id;
+    const internals = store as unknown as {
+      validateProtectedAliases: (...args: unknown[]) => void;
+    };
+    const original = internals.validateProtectedAliases.bind(internals);
+    let calls = 0;
+    jest
+      .spyOn(internals, "validateProtectedAliases")
+      .mockImplementation((...args) => {
+        original(...args);
+        if (++calls === 2)
+          write("created", "later edit during apply alias check");
+      });
+    expect(() => store.restore(id)).toThrow("later edits preserved");
+    expect(fs.readFileSync(path.join(workspace, "created"), "utf8")).toBe(
+      "later edit during apply alias check",
+    );
+  });
+
+  test("many removals share one inventory per preview and restore", () => {
+    fs.mkdirSync(path.join(workspace, "node_modules"));
+    for (let i = 0; i < 300; i++) write(`node_modules/ignored-${i}`, "ignored");
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    for (let i = 0; i < 30; i++) write(`created-${i}`, "new");
+    store.finish();
+    const internals = store as unknown as {
+      liveAliasPaths: (directory?: string) => string[];
+    };
+    const walk = jest.spyOn(internals, "liveAliasPaths");
+    const preview = store.preview();
+    // Root and the ignored subtree, independent of the number of changes.
+    expect(walk).toHaveBeenCalledTimes(2);
+    walk.mockClear();
+    expect(store.restore(preview.id)).toHaveLength(30);
+    expect(walk).toHaveBeenCalledTimes(2);
+    expect(
+      fs.readFileSync(path.join(workspace, "node_modules/ignored-0"), "utf8"),
+    ).toBe("ignored");
+  });
+
   test("unchanged case siblings do not hide edits and edited siblings restore", () => {
     write("Foo", "upper");
     write("foo", "lower");
