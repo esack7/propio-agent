@@ -45,6 +45,46 @@ interface McpManagerOptions {
   clientVersion?: string;
 }
 
+function connectionOptions(
+  options: McpManagerOptions,
+  configPath: string,
+  config: McpConfigFile,
+  credentialStore: McpCredentialStore,
+): ConstructorParameters<typeof McpConnectionManager>[0] {
+  return {
+    config,
+    executionContexts: loadMcpExecutionContexts(
+      config,
+      configPath,
+      options.workspace ?? process.cwd(),
+    ),
+    oauth: {
+      owner: options.owner ?? "local",
+      store: credentialStore,
+      clientMetadata: {
+        redirect_uris: [],
+        client_name: "Propio",
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+      },
+    },
+    clientIdentity: {
+      name: options.clientName ?? "propio-agent",
+      version: options.clientVersion ?? "1.0.0",
+    },
+    connectTimeoutMs: options.connectTimeoutMs,
+    loginTimeoutMs: options.loginTimeoutMs,
+    persistConfig: (_updated, change) => {
+      updateMcpServerEnabledInFile(
+        configPath,
+        change.serverName,
+        change.enabled,
+      );
+    },
+  };
+}
+
 /** Propio configuration and executable-tool adapter. */
 export class McpManager extends McpConnectionManager {
   private readonly trusted = new Set<string>();
@@ -60,38 +100,7 @@ export class McpManager extends McpConnectionManager {
     const config = options.config ?? loadMcpConfig(configPath);
     const credentialStore =
       options.credentialStore ?? new FileMcpCredentialStore();
-    super({
-      config,
-      executionContexts: loadMcpExecutionContexts(
-        config,
-        configPath,
-        options.workspace ?? process.cwd(),
-      ),
-      oauth: {
-        owner: options.owner ?? "local",
-        store: credentialStore,
-        clientMetadata: {
-          redirect_uris: [],
-          client_name: "Propio",
-          grant_types: ["authorization_code", "refresh_token"],
-          response_types: ["code"],
-          token_endpoint_auth_method: "none",
-        },
-      },
-      clientIdentity: {
-        name: options.clientName ?? "propio-agent",
-        version: options.clientVersion ?? "1.0.0",
-      },
-      connectTimeoutMs: options.connectTimeoutMs,
-      loginTimeoutMs: options.loginTimeoutMs,
-      persistConfig: (_updated, change) => {
-        updateMcpServerEnabledInFile(
-          configPath,
-          change.serverName,
-          change.enabled,
-        );
-      },
-    });
+    super(connectionOptions(options, configPath, config, credentialStore));
     this.sourceRecords = structuredClone(options.sourceRecords ?? {});
     this.owner = options.owner ?? "local";
     this.trustStore =

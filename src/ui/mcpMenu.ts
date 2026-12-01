@@ -88,14 +88,10 @@ function renderConnectionDetail(
   }
 }
 
-function renderDetail(
-  ui: Pick<TerminalUi, "command" | "info" | "section">,
+function renderActivationDetail(
+  ui: Pick<TerminalUi, "info">,
   detail: McpServerDetail,
 ): void {
-  ui.section(`MCP Server: ${detail.name}`);
-  ui.info(
-    `State: ${detail.enabled ? "enabled" : "disabled"} / ${detail.status}`,
-  );
   if (detail.preferredEnabled !== undefined)
     ui.info(
       `Preference: ${detail.preferredEnabled ? "enabled" : "disabled"}; ${detail.trusted ? "trusted" : "inactive pending trust"}`,
@@ -112,6 +108,17 @@ function renderDetail(
   );
   if (detail.filters)
     ui.info(`Tool filters: ${JSON.stringify(detail.filters)}`);
+}
+
+function renderDetail(
+  ui: Pick<TerminalUi, "command" | "info" | "section">,
+  detail: McpServerDetail,
+): void {
+  ui.section(`MCP Server: ${detail.name}`);
+  ui.info(
+    `State: ${detail.enabled ? "enabled" : "disabled"} / ${detail.status}`,
+  );
+  renderActivationDetail(ui, detail);
   renderConnectionDetail(ui, detail);
 
   if (detail.instructions) {
@@ -293,6 +300,36 @@ async function handleMcpAuthorization(
   }
 }
 
+async function handleMcpTrust(
+  subcommand: string,
+  rest: string,
+  agent: McpAgent,
+  ui: McpUi,
+): Promise<void> {
+  const [name, choice] = rest.split(/\s+/);
+  try {
+    if (!name) throw new Error("Select a server");
+    if (subcommand === "untrust") {
+      await agent.untrustMcpServer(name);
+      ui.success("Project MCP trust revoked");
+    } else {
+      handleMcpGet(name, agent, ui);
+      if (choice !== "--once" && choice !== "--persist") {
+        ui.command(
+          "Review the effective operation above, then /mcp trust <server> --once or --persist",
+        );
+      } else {
+        await agent.trustMcpServer(name, choice === "--persist");
+        ui.success(
+          "Project MCP connection trusted; tool permissions still apply",
+        );
+      }
+    }
+  } catch (error) {
+    ui.error(error instanceof Error ? error.message : "MCP trust failed");
+  }
+}
+
 export async function handleMcpCommand(
   input: string,
   agent: McpAgent,
@@ -311,28 +348,7 @@ export async function handleMcpCommand(
   if (subcommand === "" || subcommand === "list") {
     renderSummaries(ui, agent.getMcpServerSummaries());
   } else if (subcommand === "trust" || subcommand === "untrust") {
-    const [name, choice] = rest.split(/\s+/);
-    try {
-      if (!name) throw new Error("Select a server");
-      if (subcommand === "untrust") {
-        await agent.untrustMcpServer(name);
-        ui.success("Project MCP trust revoked");
-      } else {
-        handleMcpGet(name, agent, ui);
-        if (choice !== "--once" && choice !== "--persist") {
-          ui.command(
-            "Review the effective operation above, then /mcp trust <server> --once or --persist",
-          );
-        } else {
-          await agent.trustMcpServer(name, choice === "--persist");
-          ui.success(
-            "Project MCP connection trusted; tool permissions still apply",
-          );
-        }
-      }
-    } catch (error) {
-      ui.error(error instanceof Error ? error.message : "MCP trust failed");
-    }
+    await handleMcpTrust(subcommand, rest, agent, ui);
   } else if (subcommand === "get") {
     handleMcpGet(rest, agent, ui);
   } else if (subcommand === "tools") {

@@ -3986,10 +3986,14 @@ export class Agent {
     return this.mcpManager.trustServer(name, persist);
   }
 
+  // CLI method is referenced through the menu Pick<Agent> adapter.
+  // fallow-ignore-next-line unused-class-member
   async untrustMcpServer(name: string): Promise<McpServerSummary> {
     return this.mcpManager.untrustServer(name);
   }
 
+  // CLI method is referenced through the menu Pick<Agent> adapter.
+  // fallow-ignore-next-line unused-class-member
   async reconnectMcpServer(name: string): Promise<McpServerSummary> {
     const summary = await this.mcpManager.reconnectServer(name);
     this.configurationOrigins.mcp = "runtime_change";
