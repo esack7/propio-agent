@@ -1383,17 +1383,24 @@ export class AgentRuntime {
       if (!raw || processed.has(call.id!)) continue;
       // Mark before invoking hooks: a throwing hook may already have charged a budget.
       processed.add(call.id!);
-      try {
-        const result =
-          this.dependencies.integrations?.processToolResult?.(raw) ?? raw;
-        if (result !== raw) {
-          this.contextManager.recordToolResults([result]);
-          this.dependencies.integrations?.onToolResultCommitted?.(result);
-        }
-      } catch (error) {
-        if (!preserveFailure) throw error;
-        // Cleanup must process siblings without replacing the original failure.
+      this.processToolOutcome(raw, preserveFailure);
+    }
+  }
+
+  private processToolOutcome(
+    raw: ArtifactToolResult,
+    preserveFailure: boolean,
+  ): void {
+    try {
+      const result =
+        this.dependencies.integrations?.processToolResult?.(raw) ?? raw;
+      if (result !== raw) {
+        this.contextManager.recordToolResults([result]);
+        this.dependencies.integrations?.onToolResultCommitted?.(result);
       }
+    } catch (error) {
+      if (!preserveFailure) throw error;
+      // Cleanup must process siblings without replacing the original failure.
     }
   }
 
