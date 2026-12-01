@@ -23,6 +23,17 @@ describe("project MCP sources", () => {
       userMcpPath: userPath,
     });
   }
+  it("does not select MCP for unrelated project settings", () => {
+    fs.mkdirSync(path.join(root, ".propio"), { recursive: true });
+    const projectSettingsPath = path.join(root, ".propio/settings.json");
+    fs.writeFileSync(projectSettingsPath, '{"runtime":{"maxIterations":7}}');
+    const options = { workspace: root, home: root, projectSettingsPath };
+    expect(loadConfigurationSnapshot(options).mcp).toBeUndefined();
+    fs.writeFileSync(projectSettingsPath, '{"mcp":{"mcpServers":{}}}');
+    expect(loadConfigurationSnapshot(options).mcp?.config.mcpServers).toEqual(
+      {},
+    );
+  });
   it("merges whole user entries and retains inactive project records", () => {
     const snapshot = load(
       {

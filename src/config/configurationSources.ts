@@ -226,7 +226,9 @@ export function loadConfigurationSnapshot(
   );
   return Object.freeze({
     ...snapshot,
-    ...(options.userMcpPath === undefined && input.project === undefined
+    ...(options.userMcpPath === undefined &&
+    (input.project?.data as Record<string, unknown> | undefined)?.mcp ===
+      undefined
       ? {}
       : {
           mcp: Object.freeze({
