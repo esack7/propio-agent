@@ -352,6 +352,28 @@ test.each(["guess", "same_batch", "changed", "removed"] as const)(
       });
       await manager.reconnectServer("fixture");
     };
+    const selectionResponse = (request: ChatRequest): ChatChunk => {
+      const result = request.messages
+        .flatMap((m) => m.toolResults ?? [])
+        .find((r) => r.toolCallId === "search");
+      const revision = String(result?.content).match(
+        /"revision":"([a-f0-9]+)"/,
+      )?.[1];
+      expect(revision).toBeDefined();
+      return {
+        delta: "",
+        toolCalls: [
+          {
+            id: "select",
+            function: {
+              name: MCP_DISCOVERY,
+              arguments: { name, revision },
+            },
+          },
+          ...(scenario === "same_batch" ? [invoke] : []),
+        ],
+      };
+    };
     const provider: LLMProvider = {
       name: "dispatch-fixture",
       getCapabilities: () => ({ contextWindowTokens: 128000 }),
@@ -361,26 +383,7 @@ test.each(["guess", "same_batch", "changed", "removed"] as const)(
         if (step === 1) {
           yield { delta: "", toolCalls: initialCalls() };
         } else if (step === 2 && scenario !== "guess") {
-          const result = request.messages
-            .flatMap((m) => m.toolResults ?? [])
-            .find((r) => r.toolCallId === "search");
-          const revision = String(result?.content).match(
-            /"revision":"([a-f0-9]+)"/,
-          )?.[1];
-          expect(revision).toBeDefined();
-          yield {
-            delta: "",
-            toolCalls: [
-              {
-                id: "select",
-                function: {
-                  name: MCP_DISCOVERY,
-                  arguments: { name, revision },
-                },
-              },
-              ...(scenario === "same_batch" ? [invoke] : []),
-            ],
-          };
+          yield selectionResponse(request);
         } else if (
           step === 3 &&
           (scenario === "changed" || scenario === "removed")
