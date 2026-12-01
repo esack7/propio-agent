@@ -176,6 +176,57 @@ describe("project activation", () => {
     }
   });
 
+  it("does not save or activate trust revoked during pre-connect validation", async () => {
+    const value = manager();
+    const trusting = value.trustServer("fixture", true);
+    const rejected = expect(trusting).rejects.toThrow("revoked");
+    await value.untrustServer("fixture");
+    await rejected;
+    expect(value.listTools()).toEqual([]);
+    expect(value.getServerSummaries()[0].trustRequired).toBe(true);
+    expect(fs.existsSync(path.join(root, "trust"))).toBe(false);
+    const restarted = manager();
+    await restarted.initialize();
+    expect(restarted.getServerSummaries()[0].trustRequired).toBe(true);
+  });
+
+  it("makes zero login requests when revoked during pre-connect validation", async () => {
+    let requests = 0;
+    const remote = http.createServer((_req, res) => {
+      requests++;
+      res.writeHead(401).end();
+    });
+    await new Promise<void>((resolve) =>
+      remote.listen(0, "127.0.0.1", resolve),
+    );
+    try {
+      const address = remote.address() as import("node:net").AddressInfo;
+      write({
+        transport: "streamable-http",
+        command: undefined,
+        args: undefined,
+        cwd: undefined,
+        enabled: false,
+        url: `http://127.0.0.1:${address.port}/mcp`,
+      });
+      const value = manager();
+      await value.trustServer("fixture");
+      const login = value.loginServer(
+        "fixture",
+        {} as never,
+        new AbortController().signal,
+      );
+      const rejected = expect(login).rejects.toThrow(/trust|revoked/);
+      await value.untrustServer("fixture");
+      await rejected;
+      expect(requests).toBe(0);
+      expect(value.listTools()).toEqual([]);
+    } finally {
+      remote.closeAllConnections();
+      await new Promise<void>((resolve) => remote.close(() => resolve()));
+    }
+  });
+
   it("retains persisted trust across a disabled restart", async () => {
     const first = manager();
     await first.trustServer("fixture", true);

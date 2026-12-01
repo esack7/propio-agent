@@ -61,6 +61,8 @@ describe("slashCommands", () => {
     expect(text).toContain("?");
     expect(text).toContain("/tools");
     expect(text).toContain("/mcp");
+    expect(text).toContain("/mcp trust");
+    expect(text).toContain("/mcp untrust");
     expect(text).toContain("/context");
     expect(text).toContain("/session list");
     expect(text).toContain("/session load <id>");
@@ -106,6 +108,8 @@ describe("slashCommands", () => {
 
     expect(commands).toContain("/context");
     expect(commands).toContain("/model");
+    expect(commands).toContain("/mcp trust");
+    expect(commands).toContain("/mcp untrust");
     expect(commands).toContain("/context prompt");
     expect(commands).toContain("/session load");
     expect(commands).not.toContain("?");

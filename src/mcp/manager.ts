@@ -106,6 +106,7 @@ export class McpManager extends McpConnectionManager {
   private initialization?: Promise<void>;
   private readonly projectLogins = new Map<string, Set<AbortController>>();
   private readonly trusted = new Set<string>();
+  private readonly revocations = new Map<string, number>();
   private readonly trustErrors = new Map<string, string>();
   private readonly owner: string;
   private readonly trustStore: McpTrustStore;
@@ -206,7 +207,10 @@ export class McpManager extends McpConnectionManager {
     const record = this.sourceRecords[name];
     if (record?.scope !== "project" || !record.identity)
       throw new Error("Select a project MCP server");
+    const generation = this.revocations.get(name) ?? 0;
     await this.revalidateTrust(name);
+    if (generation !== (this.revocations.get(name) ?? 0))
+      throw new McpAuthorizationError("Project MCP trust was revoked");
     if (persist) this.trustStore.set(this.owner, record.identity, true);
     this.trustErrors.delete(name);
     this.trusted.add(name);
@@ -217,6 +221,7 @@ export class McpManager extends McpConnectionManager {
     const record = this.sourceRecords[name];
     if (record?.scope !== "project" || !record.identity)
       throw new Error("Select a project MCP server");
+    this.revocations.set(name, (this.revocations.get(name) ?? 0) + 1);
     this.trusted.delete(name);
     this.projectLogins.get(name)?.forEach((controller) => controller.abort());
     const closing = this.activateServer(name, false);
@@ -263,8 +268,6 @@ export class McpManager extends McpConnectionManager {
       throw new McpAuthorizationError(
         "Project MCP definitions require trust before sign-in",
       );
-    await this.revalidateTrust(args[0]);
-    await this.beforeConnect(args[0]);
     if (this.sourceRecords[args[0]]?.scope !== "project")
       return super.loginServer(...args);
     const controller = new AbortController();
@@ -273,6 +276,10 @@ export class McpManager extends McpConnectionManager {
     controllers.add(controller);
     this.projectLogins.set(args[0], controllers);
     try {
+      await this.revalidateTrust(args[0]);
+      await this.beforeConnect(args[0]);
+      if (controller.signal.aborted || !this.trusted.has(args[0]))
+        throw new McpAuthorizationError("Project MCP trust was revoked");
       return await super.loginServer(
         args[0],
         args[1],

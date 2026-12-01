@@ -170,6 +170,11 @@ export const SLASH_COMMAND_GROUPS: ReadonlyArray<SlashCommandGroup> = [
       { command: "/mcp list", description: "list configured MCP servers" },
       { command: "/mcp get", description: "show one MCP server" },
       { command: "/mcp tools", description: "list discovered MCP tools" },
+      {
+        command: "/mcp trust",
+        description: "review and trust a project MCP server",
+      },
+      { command: "/mcp untrust", description: "revoke project MCP trust" },
       { command: "/mcp login", description: "sign in to one MCP server" },
       { command: "/mcp logout", description: "clear local MCP authorization" },
       { command: "/mcp reconnect", description: "reconnect one MCP server" },
