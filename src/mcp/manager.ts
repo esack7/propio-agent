@@ -219,24 +219,24 @@ export class McpManager extends McpConnectionManager {
   override getServerDetail(name: string) {
     const detail = super.getServerDetail(name);
     if (!detail) return detail;
-    const record = this.sourceRecords[name];
-    const definition = record?.definition;
+    const { definition, scope, workspace, origins, preferredEnabled } =
+      this.sourceRecords[name] ?? {};
     return {
       ...detail,
       url:
-        record?.scope === "project" &&
+        scope === "project" &&
         definition?.transport === "streamable-http"
           ? definition.url
           : detail.url,
       filters: definition?.tools,
       trusted: this.trusted.has(name),
-      workspace: record?.workspace,
+      workspace,
       cwd:
         definition?.transport !== "streamable-http"
           ? definition?.cwd
           : undefined,
-      origins: record?.origins,
-      preferredEnabled: record?.preferredEnabled,
+      origins,
+      preferredEnabled,
     };
   }
 
