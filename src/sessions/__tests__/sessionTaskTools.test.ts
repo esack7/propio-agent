@@ -146,6 +146,11 @@ it.each(["clear", "new account", "transfer"])(
   async (choice) => {
     const agent = createTestAgent(taskProvider("Private task"), {
       mcpConfig: { mcpServers: {} },
+      providerRuntimeOptions: {
+        openAiCredentialSource: () => ({
+          getAccessToken: async () => "fixture-token",
+        }),
+      },
       providersConfig: {
         default: "first",
         providers: ["first", "second"].map((name) => ({
