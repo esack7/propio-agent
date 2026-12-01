@@ -1405,29 +1405,21 @@ export class McpConnectionManager {
           signal,
         );
         if (initial) return initial;
-        if (!(await this.authorizePrompt?.(request, signal)))
-          return {
-            status: "denied",
-            content: "MCP prompt request denied by host policy",
-          };
-        const authorized = resourceRequestState(
-          runtime,
-          client,
-          generation,
-          signal,
-        );
-        if (authorized) return authorized;
-        if (name !== undefined) {
-          const listRequest = Object.freeze({
-            ...request,
-            operation: "list" as const,
-            name: undefined,
-            arguments: undefined,
-          });
-          if (!(await this.authorizePrompt?.(listRequest, signal)))
+        const requests = [request];
+        if (name !== undefined)
+          requests.push(
+            Object.freeze({
+              ...request,
+              operation: "list" as const,
+              name: undefined,
+              arguments: undefined,
+            }),
+          );
+        for (const authorization of requests) {
+          if (!(await this.authorizePrompt?.(authorization, signal)))
             return {
               status: "denied",
-              content: "MCP prompt listing denied by host policy",
+              content: "MCP prompt request denied by host policy",
             };
           const state = resourceRequestState(
             runtime,

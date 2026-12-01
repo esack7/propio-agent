@@ -22,20 +22,26 @@ const record = (text) => {
 let release;
 let invalidate;
 let notified = false;
+async function invalidateListing(cursor) {
+  if (!process.env.LATCH || cursor) return;
+  if (!invalidate)
+    await new Promise((resolve) => {
+      invalidate = resolve;
+    });
+  if (notified) return;
+  notified = true;
+  await server.notification({ method: "notifications/prompts/list_changed" });
+  invalidate();
+}
+
+function nextPage(cursor) {
+  return cursor && !process.env.REPEAT ? {} : { nextCursor: "next" };
+}
+
 if (!process.env.UNSUPPORTED) {
   server.setRequestHandler(ListPromptsRequestSchema, async ({ params }) => {
     record("list");
-    if (process.env.LATCH && !params?.cursor && !invalidate)
-      await new Promise((resolve) => {
-        invalidate = resolve;
-      });
-    if (process.env.LATCH && invalidate && !notified && !params?.cursor) {
-      notified = true;
-      await server.notification({
-        method: "notifications/prompts/list_changed",
-      });
-      invalidate();
-    }
+    await invalidateListing(params?.cursor);
     return {
       prompts: [
         {
@@ -43,7 +49,7 @@ if (!process.env.UNSUPPORTED) {
           arguments: [{ name: "topic", required: true }],
         },
       ],
-      ...(params?.cursor && !process.env.REPEAT ? {} : { nextCursor: "next" }),
+      ...nextPage(params?.cursor),
     };
   });
   server.setRequestHandler(GetPromptRequestSchema, async ({ params }) => {

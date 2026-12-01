@@ -249,6 +249,71 @@ test("CLI preserves JSON string whitespace, supports quoted names and requires e
   expect(agent.insertMcpResource).toHaveBeenCalledTimes(1);
 });
 
+async function assertRetainedPrompt(
+  agent: ReturnType<
+    typeof import("../../__tests__/testHelpers.js").createTestAgent
+  >,
+  requests: import("@propio-ai/providers").ChatRequest[],
+  topic: string,
+  receipt: string,
+  before: string,
+) {
+  const { replaySession } = await import("../../ui/replaySession.js");
+  const { TerminalUi } = await import("../../ui/terminal.js");
+  const { createTtyTestStream } =
+    await import("../../ui/__tests__/ttyTestStream.js");
+  const saved = agent.exportSession();
+  const stdout = createTtyTestStream(false, 80);
+  const ui = new TerminalUi({
+    interactive: false,
+    plain: true,
+    json: false,
+    stdout,
+    stderr: stdout,
+  });
+  replaySession(agent.getSessionEventLog()!.after(0), ui, {
+    showToolCalls: true,
+    showThinking: false,
+    showStatus: false,
+    showReasoningSummary: false,
+    showContextStats: false,
+    showPromptPlan: false,
+  });
+  expect(stdout.chunks.join("")).toContain(topic);
+  agent.importSession(saved);
+  await agent.streamChat({ text: "Explain the selected prompt" }, () => {});
+  const external = requests[0].messages.find((message) =>
+    message.content.includes(topic),
+  );
+  expect(external?.role).toBe("user");
+  expect(external?.content).toContain(
+    "External MCP prompt from test, name first. Added by the user",
+  );
+  expect(
+    requests[0].messages
+      .filter((message) => message.role === "system")
+      .some((message) => message.content.includes(topic)),
+  ).toBe(false);
+  expect(readFileSync(receipt, "utf8")).toBe(before);
+}
+
+function promptPolicyRules(mode: string, names: string[]) {
+  const denials: Record<string, string[]> = {
+    deny: names,
+    "list-denied": [names[0]],
+    "server-denied": ["mcp__test"],
+  };
+  return {
+    allow: ["allow", "list-denied"].includes(mode) ? names : [],
+    ask: [],
+    deny: denials[mode] ?? [],
+  };
+}
+
+function receiptContent(receipt: string): string {
+  return existsSync(receipt) ? readFileSync(receipt, "utf8") : "";
+}
+
 test.each([
   "ask",
   "allow",
@@ -261,26 +326,11 @@ test.each([
   async (mode) => {
     const { createTestAgent } = await import("../../__tests__/testHelpers.js");
     const { InMemoryPermissionStore } = await import("../../policy/index.js");
-    const { replaySession } = await import("../../ui/replaySession.js");
-    const { TerminalUi } = await import("../../ui/terminal.js");
-    const { createTtyTestStream } =
-      await import("../../ui/__tests__/ttyTestStream.js");
     const receipt = path.join(root, `agent-${sequence++}`);
     const directory = mkdtempSync(path.join(root, "session-"));
     const names = ["mcp__test__prompt_list", "mcp__test__prompt_get"];
     const store = new InMemoryPermissionStore({
-      owner: {
-        allow: mode === "allow" || mode === "list-denied" ? names : [],
-        ask: [],
-        deny:
-          mode === "deny"
-            ? names
-            : mode === "list-denied"
-              ? [names[0]]
-              : mode === "server-denied"
-                ? ["mcp__test"]
-                : [],
-      },
+      owner: promptPolicyRules(mode, names),
     });
     const rules = await store.load("owner");
     const requests: import("@propio-ai/providers").ChatRequest[] = [];
@@ -341,46 +391,11 @@ test.each([
       expect(
         (await agent.getMcpPrompt("test", "first", { topic })).status,
       ).toBe(allowed ? "success" : "denied");
-      const before = existsSync(receipt) ? readFileSync(receipt, "utf8") : "";
+      const before = receiptContent(receipt);
       if (!allowed) expect(before).toBe("");
       expect(agent.insertMcpResource()).toBe(allowed);
       if (allowed) {
-        const saved = agent.exportSession();
-        const stdout = createTtyTestStream(false, 80);
-        const ui = new TerminalUi({
-          interactive: false,
-          plain: true,
-          json: false,
-          stdout,
-          stderr: stdout,
-        });
-        replaySession(agent.getSessionEventLog()!.after(0), ui, {
-          showToolCalls: true,
-          showThinking: false,
-          showStatus: false,
-          showReasoningSummary: false,
-          showContextStats: false,
-          showPromptPlan: false,
-        });
-        expect(stdout.chunks.join("")).toContain(topic);
-        agent.importSession(saved);
-        await agent.streamChat(
-          { text: "Explain the selected prompt" },
-          () => {},
-        );
-        const external = requests[0].messages.find((message) =>
-          message.content.includes(topic),
-        );
-        expect(external?.role).toBe("user");
-        expect(external?.content).toContain(
-          "External MCP prompt from test, name first. Added by the user",
-        );
-        expect(
-          requests[0].messages
-            .filter((message) => message.role === "system")
-            .some((message) => message.content.includes(topic)),
-        ).toBe(false);
-        expect(readFileSync(receipt, "utf8")).toBe(before);
+        await assertRetainedPrompt(agent, requests, topic, receipt, before);
       }
       expect(await store.load("owner")).toEqual(rules);
       expect(

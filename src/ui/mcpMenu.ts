@@ -420,12 +420,7 @@ function renderContentPreview(content: string, ui: McpUi): void {
   );
 }
 
-async function handlePrompts(
-  command: string,
-  rest: string,
-  agent: McpAgent,
-  ui: McpUi,
-): Promise<void> {
+function parsePromptCommand(rest: string) {
   // Keep the JSON suffix verbatim, including whitespace inside string values.
   const match = rest
     .trim()
@@ -433,6 +428,16 @@ async function handlePrompts(
   const server = match?.[1];
   const rawName = match?.[2];
   const json = match?.[3];
+  return { server, rawName, json };
+}
+
+async function handlePrompts(
+  command: string,
+  rest: string,
+  agent: McpAgent,
+  ui: McpUi,
+): Promise<void> {
+  const { server, rawName, json } = parsePromptCommand(rest);
   if (!server || (command === "prompt" && !rawName)) {
     ui.error(
       "Usage: /mcp prompts <server>, /mcp prompt <server> <name> [arguments-json]",
