@@ -169,12 +169,10 @@ test("CLI previews escape controls and insertion requires an explicit command", 
   const messages: string[] = [];
   const insertMcpResource = jest.fn().mockReturnValue(true);
   const agent = {
-    readMcpResource: jest
-      .fn()
-      .mockResolvedValue({
-        status: "success",
-        content: "external\x1b[31m\u202e",
-      }),
+    readMcpResource: jest.fn().mockResolvedValue({
+      status: "success",
+      content: "external\x1b[31m\u202e",
+    }),
     insertMcpResource,
   };
   const ui = {
