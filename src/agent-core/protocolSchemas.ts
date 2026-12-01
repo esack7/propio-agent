@@ -1,3 +1,4 @@
+import { mcpContentSchema, mcpOutcomeSchema } from "./protocolJson.js";
 import { z } from "zod";
 const text = z.string();
 const count = z.number().int().nonnegative().safe();
@@ -113,6 +114,8 @@ const approval = z.strictObject({
 });
 const tool = { toolCallId: text, toolName: text, display: displaySchema };
 const result = {
+  mcp: mcpContentSchema.optional(),
+  mcpOutcome: mcpOutcomeSchema.optional(),
   ...tool,
   durationMs: number.nonnegative(),
   fullOutputPath: optionalText,

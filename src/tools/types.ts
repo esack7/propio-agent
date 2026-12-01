@@ -57,7 +57,11 @@ export type ToolExecutionOutcome =
   | {
       readonly kind: "mcp_call";
       readonly classification:
-        "succeeded" | "remote_error" | "timed_out" | "transport_error";
+        | "succeeded"
+        | "remote_error"
+        | "timed_out"
+        | "transport_error"
+        | "cancelled";
       readonly serverName: string;
       readonly remoteToolName: string;
       readonly timeoutMs: number;
@@ -70,6 +74,7 @@ export type ToolExecutionOutcome =
 export interface ToolExecutionResult {
   status: ToolExecutionStatus;
   content: string;
+  mcp?: import("./contentTypes.js").McpContentPayload;
   externalStorage?: {
     externalPath: string;
     externalSizeBytes: number;

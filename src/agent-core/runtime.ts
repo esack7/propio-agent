@@ -1923,6 +1923,11 @@ export class AgentRuntime {
       rawContent: result,
       status: execResult.status === "success" ? "success" : "error",
       externalStorage: execResult.externalStorage,
+      mcp: execResult.mcp,
+      mcpOutcome:
+        execResult.outcome?.kind === "mcp_call"
+          ? execResult.outcome
+          : undefined,
     };
     commit(raw);
     const failed = this.emitToolFinishedEvents(
@@ -2013,13 +2018,6 @@ export class AgentRuntime {
     before: ToolDisplay,
   ): boolean {
     const failed = execResult.status !== "success";
-    const resultMaterial =
-      this.dependencies.trace?.captureLevel === "full"
-        ? this.dependencies.trace.captureMaterial?.({
-            result,
-            execution: execResult,
-          })
-        : undefined;
     this.emitDiagnostic({
       type: "tool_execution_finished",
       provider: this.provider.name,
@@ -2047,8 +2045,38 @@ export class AgentRuntime {
       ),
       durationMs: this.toolRunMs.get(toolCallId) ?? 0,
       fullOutputPath: execResult.externalStorage?.externalPath,
+      mcp: execResult.mcp,
+      mcpOutcome:
+        execResult.outcome?.kind === "mcp_call"
+          ? execResult.outcome
+          : undefined,
     });
     this.toolRunMs.delete(toolCallId);
+    this.recordToolFinishedTrace(
+      toolName,
+      toolCallId,
+      result,
+      execResult,
+      iteration,
+    );
+    return failed;
+  }
+
+  private recordToolFinishedTrace(
+    toolName: string,
+    toolCallId: string,
+    result: string,
+    execResult: ToolExecutionResult,
+    iteration: number,
+  ): void {
+    const failed = execResult.status !== "success";
+    const resultMaterial =
+      this.dependencies.trace?.captureLevel === "full"
+        ? this.dependencies.trace.captureMaterial?.({
+            result,
+            execution: execResult,
+          })
+        : undefined;
     const operationId = this.toolOperationIds.get(toolCallId);
     this.dependencies.trace?.record(
       {
@@ -2078,7 +2106,6 @@ export class AgentRuntime {
       { durable: true },
     );
     this.toolOperationIds.delete(toolCallId);
-    return failed;
   }
 
   private async finalizeWithNoToolsResponse(

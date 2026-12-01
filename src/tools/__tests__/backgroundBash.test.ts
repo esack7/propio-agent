@@ -316,10 +316,12 @@ test("interruption during launch terminates the newly created group", async () =
     const group = trackShellProcessGroup(child, grace);
     gone = group.gone;
     const deadline = Date.now() + 5000;
-    while (!existsSync(pidFile) && Date.now() < deadline) {
+    while (pid <= 0 && Date.now() < deadline) {
+      // Shell redirection creates the file before echo writes the PID.
+      if (existsSync(pidFile)) pid = Number(readFileSync(pidFile, "utf8"));
+      if (pid > 0) break;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
     }
-    if (existsSync(pidFile)) pid = Number(readFileSync(pidFile, "utf8"));
     controller.abort();
     return group;
   });

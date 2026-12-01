@@ -1309,7 +1309,7 @@ try {
   failing path and no `outcome`, and the server is not called.
   A dispatched call includes an `mcp_call` outcome with its server and remote
   tool names, deadline, duration, and one of `succeeded`, `remote_error`,
-  `timed_out`, or `transport_error`. A normal response, including an MCP
+  `timed_out`, `transport_error`, or `cancelled`. A normal response, including an MCP
   `isError` response, has confirmed completion. SDK protocol rejections retain
   their numeric error code. Parse and unknown-method rejections are marked
   `not_started` with no side effect. Invalid-request, invalid-parameter, and
@@ -1317,10 +1317,33 @@ try {
   codes after execution. Timeout and transport failures also retain unknown
   completion and must not be interpreted as proof that the remote side effect did
   not happen. Text and
-  embedded resource text are retained; images/audio become MIME/size descriptions,
-  resource links and binary resources become URI descriptions, and structured
-  content is appended as formatted JSON. Raw media/SDK response objects are not
-  exposed. Empty successful results retain the CLI success message; remote and
+  embedded resource text are retained in the text projection; media and resource
+  links use descriptions. Results additionally include `mcp.blocks` with exact
+  text, image/audio base64 data, MIME types, embedded resource text/blob data and
+  resource URIs, plus `mcp.structuredContent` and `mcp.isError`. Links remain
+  references and are never fetched implicitly. `mcp.projection.losses` identifies
+  media descriptions, resource metadata loss and normalized text; `truncated`
+  and a `truncated` loss mark a capped projection. Consumers forwarding only
+  `content` should also forward this metadata to disclose conversion losses.
+  `resultLimitBytes` defaults to 8 MiB of serialized content/structured output;
+  an oversized response returns `status: "error"`, an empty typed payload and
+  `mcp.oversize` with measured and allowed bytes. Its outcome still records
+  confirmed remote completion and the remote error classification. The cap bounds
+  retention after SDK receipt, not transport allocation. Payloads deeper than 80
+  object/array levels return an explicit `mcp.rejected` depth-limit outcome and
+  `depth_limit` projection loss before session recording. `projectionLimitBytes`
+  defaults to the typed payload cap (8 MiB), so CLI output storage receives full
+  ordinary text results. Explicit smaller limits include a bounded truncation marker
+  in the model-facing text, including error prefixes within the byte budget.
+  Protocol-error diagnostics use the same projection cap and marker; truncated
+  failures also retain empty `mcp.blocks` and explicit truncation loss metadata.
+  `executeToolWithStatus(name, args, { signal })` supports cancellation: before
+  dispatch it records `not_started`; after dispatch completion remains `unknown`.
+  Cancellation never replays a request. These additive fields survive executable
+  tool adaptation, private session artifacts and numbered tool-result replay;
+  older sessions without them remain readable. Standard traces omit the typed
+  payload; private full capture follows existing capture/storage rules.
+  Empty successful results retain the CLI success message; remote and
   transport errors retain its error text format.
 - The connection deadline covers handshake and all discovery pages. The tool-call
   deadline defaults to the SDK's existing 60 seconds. Cleanup allows 500 ms before
@@ -1415,9 +1438,10 @@ an optional `executeWithStatus` preserves structured integration errors. There i
 no renderer in this contract. `createExecutableTool({ schema, invoke })` adapts a
 caller-owned integration to it. For example, a consumer of the public MCP API can
 build a schema from a `McpToolDescriptor` and delegate `invoke` to
-`manager.executeToolWithStatus(descriptor.name, args)`. Neither reusable API needs
-agent internals or imports the other. MCP cancellation remains governed by the
-MCP manager's deadlines and shutdown; the adapter does not add remote cancellation.
+`invoke: (args, context) => manager.executeToolWithStatus(descriptor.name, args, context)`.
+Neither reusable API needs agent internals or imports the other. Forward the execution
+context so cancellation reaches the MCP request; cancellation after dispatch reports
+unknown remote completion and never automatically replays the call.
 
 The same entry point exports `ToolDisplay`, a plain-JSON description of one
 tool call for a frontend to draw: a title and a body of kind `diff`, `command`,

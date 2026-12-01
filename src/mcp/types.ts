@@ -68,7 +68,11 @@ export interface McpToolDescriptor extends McpToolSummary {
 export interface McpCallOutcome {
   readonly kind: "mcp_call";
   readonly classification:
-    "succeeded" | "remote_error" | "timed_out" | "transport_error";
+    | "succeeded"
+    | "remote_error"
+    | "timed_out"
+    | "transport_error"
+    | "cancelled";
   readonly serverName: string;
   readonly remoteToolName: string;
   readonly timeoutMs: number;
@@ -78,7 +82,14 @@ export interface McpCallOutcome {
   readonly protocolErrorCode?: number;
 }
 
-/** Text representation; media are described rather than decoded. */
+export type {
+  McpJson,
+  McpContentBlock,
+  McpContentPayload,
+} from "../tools/contentTypes.js";
+import type { McpContentPayload } from "../tools/contentTypes.js";
+
+/** Text projection plus bounded typed MCP payload. */
 export interface McpToolResult {
   status:
     | "success"
@@ -88,6 +99,7 @@ export interface McpToolResult {
     | "error";
   content: string;
   outcome?: McpCallOutcome;
+  mcp?: McpContentPayload;
 }
 
 export interface McpExecutionContext {
@@ -107,6 +119,10 @@ export interface McpConnectionOptions {
   loginTimeoutMs?: number;
   /** Tool request deadline; default 60 seconds (SDK default). */
   callTimeoutMs?: number;
+  /** Maximum retained typed response JSON bytes; default 8 MiB. */
+  resultLimitBytes?: number;
+  /** Maximum text projection bytes; defaults to resultLimitBytes. */
+  projectionLimitBytes?: number;
   /** Grace before forcefully terminating the direct child; default 500 ms. */
   cleanupTimeoutMs?: number;
   /** Awaited before changing runtime state. Omit for in-memory changes only. */

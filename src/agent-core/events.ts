@@ -57,6 +57,8 @@ export type AgentVisibilityEvent =
       /** Time spent running the tool, not waiting for approval. */
       durationMs: number;
       fullOutputPath?: string;
+      mcp?: import("../tools/contentTypes.js").McpContentPayload;
+      mcpOutcome?: import("../tools/contentTypes.js").McpCallOutcome;
     }
   | {
       type: "tool_failed";
@@ -70,6 +72,8 @@ export type AgentVisibilityEvent =
       /** Time spent running the tool, not waiting for approval. */
       durationMs: number;
       fullOutputPath?: string;
+      mcp?: import("../tools/contentTypes.js").McpContentPayload;
+      mcpOutcome?: import("../tools/contentTypes.js").McpCallOutcome;
     }
   | {
       type: "reasoning_summary";
