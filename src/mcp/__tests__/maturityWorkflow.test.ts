@@ -79,7 +79,10 @@ test("compiled CLI wiring and clean installed consumer complete the MCP workflow
     [
       "install",
       "--offline",
-      "--ignore-scripts",
+      // The CLI requires os-lock's native addon for session persistence. Build
+      // optional dependencies as a normal supported CLI installation does.
+      "--ignore-scripts=false",
+      "--include=optional",
       "--no-audit",
       "--no-fund",
       path.join(root, packed[0].filename),
