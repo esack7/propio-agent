@@ -203,7 +203,7 @@ export class BashTool implements PresentedTool {
                 "Working directory for command execution. Defaults to the configured workspace. For throwaway scripts or temp files you create, use the path from # Scratchpad Directory when that section is present. Prefer python -c or node -e when a script file is unnecessary.",
             },
             env: {
-              type: "object",
+              type: ["object", "null"],
               description:
                 "Additional environment variables (merged with process.env)",
               additionalProperties: { type: "string" },
