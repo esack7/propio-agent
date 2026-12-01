@@ -81,6 +81,7 @@ export type ConversationRecoveryChange =
       entry: TurnEntry;
       artifacts: ArtifactRecord[];
       appendToToolEntry: boolean;
+      upsertToolResults?: boolean;
     }
   | {
       kind: "preamble_added";
@@ -550,7 +551,10 @@ export class ConversationManager {
 
     const newArtifacts: ArtifactRecord[] = [];
     for (const result of results) {
-      const artifactId = randomUUID();
+      const artifactId =
+        turn?.entries[turn.entries.length - 1]?.toolInvocations?.find(
+          (invocation) => invocation.toolCallId === result.toolCallId,
+        )?.artifactId ?? randomUUID();
       const mediaType = resolveMediaType(result);
       const size = contentSizeChars(result.rawContent);
 
@@ -620,14 +624,30 @@ export class ConversationManager {
 
     const previousEntry = turn.entries[turn.entries.length - 1];
     if (previousEntry?.kind === "tool") {
+      const replacing = new Set(results.map((result) => result.toolCallId));
+      const order = new Map(
+        turn.entries
+          .flatMap((entry) => entry.message.toolCalls ?? [])
+          .map((call, index) => [call.id, index]),
+      );
       previousEntry.message.toolResults = [
-        ...(previousEntry.message.toolResults ?? []),
+        ...(previousEntry.message.toolResults ?? []).filter(
+          (result) => !replacing.has(result.toolCallId),
+        ),
         ...toolResults,
-      ];
+      ].sort(
+        (a, b) =>
+          (order.get(a.toolCallId) ?? 0) - (order.get(b.toolCallId) ?? 0),
+      );
       previousEntry.toolInvocations = [
-        ...(previousEntry.toolInvocations ?? []),
+        ...(previousEntry.toolInvocations ?? []).filter(
+          (result) => !replacing.has(result.toolCallId),
+        ),
         ...invocations,
-      ];
+      ].sort(
+        (a, b) =>
+          (order.get(a.toolCallId) ?? 0) - (order.get(b.toolCallId) ?? 0),
+      );
       previousEntry.estimatedTokens = this.tokenEstimator.estimateMessages([
         previousEntry.message,
       ]);
@@ -644,6 +664,7 @@ export class ConversationManager {
           },
           artifacts: newArtifacts,
           appendToToolEntry: true,
+          upsertToolResults: true,
         });
       }
       return;

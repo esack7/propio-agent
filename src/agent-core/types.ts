@@ -156,7 +156,7 @@ export interface AgentIntegrations {
   onToolSuccess?(name: string, args: Record<string, unknown>): void;
   onToolBatch?(): void;
   processToolResult?(result: ArtifactToolResult): ArtifactToolResult;
-  /** Called after the result is in context, before the next tool is dispatched. */
+  /** Checkpoint a raw outcome immediately, and again if ordered output processing changes it. */
   onToolResultCommitted?(result: ArtifactToolResult): void;
 }
 

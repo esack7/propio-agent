@@ -79,6 +79,43 @@ function createJournalVerifier() {
 }
 
 describe("recovery journal state equivalence", () => {
+  it("upserts ordered previews after reversed raw completion without duplicating artifacts", () => {
+    const { context, checkpoint, cleanup } = createJournalVerifier();
+    try {
+      context.beginUserTurn("Read both");
+      context.commitAssistantResponse("", [
+        toolCall("first"),
+        toolCall("second"),
+      ]);
+      checkpoint();
+      for (const [id, content] of [
+        ["second", "raw second"],
+        ["first", "raw first"],
+        ["first", "preview first"],
+        ["second", "preview second"],
+      ]) {
+        context.recordToolResults([
+          {
+            toolCallId: id!,
+            toolName: "fixture_tool",
+            status: "success",
+            rawContent: content!,
+          },
+        ]);
+        checkpoint();
+      }
+      const state = context.getConversationState();
+      expect(state.artifacts).toHaveLength(2);
+      expect(
+        state.turns[0]!.entries.flatMap(
+          (entry) => entry.message.toolResults ?? [],
+        ).map((result) => result.toolCallId),
+      ).toEqual(["first", "second"]);
+    } finally {
+      cleanup();
+    }
+  });
+
   it("matches a full export after guidance, including a turn it reopens", () => {
     const { context, checkpoint, cleanup } = createJournalVerifier();
     try {

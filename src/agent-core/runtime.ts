@@ -151,6 +151,8 @@ export function formatOperatorGuidance(text: string): string {
   return `[The operator sent this while you were working. Take it into account and continue.]\n\n${text}`;
 }
 
+const MAX_CONCURRENT_TOOL_CALLS = 4;
+
 export class AgentRuntime {
   private static readonly MAX_EMPTY_TOOL_ONLY_STREAK = 3;
   private static readonly MAX_CONTEXT_RETRY_LEVEL = 3;
@@ -169,15 +171,14 @@ export class AgentRuntime {
   private currentToolScope: AgentToolScope | undefined;
   private readonly argumentValidator = new ToolArgumentValidator();
   private readonly toolOperationIds = new Map<string, string>();
-  /** Time each finished call spent running, until its event is emitted. */
   private readonly toolAdmissions = new Map<
     string,
     {
       admitted(): void;
-      awaiting(): void;
       beforeApproval(): Promise<void>;
     }
   >();
+  /** Time each finished call spent running, until its event is emitted. */
   private readonly toolRunMs = new Map<string, number>();
   private readonly toolArgumentFingerprintKey = randomBytes(32);
   constructor(private readonly dependencies: AgentRuntimeOptions) {}
@@ -1373,7 +1374,13 @@ export class AgentRuntime {
   ): Promise<void> {
     this.dependencies.integrations?.onToolBatch?.();
     this.turnPhase = "tool";
+    const controller = new AbortController();
+    const abort = () => controller.abort(options?.abortSignal?.reason);
+    options?.abortSignal?.addEventListener("abort", abort, { once: true });
+    if (options?.abortSignal?.aborted) abort();
+    const batchOptions = { ...options, abortSignal: controller.signal };
     const completed = new Set<string>();
+    const outcomes = new Map<string, ArtifactToolResult>();
     const active = new Set<Promise<void>>();
     const states = new Map<
       string,
@@ -1392,7 +1399,6 @@ export class AgentRuntime {
         ...(outcome ? { outcome } : {}),
       });
     };
-    for (const call of toolCallsToExecute) setState(call.id!, "queued");
     let failure: unknown;
     let stopped = false;
     const drain = async () => {
@@ -1405,39 +1411,44 @@ export class AgentRuntime {
         admit = resolve;
       });
       this.toolAdmissions.set(toolCall.id!, {
-        awaiting: () => setState(toolCall.id!, "awaiting-approval"),
         admitted: () => {
           setState(toolCall.id!, "running");
           admit();
         },
         beforeApproval: async () => {
-          setState(toolCall.id!, "awaiting-approval");
           await Promise.all(earlier);
+          this.throwIfAbortCancelled(controller.signal);
+          if (states.get(toolCall.id!) !== "awaiting-approval")
+            setState(toolCall.id!, "awaiting-approval");
         },
       });
       const task = this.processToolCall(
         toolCall,
         allowedTools,
         iteration,
-        options,
+        batchOptions,
         onToken,
         toolExecutionEvents,
-      )
-        .then((raw) => {
+        (raw) => {
           if (stopped) return;
-          const result =
-            this.dependencies.integrations?.processToolResult?.(raw) ?? raw;
-          this.contextManager.recordToolResults([result]);
+          outcomes.set(toolCall.id!, raw);
+          this.contextManager.recordToolResults([raw]);
           completed.add(toolCall.id!);
-          setState(
-            toolCall.id!,
-            "completed",
-            result.status === "success" ? "success" : "error",
-          );
-          this.dependencies.integrations?.onToolResultCommitted?.(result);
-        })
+          try {
+            this.dependencies.integrations?.onToolResultCommitted?.(raw);
+          } finally {
+            setState(
+              toolCall.id!,
+              "completed",
+              raw.status === "success" ? "success" : "error",
+            );
+          }
+        },
+      )
+        .then(() => {})
         .catch((error: unknown) => {
-          failure = error;
+          failure ??= error;
+          controller.abort(error);
           throw error;
         })
         .finally(() => {
@@ -1461,13 +1472,20 @@ export class AgentRuntime {
               : INTERRUPTED_PENDING_RESULT,
         };
         this.contextManager.recordToolResults([result]);
-        setState(
-          call.id!,
-          "completed",
-          states.get(call.id!) === "running" ? "interrupted" : "not_run",
-        );
+        const outcome =
+          states.get(call.id!) === "running" ? "interrupted" : "not_run";
+        completed.add(call.id!);
         this.interruptedToolCallIds.push(call.id!);
-        this.dependencies.integrations?.onToolResultCommitted?.(result);
+        try {
+          this.dependencies.integrations?.onToolResultCommitted?.(result);
+        } catch {
+          /* Keep settling other calls when checkpointing fails. */
+        }
+        try {
+          setState(call.id!, "completed", outcome);
+        } catch {
+          /* Observer failure must not strand siblings. */
+        }
       }
     };
     const canRunTogether = (toolCall: ChatToolCall) => {
@@ -1477,13 +1495,16 @@ export class AgentRuntime {
       return metadata?.readOnly === true && metadata.concurrencySafe === true;
     };
     const scheduleCall = async (toolCall: ChatToolCall) => {
-      this.throwIfAbortCancelled(options?.abortSignal);
+      if (failure) throw failure;
+      this.throwIfAbortCancelled(controller.signal);
       const parallel = canRunTogether(toolCall);
       if (!parallel) await drain();
-      while (active.size >= 4) await Promise.race(active);
-      this.throwIfAbortCancelled(options?.abortSignal);
+      while (active.size >= MAX_CONCURRENT_TOOL_CALLS)
+        await Promise.race(active);
+      if (failure) throw failure;
+      this.throwIfAbortCancelled(controller.signal);
       const { admitted, task } = launch(toolCall);
-      await this.awaitWithAbortSignal(admitted, options?.abortSignal);
+      await this.awaitWithAbortSignal(admitted, controller.signal);
       if (failure) throw failure;
       if (!parallel) await task;
     };
@@ -1493,13 +1514,36 @@ export class AgentRuntime {
       if (failure) throw failure;
     };
     try {
+      for (const call of toolCallsToExecute) setState(call.id!, "queued");
       await runScheduled();
+      // Raw outcomes are durable already; charge output budgets in request order.
+      for (const call of toolCallsToExecute) {
+        const raw = outcomes.get(call.id!)!;
+        const result =
+          this.dependencies.integrations?.processToolResult?.(raw) ?? raw;
+        if (result !== raw) {
+          this.contextManager.recordToolResults([result]);
+          this.dependencies.integrations?.onToolResultCommitted?.(result);
+        }
+      }
     } catch (error) {
       stopped = true;
-      if (options?.abortSignal?.aborted) {
+      controller.abort(error);
+      await Promise.allSettled(active);
+      // Cleanup must finish even when a trusted observer is the source of failure.
+      try {
         completeOutstanding();
+      } catch {
+        /* Preserve the original failure. */
       }
-      throw error;
+      throw failure ?? error;
+    } finally {
+      options?.abortSignal?.removeEventListener("abort", abort);
+      for (const call of toolCallsToExecute) {
+        this.toolAdmissions.delete(call.id!);
+        this.toolRunMs.delete(call.id!);
+        this.toolOperationIds.delete(call.id!);
+      }
     }
   }
 
@@ -1568,7 +1612,6 @@ export class AgentRuntime {
       });
       this.throwIfAbortCancelled(abortSignal);
     }
-    this.toolAdmissions.get(toolCallId)?.awaiting();
     const denied = await this.authorizeToolExecution(
       toolName,
       toolCallId,
@@ -1802,6 +1845,7 @@ export class AgentRuntime {
     options: AgentToolOptions | undefined,
     onToken: (token: string) => void,
     toolExecutionEvents: Array<{ name: string; failed: boolean }>,
+    commit: (result: ArtifactToolResult) => void,
   ): Promise<ArtifactToolResult> {
     this.throwIfAbortCancelled(options?.abortSignal);
 
@@ -1837,6 +1881,14 @@ export class AgentRuntime {
       options,
     );
     const result = execResult.content;
+    const raw: ArtifactToolResult = {
+      toolCallId,
+      toolName,
+      rawContent: result,
+      status: execResult.status === "success" ? "success" : "error",
+      externalStorage: execResult.externalStorage,
+    };
+    commit(raw);
     const failed = this.emitToolFinishedEvents(
       toolName,
       toolCallId,
@@ -1853,13 +1905,7 @@ export class AgentRuntime {
     }
     toolExecutionEvents.push({ name: toolName, failed });
 
-    return {
-      toolCallId,
-      toolName,
-      rawContent: result,
-      status: failed ? "error" : "success",
-      externalStorage: execResult.externalStorage,
-    };
+    return raw;
   }
 
   private emitToolStartedDiagnostics(

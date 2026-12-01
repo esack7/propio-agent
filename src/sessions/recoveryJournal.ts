@@ -142,6 +142,7 @@ function encodeChange(
         entry: persistEntry(change.entry),
         artifacts: change.artifacts.map(persistArtifact),
         appendToToolEntry: change.appendToToolEntry,
+        upsertToolResults: change.upsertToolResults,
       };
     case "preamble_added":
       return {
@@ -233,6 +234,22 @@ function lastTurn(
   return turn;
 }
 
+function mergeOrderedResults(
+  previous: unknown[],
+  incoming: unknown[],
+  order: Map<unknown, number>,
+): unknown[] {
+  const ids = new Set(incoming.map((value) => asObject(value).toolCallId));
+  return [
+    ...previous.filter((value) => !ids.has(asObject(value).toolCallId)),
+    ...incoming,
+  ].sort(
+    (a, b) =>
+      (order.get(asObject(a).toolCallId) ?? 0) -
+      (order.get(asObject(b).toolCallId) ?? 0),
+  );
+}
+
 function applyToolResults(
   snapshot: Record<string, unknown>,
   change: Record<string, unknown>,
@@ -247,15 +264,40 @@ function applyToolResults(
     if (previous.kind !== "tool")
       throw new Error("Recovery tool entry mismatch");
     const message = asObject(previous.message);
-    asArray(message.toolResults).push(
-      ...asArray(asObject(entry.message).toolResults),
-    );
-    asArray(previous.toolInvocations).push(...asArray(entry.toolInvocations));
+    if (change.upsertToolResults === true) {
+      const calls = entries.flatMap((value) =>
+        asArray(asObject(asObject(value).message).toolCalls ?? []),
+      );
+      const order = new Map(
+        calls.map((call, index) => [asObject(call).id, index]),
+      );
+      message.toolResults = mergeOrderedResults(
+        asArray(message.toolResults),
+        asArray(asObject(entry.message).toolResults),
+        order,
+      );
+      previous.toolInvocations = mergeOrderedResults(
+        asArray(previous.toolInvocations),
+        asArray(entry.toolInvocations),
+        order,
+      );
+    } else {
+      asArray(message.toolResults).push(
+        ...asArray(asObject(entry.message).toolResults),
+      );
+      asArray(previous.toolInvocations).push(...asArray(entry.toolInvocations));
+    }
     previous.estimatedTokens = entry.estimatedTokens;
   } else {
     entries.push(entry);
   }
-  asArray(context.artifacts).push(...asArray(change.artifacts));
+  context.artifacts = [
+    ...new Map(
+      [...asArray(context.artifacts), ...asArray(change.artifacts)].map(
+        (artifact) => [asObject(artifact).id, artifact],
+      ),
+    ).values(),
+  ];
 }
 
 function removeLastTurn(
