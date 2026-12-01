@@ -68,6 +68,41 @@ function isCatalogCallable(runtime: McpServerRuntime): boolean {
   );
 }
 
+function serverSummary(
+  name: string,
+  entry: McpServerConfigEntry,
+  runtime: McpServerRuntime | undefined,
+): McpServerSummary {
+  const enabled = runtime?.enabled ?? isMcpServerEnabled(entry);
+  return {
+    name,
+    enabled,
+    status: runtime?.status ?? (enabled ? "pending" : "disabled"),
+    toolCount: runtime?.catalogStale ? 0 : (runtime?.tools.length ?? 0),
+    ...(runtime?.lastError ? { lastError: runtime.lastError } : {}),
+  };
+}
+
+function callFailure(error: unknown, signal?: AbortSignal): McpFailureOutcome {
+  return signal?.aborted
+    ? {
+        classification: "cancelled",
+        completion: "unknown",
+        sideEffect: "unknown",
+      }
+    : classifyMcpCallError(error);
+}
+
+function callFailureMessage(
+  config: McpServerConfigEntry,
+  failure: McpFailureOutcome,
+  error: unknown,
+): string {
+  return failure.classification === "cancelled"
+    ? "MCP call cancelled; remote completion is unknown."
+    : connectionError(config, error);
+}
+
 function projectCallFailure(
   message: string,
   limitBytes: number,
@@ -826,21 +861,13 @@ export class McpConnectionManager {
         };
       return response;
     } catch (error) {
-      const failure = context.signal?.aborted
-        ? {
-            classification: "cancelled" as const,
-            completion: "unknown" as const,
-            sideEffect: "unknown" as const,
-          }
-        : classifyMcpCallError(error);
+      const failure = callFailure(error, context.signal);
       await this.invalidateFailedCall(runtime, connectionId, failure, error);
       return {
         ...projectCallFailure(
           formatToolCallError(
             toolName,
-            failure.classification === "cancelled"
-              ? "MCP call cancelled; remote completion is unknown."
-              : connectionError(runtime.config, error),
+            callFailureMessage(runtime.config, failure, error),
           ),
           this.projectionLimitBytes,
         ),
@@ -1071,18 +1098,9 @@ export class McpConnectionManager {
   }
 
   getServerSummaries(): ReadonlyArray<McpServerSummary> {
-    return Object.entries(this.config.mcpServers ?? {}).map(([name, entry]) => {
-      const runtime = this.runtimes.get(name);
-      return {
-        name,
-        enabled: runtime?.enabled ?? isMcpServerEnabled(entry),
-        status:
-          runtime?.status ??
-          (isMcpServerEnabled(entry) ? "pending" : "disabled"),
-        toolCount: runtime?.catalogStale ? 0 : (runtime?.tools.length ?? 0),
-        ...(runtime?.lastError ? { lastError: runtime.lastError } : {}),
-      };
-    });
+    return Object.entries(this.config.mcpServers ?? {}).map(([name, entry]) =>
+      serverSummary(name, entry, this.runtimes.get(name)),
+    );
   }
 
   getServerDetail(name: string): McpServerDetail | null {

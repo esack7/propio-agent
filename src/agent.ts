@@ -1384,21 +1384,8 @@ export class Agent {
     // requires current validation and a fresh policy decision before dispatch.
     for (;;) {
       const identity = this.mcpManager.getToolIdentity(name);
-      if (name.startsWith("mcp__") && identity === undefined)
-        return {
-          allowed: false,
-          actor: "application",
-          rule: "mcp_catalog",
-          reason: `Tool not available: ${name}`,
-        };
-      const invalid = this.mcpManager.validateToolArguments(name, args);
-      if (invalid)
-        return {
-          allowed: false,
-          actor: "application",
-          rule: "mcp_catalog",
-          reason: invalid.content,
-        };
+      const unavailable = this.checkMcpCatalogCall(name, args, identity);
+      if (unavailable) return unavailable;
       const decision = await this.authorizeCommandExecution(
         name,
         args,
@@ -1415,6 +1402,24 @@ export class Agent {
       )
         return decision;
     }
+  }
+
+  private checkMcpCatalogCall(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    identity: ReturnType<McpManager["getToolIdentity"]>,
+  ): AgentToolPolicyDecision | undefined {
+    const reason =
+      name.startsWith("mcp__") && identity === undefined
+        ? `Tool not available: ${name}`
+        : this.mcpManager.validateToolArguments(name, args)?.content;
+    if (reason === undefined) return undefined;
+    return {
+      allowed: false,
+      actor: "application",
+      rule: "mcp_catalog",
+      reason,
+    };
   }
 
   private async authorizeCommandExecution(
