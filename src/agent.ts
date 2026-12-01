@@ -1372,6 +1372,13 @@ export class Agent {
     // requires current validation and a fresh policy decision before dispatch.
     for (;;) {
       const identity = this.mcpManager.getToolIdentity(name);
+      if (name.startsWith("mcp__") && identity === undefined)
+        return {
+          allowed: false,
+          actor: "application",
+          rule: "mcp_catalog",
+          reason: `Tool not available: ${name}`,
+        };
       const invalid = this.mcpManager.validateToolArguments(name, args);
       if (invalid)
         return {

@@ -1,3 +1,20 @@
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ChatRequest, LLMProvider } from "@propio-ai/providers";
+import type { Agent } from "../../agent.js";
+import {
+  createTestAgent,
+  ToolCallMockProvider,
+  userSubmission,
+} from "../../__tests__/testHelpers.js";
+import {
+  InMemoryPermissionStore,
+  type ApprovalAnswer,
+  type ApprovalRequest,
+} from "../../policy/index.js";
+import { ToolArgumentValidator } from "../../tools/argumentValidation.js";
 import { jest } from "@jest/globals";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { McpConnectionManager } from "../connectionManager.js";
@@ -23,6 +40,8 @@ function deferred<T>() {
 }
 
 let manager: McpConnectionManager;
+let agent: Agent | undefined;
+let agentDirectory: string | undefined;
 beforeEach(() => {
   jest.spyOn(Client.prototype, "connect").mockResolvedValue();
   jest.spyOn(Client.prototype, "close").mockResolvedValue();
@@ -31,6 +50,10 @@ beforeEach(() => {
     .mockReturnValue({ tools: { listChanged: true } });
 });
 afterEach(async () => {
+  await agent?.close();
+  agent = undefined;
+  if (agentDirectory) rmSync(agentDirectory, { recursive: true, force: true });
+  agentDirectory = undefined;
   await manager?.close();
   jest.restoreAllMocks();
 });
@@ -59,7 +82,7 @@ function notification(index = 0) {
 it("atomically replaces filtered descriptors and validates the current schema", async () => {
   jest.spyOn(Client.prototype, "setNotificationHandler");
   const list = jest
-    .spyOn(Client.prototype, "listTools")
+    .spyOn(Client.prototype, "request")
     .mockResolvedValue({ tools: [tool("old"), tool("same")] });
   const call = jest
     .spyOn(Client.prototype, "callTool")
@@ -88,10 +111,10 @@ it("atomically replaces filtered descriptors and validates the current schema", 
 it("coalesces growing catalogs into one refresh and one follow-up", async () => {
   jest.spyOn(Client.prototype, "setNotificationHandler");
   const list = jest
-    .spyOn(Client.prototype, "listTools")
+    .spyOn(Client.prototype, "request")
     .mockResolvedValue({ tools: [tool("initial")] });
   await create().initialize();
-  const pending = deferred<Awaited<ReturnType<Client["listTools"]>>>();
+  const pending = deferred<Awaited<ReturnType<Client["request"]>>>();
   list.mockReturnValueOnce(pending.promise).mockResolvedValue({
     tools: Array.from({ length: 500 }, (_, i) => tool(`tool${i}`)),
   });
@@ -109,7 +132,7 @@ it.each(["cursor", "count", "bytes"])(
   async (mode) => {
     jest.spyOn(Client.prototype, "setNotificationHandler");
     const list = jest
-      .spyOn(Client.prototype, "listTools")
+      .spyOn(Client.prototype, "request")
       .mockResolvedValue({ tools: [tool("initial")] });
     await create({ catalogMaxTools: 2, catalogMaxBytes: 1000 }).initialize();
     if (mode === "cursor")
@@ -133,11 +156,11 @@ it.each(["cursor", "count", "bytes"])(
 it("ignores old generation handlers and late refresh replies", async () => {
   jest.spyOn(Client.prototype, "setNotificationHandler");
   const list = jest
-    .spyOn(Client.prototype, "listTools")
+    .spyOn(Client.prototype, "request")
     .mockResolvedValue({ tools: [tool("initial")] });
   await create().initialize();
   const oldNotify = notification();
-  const pending = deferred<Awaited<ReturnType<Client["listTools"]>>>();
+  const pending = deferred<Awaited<ReturnType<Client["request"]>>>();
   list.mockReturnValueOnce(pending.promise);
   oldNotify();
   list.mockResolvedValue({ tools: [tool("current")] });
@@ -154,7 +177,7 @@ it("ignores old generation handlers and late refresh replies", async () => {
 it("retains the dispatched revision while refreshing a call in flight", async () => {
   jest.spyOn(Client.prototype, "setNotificationHandler");
   const list = jest
-    .spyOn(Client.prototype, "listTools")
+    .spyOn(Client.prototype, "request")
     .mockResolvedValue({ tools: [tool("same")] });
   const pending = deferred<Awaited<ReturnType<Client["callTool"]>>>();
   jest.spyOn(Client.prototype, "callTool").mockReturnValue(pending.promise);
@@ -177,7 +200,7 @@ it("does not subscribe without negotiated list-change support", async () => {
     .spyOn(Client.prototype, "getServerCapabilities")
     .mockReturnValue({ tools: {} });
   const handlers = jest.spyOn(Client.prototype, "setNotificationHandler");
-  jest.spyOn(Client.prototype, "listTools").mockResolvedValue({ tools: [] });
+  jest.spyOn(Client.prototype, "request").mockResolvedValue({ tools: [] });
   await create().initialize();
   expect(
     handlers.mock.calls.filter(
@@ -190,7 +213,7 @@ it("does not subscribe without negotiated list-change support", async () => {
 
 it("bounds a nonresponsive page by the total catalog deadline", async () => {
   jest
-    .spyOn(Client.prototype, "listTools")
+    .spyOn(Client.prototype, "request")
     .mockImplementation(() => new Promise(() => {}));
   await create({ catalogTimeoutMs: 5 }).initialize();
   expect(manager.getServerSummaries()[0].status).toBe("failed");
@@ -200,7 +223,7 @@ it("bounds a nonresponsive page by the total catalog deadline", async () => {
 it("isolates a failed refresh from another server", async () => {
   jest.spyOn(Client.prototype, "setNotificationHandler");
   const list = jest
-    .spyOn(Client.prototype, "listTools")
+    .spyOn(Client.prototype, "request")
     .mockResolvedValue({ tools: [tool("same")] });
   await create({
     config: {
@@ -212,4 +235,390 @@ it("isolates a failed refresh from another server", async () => {
   await flush();
   expect(manager.listTools("docs")).toEqual([]);
   expect(manager.listTools("other")).toHaveLength(1);
+  jest.spyOn(Client.prototype, "callTool").mockResolvedValue({ content: [] });
+  expect(
+    (await manager.executeToolWithStatus("mcp__other__same", {})).status,
+  ).toBe("success");
+});
+
+it("records invalidation during initial discovery and blocks exposure until follow-up", async () => {
+  jest.spyOn(Client.prototype, "setNotificationHandler");
+  const first = deferred<Awaited<ReturnType<Client["listTools"]>>>();
+  const follow = deferred<Awaited<ReturnType<Client["listTools"]>>>();
+  const list = jest
+    .spyOn(Client.prototype, "request")
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(follow.promise);
+  const initialized = create().initialize();
+  await flush();
+  notification()();
+  first.resolve({ tools: [tool("removed")] });
+  await initialized;
+  expect(manager.listTools()).toEqual([]);
+  expect(
+    (await manager.executeToolWithStatus("mcp__docs__removed", {})).status,
+  ).toBe("tool_disabled");
+  follow.resolve({ tools: [tool("added")] });
+  await flush();
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(manager.listTools()[0].remoteToolName).toBe("added");
+});
+
+it("preserves per-tool unusable-schema behavior and reuses unchanged validation", async () => {
+  jest.spyOn(Client.prototype, "setNotificationHandler");
+  const tools = [
+    tool("good"),
+    {
+      ...tool("bad"),
+      inputSchema: { type: "object" as const, $schema: "unsupported" },
+    },
+  ];
+  jest.spyOn(Client.prototype, "request").mockResolvedValue({ tools });
+  jest.spyOn(Client.prototype, "callTool").mockResolvedValue({ content: [] });
+  await create().initialize();
+  expect(
+    (await manager.executeToolWithStatus("mcp__docs__bad", {})).status,
+  ).toBe("error");
+  const identity = manager.getToolIdentity("mcp__docs__good");
+  notification()();
+  await flush();
+  expect(manager.getToolIdentity("mcp__docs__good")).toBe(identity);
+  expect(
+    (await manager.executeToolWithStatus("mcp__docs__good", {})).status,
+  ).toBe("success");
+  expect(
+    (await manager.executeToolWithStatus("mcp__docs__bad", {})).status,
+  ).toBe("error");
+});
+
+it("pins output schemas across a refresh and preserves failure identity", async () => {
+  jest.spyOn(Client.prototype, "setNotificationHandler");
+  const list = jest.spyOn(Client.prototype, "request").mockResolvedValue({
+    tools: [
+      {
+        ...tool("same"),
+        outputSchema: { type: "object", required: ["old"] },
+      },
+    ],
+  });
+  const pending = deferred<Awaited<ReturnType<Client["callTool"]>>>();
+  const call = jest
+    .spyOn(Client.prototype, "callTool")
+    .mockReturnValueOnce(pending.promise);
+  await create().initialize();
+  const dispatched = manager.executeToolWithStatus("mcp__docs__same", {});
+  list.mockResolvedValue({
+    tools: [
+      { ...tool("same"), outputSchema: { type: "object", required: ["new"] } },
+    ],
+  });
+  notification()();
+  await flush();
+  pending.resolve({ content: [], structuredContent: { old: true } });
+  expect((await dispatched).status).toBe("success");
+  call.mockRejectedValue(new Error("rejected"));
+  expect(
+    (await manager.executeToolWithStatus("mcp__docs__same", {})).outcome,
+  ).toMatchObject({ connectionGeneration: 1, catalogRevision: 2 });
+});
+
+it.each(["notification", "reconnect"])(
+  "recovers a timed-out refresh by %s without replay",
+  async (recovery) => {
+    jest.spyOn(Client.prototype, "setNotificationHandler");
+    const list = jest
+      .spyOn(Client.prototype, "request")
+      .mockResolvedValue({ tools: [tool("same")] });
+    const pending = deferred<Awaited<ReturnType<Client["callTool"]>>>();
+    const call = jest
+      .spyOn(Client.prototype, "callTool")
+      .mockReturnValue(pending.promise);
+    await create({ catalogTimeoutMs: 5 }).initialize();
+    const dispatched = manager.executeToolWithStatus("mcp__docs__same", {});
+    list.mockImplementationOnce(() => new Promise(() => {}));
+    notification()();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(manager.listTools()).toEqual([]);
+    pending.resolve({ content: [] });
+    expect((await dispatched).status).toBe("success");
+    expect(call).toHaveBeenCalledTimes(1);
+    if (recovery === "notification") {
+      notification()();
+      await flush();
+    } else await manager.reconnectServer("docs");
+    expect(manager.listTools()).toHaveLength(1);
+  },
+);
+
+it("ignores a refresh reply after close", async () => {
+  jest.spyOn(Client.prototype, "setNotificationHandler");
+  const list = jest
+    .spyOn(Client.prototype, "request")
+    .mockResolvedValue({ tools: [tool("same")] });
+  await create().initialize();
+  const pending = deferred<Awaited<ReturnType<Client["listTools"]>>>();
+  list.mockReturnValueOnce(pending.promise);
+  notification()();
+  await manager.close();
+  pending.resolve({ tools: [tool("late")] });
+  await flush();
+  expect(manager.listTools()).toEqual([]);
+});
+
+function agentForCatalog(
+  provider: LLMProvider,
+  permissions?: ConstructorParameters<typeof Agent>[0]["permissions"],
+) {
+  agentDirectory = mkdtempSync(join(tmpdir(), "propio-catalog-agent-"));
+  agent = createTestAgent(provider, {
+    sessionsDir: agentDirectory,
+    mcpConfig: { mcpServers: { docs: { command: "unused" } } },
+    ...(permissions ? { permissions } : {}),
+  });
+  manager = (agent as unknown as { mcpManager: McpConnectionManager })
+    .mcpManager;
+  return agent;
+}
+
+it("captures current add/remove/change schemas at the Agent model boundary", async () => {
+  jest.spyOn(Client.prototype, "setNotificationHandler");
+  const list = jest
+    .spyOn(Client.prototype, "request")
+    .mockResolvedValue({ tools: [tool("old"), tool("same")] });
+  const requests: ChatRequest[] = [];
+  const active = agentForCatalog({
+    name: "catalog-model",
+    getCapabilities: () => ({ contextWindowTokens: 128000 }),
+    async *streamChat(request) {
+      requests.push(request);
+      yield { delta: "done" };
+    },
+  });
+  await manager.initialize();
+  await active.streamChat(userSubmission("first"), () => {});
+  const pending = deferred<Awaited<ReturnType<Client["listTools"]>>>();
+  list.mockReturnValueOnce(pending.promise);
+  notification()();
+  await active.streamChat(userSubmission("pending"), () => {});
+  expect(
+    requests[1].tools?.some((schema) =>
+      schema.function.name.startsWith("mcp__"),
+    ),
+  ).toBe(false);
+  pending.resolve({ tools: [tool("added"), tool("same", true)] });
+  await flush();
+  await active.streamChat(userSubmission("updated"), () => {});
+  const schemas = requests[2].tools?.filter((schema) =>
+    schema.function.name.startsWith("mcp__"),
+  );
+  expect(schemas?.map((schema) => schema.function.name)).toEqual([
+    "mcp__docs__added",
+    "mcp__docs__same",
+  ]);
+  expect(schemas?.[1].function.parameters).toMatchObject({
+    required: ["value"],
+  });
+});
+
+it.each(["schema", "remove", "deny"])(
+  "rechecks %s changes while Agent approval waits",
+  async (change) => {
+    jest.spyOn(Client.prototype, "setNotificationHandler");
+    const list = jest
+      .spyOn(Client.prototype, "request")
+      .mockResolvedValue({ tools: [tool("same")] });
+    const call = jest
+      .spyOn(Client.prototype, "callTool")
+      .mockResolvedValue({ content: [] });
+    const waiting = deferred<ApprovalRequest>();
+    const answer = deferred<ApprovalAnswer>();
+    const store = new InMemoryPermissionStore();
+    const active = agentForCatalog(
+      new ToolCallMockProvider("mcp__docs__same", {}),
+      {
+        owner: "catalog-owner",
+        store,
+        approvalChannel: {
+          request: async (request) => {
+            waiting.resolve(request);
+            return answer.promise;
+          },
+        },
+      },
+    );
+    await manager.initialize();
+    const turn = active.streamChat(userSubmission("invoke"), () => {});
+    const approval = await waiting.promise;
+    if (change === "deny")
+      await store.update("catalog-owner", (settings) => ({
+        ...settings,
+        deny: ["mcp__docs__same"],
+      }));
+    else {
+      list.mockResolvedValue({
+        tools: change === "remove" ? [] : [tool("same", true)],
+      });
+      notification()();
+      await flush();
+    }
+    answer.resolve({ requestId: approval.id, decision: "allow_once" });
+    await turn;
+    expect(call).not.toHaveBeenCalled();
+  },
+);
+
+it("does no eager validator compilation as catalogs grow or repeat", async () => {
+  jest.spyOn(Client.prototype, "setNotificationHandler");
+  const check = jest.spyOn(ToolArgumentValidator.prototype, "check");
+  const compile = jest.spyOn(Ajv2020.prototype, "compile");
+  const list = jest
+    .spyOn(Client.prototype, "request")
+    .mockResolvedValue({ tools: [] });
+  await create().initialize();
+  for (const count of [10, 100, 500, 500]) {
+    const checkedBeforeRefresh = check.mock.calls.length;
+    list.mockResolvedValue({
+      tools: Array.from({ length: count }, (_, i) => tool(`tool${i}`)),
+    });
+    notification()();
+    await flush();
+    expect(manager.listTools()).toHaveLength(count);
+    expect(check.mock.calls).toHaveLength(checkedBeforeRefresh);
+    for (const entry of manager.listTools()) {
+      expect(manager.validateToolArguments(entry.name, {})).toBeUndefined();
+    }
+    expect(compile).toHaveBeenCalledTimes(1);
+  }
+});
+
+it("validates a queued Agent call against the descriptor current after the first call", async () => {
+  jest.spyOn(Client.prototype, "setNotificationHandler");
+  const list = jest
+    .spyOn(Client.prototype, "request")
+    .mockResolvedValue({ tools: [tool("same")] });
+  const started = deferred<void>();
+  const pending = deferred<Awaited<ReturnType<Client["callTool"]>>>();
+  const call = jest
+    .spyOn(Client.prototype, "callTool")
+    .mockImplementation(() => {
+      started.resolve();
+      return pending.promise;
+    });
+  let requests = 0;
+  const active = agentForCatalog({
+    name: "queued-catalog-model",
+    getCapabilities: () => ({ contextWindowTokens: 128000 }),
+    async *streamChat() {
+      if (++requests === 1)
+        yield {
+          delta: "",
+          toolCalls: ["first", "queued"].map((id) => ({
+            id,
+            function: { name: "mcp__docs__same", arguments: {} },
+          })),
+        };
+      else yield { delta: "done" };
+    },
+  });
+  await manager.initialize();
+  const turn = active.streamChat(userSubmission("invoke twice"), () => {});
+  await started.promise;
+  list.mockResolvedValue({ tools: [tool("same", true)] });
+  notification()();
+  await flush();
+  pending.resolve({ content: [] });
+  await turn;
+  expect(call).toHaveBeenCalledTimes(1);
+});
+
+it("reuses adapters for unchanged tools across growing and repeated catalogs", async () => {
+  jest.spyOn(Client.prototype, "setNotificationHandler");
+  const list = jest
+    .spyOn(Client.prototype, "request")
+    .mockResolvedValue({ tools: [] });
+  const active = agentForCatalog({
+    name: "unused",
+    async *streamChat() {
+      yield { delta: "done" };
+    },
+  });
+  await manager.initialize();
+  const adapters = manager as unknown as {
+    getConnectedToolSchemas(): unknown[];
+    adapterCache: Map<string, { tool: unknown }>;
+  };
+  const observed = new Map<string, unknown>();
+  let created = 0;
+  for (const count of [10, 100, 500, 500]) {
+    list.mockResolvedValue({
+      tools: Array.from({ length: count }, (_, i) => tool(`tool${i}`)),
+    });
+    notification()();
+    expect(adapters.getConnectedToolSchemas()).toHaveLength(0);
+    await flush();
+    expect(adapters.getConnectedToolSchemas()).toHaveLength(count);
+    for (const [name, entry] of adapters.adapterCache) {
+      if (observed.has(name)) expect(entry.tool).toBe(observed.get(name));
+      else {
+        observed.set(name, entry.tool);
+        created++;
+      }
+    }
+    expect(created).toBe(count);
+  }
+});
+
+it("retains dispatched identity when reconnect discards a late call reply", async () => {
+  jest
+    .spyOn(Client.prototype, "request")
+    .mockResolvedValue({ tools: [tool("same")] });
+  const pending = deferred<Awaited<ReturnType<Client["callTool"]>>>();
+  const call = jest
+    .spyOn(Client.prototype, "callTool")
+    .mockReturnValue(pending.promise);
+  await create().initialize();
+  const dispatched = manager.executeToolWithStatus("mcp__docs__same", {});
+  await manager.reconnectServer("docs");
+  pending.resolve({ content: [{ type: "text", text: "late" }] });
+  expect(await dispatched).toMatchObject({
+    status: "error",
+    outcome: {
+      connectionGeneration: 1,
+      catalogRevision: 1,
+      completion: "unknown",
+    },
+  });
+  expect(call).toHaveBeenCalledTimes(1);
+});
+
+it("keeps in-flight output validation intact after rejecting a paginated candidate", async () => {
+  jest.spyOn(Client.prototype, "setNotificationHandler");
+  const list = jest
+    .spyOn(Client.prototype, "request")
+    .mockResolvedValue({
+      tools: [
+        {
+          ...tool("same"),
+          outputSchema: { type: "object", required: ["old"] },
+        },
+      ],
+    });
+  const pending = deferred<Awaited<ReturnType<Client["callTool"]>>>();
+  const call = jest
+    .spyOn(Client.prototype, "callTool")
+    .mockReturnValue(pending.promise);
+  await create().initialize();
+  const dispatched = manager.executeToolWithStatus("mcp__docs__same", {});
+  list.mockResolvedValue({
+    tools: [
+      { ...tool("same"), outputSchema: { type: "object", required: ["new"] } },
+    ],
+    nextCursor: "repeated",
+  });
+  notification()();
+  await flush();
+  expect(manager.listTools()).toEqual([]);
+  pending.resolve({ content: [], structuredContent: { old: true } });
+  expect((await dispatched).status).toBe("success");
+  expect(call).toHaveBeenCalledTimes(1);
 });

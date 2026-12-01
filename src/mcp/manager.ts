@@ -114,6 +114,10 @@ export class McpManager extends McpConnectionManager {
   private readonly credentialStore: McpCredentialStore;
   private readonly openBrowser?: (url: string) => Promise<void>;
   private catalogVersion?: string;
+  private readonly adapterCache = new Map<
+    string,
+    { identity: string; tool: McpExecutableTool }
+  >();
   private adapters = new Map<string, McpExecutableTool>();
   constructor(options: McpManagerOptions = {}) {
     const configPath = options.configPath ?? getMcpConfigPath();
@@ -348,22 +352,29 @@ export class McpManager extends McpConnectionManager {
     const tools = this.getServerSummaries()
       .filter((server) => server.enabled && server.status === "connected")
       .flatMap((server) => this.listTools(server.name))
-      .map(
-        (tool) =>
-          new McpExecutableTool({
-            serverName: tool.serverName,
-            remoteTool: {
-              name: tool.remoteToolName,
-              description: tool.description,
-              title: tool.title,
-              inputSchema: tool.inputSchema,
-            },
-            invoke: (args, context) =>
-              this.executeToolWithStatus(tool.name, args, context),
-            validateArguments: (args) =>
-              this.validateToolArguments(tool.name, args),
-          }),
-      );
+      .map((tool) => {
+        const identity = JSON.stringify(tool);
+        const cached = this.adapterCache.get(tool.name);
+        if (cached?.identity === identity) return cached.tool;
+        const adapter = new McpExecutableTool({
+          serverName: tool.serverName,
+          remoteTool: {
+            name: tool.remoteToolName,
+            description: tool.description,
+            title: tool.title,
+            inputSchema: tool.inputSchema,
+          },
+          invoke: (args, context) =>
+            this.executeToolWithStatus(tool.name, args, context),
+          validateArguments: (args) =>
+            this.validateToolArguments(tool.name, args),
+        });
+        this.adapterCache.set(tool.name, { identity, tool: adapter });
+        return adapter;
+      });
+    for (const name of this.adapterCache.keys()) {
+      if (!this.hasTool(name)) this.adapterCache.delete(name);
+    }
     this.adapters = new Map(tools.map((tool) => [tool.name, tool]));
     this.catalogVersion = version;
     return this.adapters;

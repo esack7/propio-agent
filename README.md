@@ -1290,14 +1290,18 @@ try {
   are serialized; applications own cross-process coordination.
 - **Stdio and Streamable HTTP tool listing/calling** are supported. SSE,
   resources APIs and prompts APIs are not supported. Negotiated tool-list change
-  notifications refresh descriptors atomically for the next model request. Failed
-  refreshes hide the affected catalog and block calls until refresh or reconnect.
+  notifications hide the affected catalog immediately, including during startup,
+  and publish refreshed descriptors atomically. Pending and failed refreshes block
+  new calls on that server; other servers remain usable.
   Bursts coalesce to one refresh and one pending follow-up. Catalog pagination
   defaults to 10,000 tools, 8 MiB serialized pages and the connection timeout;
   embedders can set `catalogMaxTools`, `catalogMaxBytes` and `catalogTimeoutMs`.
   Repeated cursors fail closed. Queued calls use current schemas; changed catalogs
   during approval require renewed policy review. Dispatched results retain their
-  `connectionGeneration` and `catalogRevision`; calls are never replayed. Public stdio connections use explicit
+  `connectionGeneration` and `catalogRevision`, including on failure; calls are never replayed.
+  Output validation and task requirements use the dispatched descriptor. Input
+  validators compile lazily per server and reuse unchanged schemas; an unusable
+  schema blocks only its tool. Unchanged adapters and approval identities are reused. Public stdio connections use explicit
   per-server `executionContexts` (absolute
   `cwd` and complete base `env`), with server `env` overrides applied last. Omitted
   contexts use `/` and an empty environment. This changes the previous ambient

@@ -68,20 +68,6 @@ function isCatalogCallable(runtime: McpServerRuntime): boolean {
   );
 }
 
-function validateCatalogSchemas(
-  tools: McpToolDescriptor[],
-): ToolArgumentValidator {
-  const validator = new ToolArgumentValidator({ draft07Fallback: false });
-  for (const tool of tools) {
-    // Missing required arguments are expected; unusable schemas reject the
-    // entire candidate revision before it becomes visible.
-    if (validator.check(tool.name, tool.inputSchema, {})?.status === "error") {
-      throw new Error("MCP catalog contains an unusable schema");
-    }
-  }
-  return validator;
-}
-
 function projectCallFailure(
   message: string,
   limitBytes: number,
@@ -201,7 +187,7 @@ function createInitialRuntime(
 function byteLimit(value: number | undefined, fallback: number): number {
   const limit = value ?? fallback;
   if (!Number.isSafeInteger(limit) || limit <= 0) {
-    throw new Error("MCP response byte limits must be positive safe integers");
+    throw new Error("MCP item and byte limits must be positive safe integers");
   }
   return limit;
 }
@@ -274,9 +260,6 @@ export class McpConnectionManager {
   private readonly cleanupTimeoutMs: number;
   private readonly persistConfig?: McpConnectionOptions["persistConfig"];
   // MCP defines 2020-12 as the default dialect, so there is no fallback.
-  private argumentValidator = new ToolArgumentValidator({
-    draft07Fallback: false,
-  });
   private startupPromise: Promise<void> | null = null;
   private closed = false;
   private readonly oauthAbort = new AbortController();
@@ -414,8 +397,9 @@ export class McpConnectionManager {
     runtime: McpServerRuntime,
     client: Client,
     generation: number,
-  ): void {
-    if (!client.getServerCapabilities()?.tools?.listChanged) return;
+  ): () => void {
+    if (!client.getServerCapabilities()?.tools?.listChanged) return () => {};
+    let starting = true;
     let running = false;
     let pending = false;
     const current = () =>
@@ -429,14 +413,12 @@ export class McpConnectionManager {
         try {
           const remoteTools = await this.listAllTools(client);
           const tools = this.createManagedTools(runtime.name, remoteTools);
-          const validator = validateCatalogSchemas(tools);
           if (!current()) return;
           runtime.remoteTools = remoteTools;
           runtime.tools = tools;
-          runtime.catalogStale = false;
+          runtime.catalogStale = pending;
           runtime.catalogRevision = (runtime.catalogRevision ?? 0) + 1;
           runtime.lastError = undefined;
-          this.argumentValidator = validator;
         } catch {
           if (!current()) return;
           runtime.catalogStale = true;
@@ -449,9 +431,17 @@ export class McpConnectionManager {
     };
     client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
       if (!current()) return;
-      if (running) pending = true;
+      runtime.catalogStale = true;
+      if (starting || running) pending = true;
       else void refresh();
     });
+    return () => {
+      starting = false;
+      if (pending && current()) {
+        runtime.catalogStale = true;
+        void refresh();
+      }
+    };
   }
 
   private createManagedTools(
@@ -678,12 +668,18 @@ export class McpConnectionManager {
       connectionId,
     );
 
+    let finishCatalogStartup = () => {};
     const startup = async (): Promise<{
       readonly instructions?: string;
       readonly remoteTools: McpSdkTool[];
       readonly tools: McpToolDescriptor[];
     }> => {
       await client.connect(transport);
+      if (this.closed || runtime.connectionId !== connectionId)
+        throw new Error("MCP connection replaced");
+      runtime.client = client;
+      runtime.transport = transport;
+      finishCatalogStartup = this.watchCatalog(runtime, client, connectionId);
       const remoteTools = await this.listAllTools(client);
       const tools = this.createManagedTools(name, remoteTools);
       return {
@@ -713,7 +709,7 @@ export class McpConnectionManager {
       runtime.catalogStale = false;
       runtime.catalogRevision = (runtime.catalogRevision ?? 0) + 1;
       runtime.status = "connected";
-      this.watchCatalog(runtime, client, connectionId);
+      finishCatalogStartup();
       runtime.lastError = undefined;
     } catch (error) {
       if (runtime.connectionId !== connectionId) {
@@ -790,8 +786,16 @@ export class McpConnectionManager {
 
     const connectionId = runtime.connectionId;
     const catalogRevision = runtime.catalogRevision;
+    const descriptor = runtime.remoteTools.find(
+      (tool) => tool.name === remoteToolName,
+    );
     const startedAt = performance.now();
     try {
+      if (descriptor?.execution?.taskSupport === "required")
+        throw new McpError(
+          ErrorCode.InvalidRequest,
+          "Tool requires task-based execution",
+        );
       const result = await runtime.client.callTool(
         {
           name: remoteToolName,
@@ -806,6 +810,7 @@ export class McpConnectionManager {
           ErrorCode.ConnectionClosed,
           "MCP connection replaced",
         );
+      this.validateOutput(runtime, toolName, descriptor, result);
       const response = this.toMcpToolResult(
         toolName,
         serverName,
@@ -842,6 +847,8 @@ export class McpConnectionManager {
         outcome: {
           kind: "mcp_call",
           ...failure,
+          connectionGeneration: connectionId,
+          catalogRevision,
           serverName,
           remoteToolName,
           timeoutMs: this.callTimeoutMs,
@@ -849,6 +856,33 @@ export class McpConnectionManager {
         },
       };
     }
+  }
+
+  /** Discovery never mutates SDK metadata; validate against the pinned descriptor. */
+  private validateOutput(
+    runtime: McpServerRuntime,
+    toolName: string,
+    descriptor: McpSdkTool | undefined,
+    result: Awaited<ReturnType<Client["callTool"]>>,
+  ): void {
+    if (!descriptor?.outputSchema) return;
+    if (!result.structuredContent && !result.isError)
+      throw new McpError(
+        ErrorCode.InvalidRequest,
+        "Tool output requires structured content",
+      );
+    if (
+      result.structuredContent &&
+      this.validatorFor(runtime).check(
+        toolName,
+        descriptor.outputSchema,
+        result.structuredContent,
+      )
+    )
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        "Structured content does not match the dispatched tool output schema",
+      );
   }
 
   private async invalidateFailedCall(
@@ -927,8 +961,9 @@ export class McpConnectionManager {
       return undefined;
     return JSON.stringify([
       runtime.connectionId,
-      runtime.catalogRevision,
-      name,
+      runtime.remoteTools.find(
+        (tool) => buildMcpToolName(runtime.name, tool.name) === name,
+      ),
     ]);
   }
 
@@ -946,8 +981,24 @@ export class McpConnectionManager {
   ): McpToolResult | undefined {
     const tool = this.getToolByName(name);
     if (!tool) return undefined;
-    const invalid = this.argumentValidator.check(name, tool.inputSchema, args);
+    const runtime = this.getRuntime(tool.serverName);
+    if (!isCatalogCallable(runtime))
+      return {
+        status: "tool_disabled",
+        content: `Tool not available: ${name}`,
+      };
+    const invalid = this.validatorFor(runtime).check(
+      name,
+      tool.inputSchema,
+      args,
+    );
     return invalid && { status: invalid.status, content: invalid.content };
+  }
+
+  private validatorFor(runtime: McpServerRuntime): ToolArgumentValidator {
+    return (runtime.argumentValidator ??= new ToolArgumentValidator({
+      draft07Fallback: false,
+    }));
   }
 
   private cancelledToolResult(name: string): McpToolResult {
@@ -1028,7 +1079,7 @@ export class McpConnectionManager {
         status:
           runtime?.status ??
           (isMcpServerEnabled(entry) ? "pending" : "disabled"),
-        toolCount: runtime?.tools.length ?? 0,
+        toolCount: runtime?.catalogStale ? 0 : (runtime?.tools.length ?? 0),
         ...(runtime?.lastError ? { lastError: runtime.lastError } : {}),
       };
     });
@@ -1048,7 +1099,7 @@ export class McpConnectionManager {
       ...transportDetail(config),
       ...(runtime.instructions ? { instructions: runtime.instructions } : {}),
       ...(runtime.lastError ? { lastError: runtime.lastError } : {}),
-      tools: structuredClone(runtime.tools),
+      tools: runtime.catalogStale ? [] : structuredClone(runtime.tools),
     };
   }
 

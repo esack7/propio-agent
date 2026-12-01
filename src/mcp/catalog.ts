@@ -1,5 +1,8 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import {
+  ListToolsResultSchema,
+  type Tool,
+} from "@modelcontextprotocol/sdk/types.js";
 
 /** One deadline covers every page, including servers that ignore cancellation. */
 export async function readToolCatalog(
@@ -14,10 +17,14 @@ export async function readToolCatalog(
     let cursor: string | undefined;
     let bytes = 0;
     do {
-      const page = await client.listTools(cursor ? { cursor } : undefined, {
-        signal: controller.signal,
-        timeout: limits.timeoutMs,
-      });
+      const page = await client.request(
+        { method: "tools/list", params: cursor ? { cursor } : undefined },
+        ListToolsResultSchema,
+        {
+          signal: controller.signal,
+          timeout: limits.timeoutMs,
+        },
+      );
       if (controller.signal.aborted)
         throw new Error("MCP catalog deadline exceeded");
       bytes += Buffer.byteLength(JSON.stringify(page));

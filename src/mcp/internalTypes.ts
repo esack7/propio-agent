@@ -1,3 +1,4 @@
+import type { ToolArgumentValidator } from "../tools/argumentValidation.js";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { Tool as McpSdkTool } from "@modelcontextprotocol/sdk/types.js";
@@ -13,6 +14,7 @@ export interface McpServerRuntime {
   enabled: boolean;
   status: McpServerStatus;
   connectionId: number;
+  argumentValidator?: ToolArgumentValidator;
   catalogRevision?: number;
   catalogStale?: boolean;
   lastError?: string;
