@@ -26,6 +26,3 @@ export type {
   ToolDisplay,
   ToolDisplayBody,
 } from "./display.js";
-
-export { createQuestionTool } from "./question.js";
-export type { QuestionChannel } from "./question.js";

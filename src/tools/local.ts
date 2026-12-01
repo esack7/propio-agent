@@ -9,3 +9,4 @@ export type {
 export { WebFetchTool } from "./webFetch.js";
 export type { WebFetchOptions } from "./webFetch.js";
 export { createQuestionTool } from "./question.js";
+export type { QuestionChannel } from "./question.js";

@@ -10,7 +10,8 @@ import {
 } from "../../__tests__/testHelpers.js";
 import { AgentSession } from "../session.js";
 import { InMemorySessionEventLog, parseProtocolEvent } from "../protocol.js";
-import { createQuestionTool, ToolRegistry } from "../../tools/core.js";
+import { ToolRegistry } from "../../tools/core.js";
+import { createQuestionTool } from "../../tools/local.js";
 
 function fixture(question = "Which environment?") {
   const log = new InMemorySessionEventLog();
