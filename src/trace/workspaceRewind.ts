@@ -846,7 +846,7 @@ export class WorkspaceRewind {
       const identityMatches = source.identity === `${target.dev}:${target.ino}`;
       if (identityMatches)
         throw new Error(
-          `Conflict: ${change.path} aliases pre-existing ${source.path}; later edits preserved`,
+          `INCOMPLETE: ${change.path} aliases pre-existing ${source.path} whose baseline content was not stored; preserve it and restore manually`,
         );
       const hashMatches = source.hash && source.hash === change.after?.hash;
       // Excluded content is never read. Disappearance during the capture
