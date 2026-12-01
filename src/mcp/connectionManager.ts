@@ -881,7 +881,7 @@ export class McpConnectionManager {
     )
       throw new McpError(
         ErrorCode.InvalidParams,
-        "Structured content does not match the dispatched tool output schema",
+        "Structured content does not match the tool's output schema",
       );
   }
 
