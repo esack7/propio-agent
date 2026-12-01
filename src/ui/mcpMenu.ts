@@ -71,6 +71,23 @@ function renderTools(
   }
 }
 
+function renderConnectionDetail(
+  ui: Pick<TerminalUi, "info">,
+  detail: McpServerDetail,
+): void {
+  if (detail.transport === "streamable-http")
+    ui.info(`Endpoint: ${detail.url}`);
+  else {
+    ui.info(`Command: ${detail.command}`);
+    ui.info(
+      `Args: ${detail.args.length > 0 ? detail.args.join(" ") : "(none)"}`,
+    );
+    ui.info(
+      `Env keys: ${detail.envKeys.length > 0 ? detail.envKeys.join(", ") : "(none)"}`,
+    );
+  }
+}
+
 function renderDetail(
   ui: Pick<TerminalUi, "command" | "info" | "section">,
   detail: McpServerDetail,
@@ -85,17 +102,7 @@ function renderDetail(
     );
   if (detail.origins?.length)
     ui.info(`Sources: ${detail.origins.join(" → ")} (last wins)`);
-  if (detail.transport === "streamable-http")
-    ui.info(`Endpoint: ${detail.url}`);
-  else {
-    ui.info(`Command: ${detail.command}`);
-    ui.info(
-      `Args: ${detail.args.length > 0 ? detail.args.join(" ") : "(none)"}`,
-    );
-    ui.info(
-      `Env keys: ${detail.envKeys.length > 0 ? detail.envKeys.join(", ") : "(none)"}`,
-    );
-  }
+  renderConnectionDetail(ui, detail);
 
   if (detail.instructions) {
     ui.info(`Instructions: ${detail.instructions}`);
@@ -193,6 +200,17 @@ async function handleMcpReconnect(
   }
 }
 
+function renderToggleResult(
+  summary: McpServerSummary,
+  enabling: boolean,
+  ui: McpUi,
+): void {
+  const label = enabling ? "Enabled" : "Disabled";
+  if (!enabling || summary.status === "connected")
+    ui.success(`${label} ${summary.name}: ${formatSummary(summary)}.`);
+  else ui.error(formatActionFailure(label, summary));
+}
+
 async function handleMcpEnableDisable(
   subcommand: "enable" | "disable",
   rest: string,
@@ -212,10 +230,7 @@ async function handleMcpEnableDisable(
       );
       return;
     }
-    const label = enabling ? "Enabled" : "Disabled";
-    if (!enabling || summary.status === "connected")
-      ui.success(`${label} ${summary.name}: ${formatSummary(summary)}.`);
-    else ui.error(formatActionFailure(label, summary));
+    renderToggleResult(summary, enabling, ui);
   } catch (error) {
     ui.error(
       error instanceof McpAuthorizationError
