@@ -167,34 +167,49 @@ export class WebFetchTool implements ExecutableTool {
         context.signal.throwIfAborted();
       }
       if ([301, 302, 303, 307, 308].includes(response.status)) {
-        await response.body?.cancel();
-        if (redirects >= this.maxRedirects) throw new Error("redirect_limit");
-        const location = response.headers.get("location");
-        if (!location) throw new Error("invalid_redirect");
-        url = destination(new URL(location, url).href);
-        context.signal?.throwIfAborted();
-        await context.beforeApproval?.();
-        if (!(await this.options.authorizeRedirect?.(url.href, context)))
-          throw new Error("redirect_denied");
+        url = await this.redirectDestination(response, url, redirects, context);
         continue;
       }
-      let content: string;
-      try {
-        content = await boundedBody(response, this.maxBytes);
-      } catch (error) {
-        await response.body?.cancel().catch(() => {});
-        throw error;
-      }
-      return {
-        status: "success",
-        content: JSON.stringify({
-          source: "external",
-          classification: "succeeded",
-          url: url.href,
-          status: response.status,
-          content,
-        }),
-      };
+      return this.responseResult(response, url);
     }
+  }
+  private async redirectDestination(
+    response: Response,
+    current: URL,
+    redirects: number,
+    context: ToolExecutionContext,
+  ): Promise<URL> {
+    await response.body?.cancel();
+    if (redirects >= this.maxRedirects) throw new Error("redirect_limit");
+    const location = response.headers.get("location");
+    if (!location) throw new Error("invalid_redirect");
+    const url = destination(new URL(location, current).href);
+    context.signal?.throwIfAborted();
+    await context.beforeApproval?.();
+    if (!(await this.options.authorizeRedirect?.(url.href, context)))
+      throw new Error("redirect_denied");
+    return url;
+  }
+  private async responseResult(
+    response: Response,
+    url: URL,
+  ): Promise<ToolExecutionResult> {
+    let content: string;
+    try {
+      content = await boundedBody(response, this.maxBytes);
+    } catch (error) {
+      await response.body?.cancel().catch(() => {});
+      throw error;
+    }
+    return {
+      status: "success",
+      content: JSON.stringify({
+        source: "external",
+        classification: "succeeded",
+        url: url.href,
+        status: response.status,
+        content,
+      }),
+    };
   }
 }
