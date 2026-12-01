@@ -518,9 +518,9 @@ export async function handleMcpCommand(
     handlers[command] = () => handleMcpTrust(command, rest, agent, ui);
   for (const command of ["login", "logout"])
     handlers[command] = () => handleMcpAuthorization(command, rest, agent, ui);
-  for (const command of ["enable", "disable"])
+  for (const command of ["enable", "disable"] as const)
     handlers[command] = () => handleMcpEnableDisable(command, rest, agent, ui);
-  const handler = Object.hasOwn(handlers, subcommand)
+  const handler = Object.prototype.hasOwnProperty.call(handlers, subcommand)
     ? handlers[subcommand]
     : undefined;
   if (handler) await handler();
