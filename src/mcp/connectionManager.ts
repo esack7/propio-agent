@@ -1417,11 +1417,39 @@ export class McpConnectionManager {
           signal,
         );
         if (authorized) return authorized;
+        if (name !== undefined) {
+          const listRequest = Object.freeze({
+            ...request,
+            operation: "list" as const,
+            name: undefined,
+            arguments: undefined,
+          });
+          if (!(await this.authorizePrompt?.(listRequest, signal)))
+            return {
+              status: "denied",
+              content: "MCP prompt listing denied by host policy",
+            };
+          const state = resourceRequestState(
+            runtime,
+            client,
+            generation,
+            signal,
+          );
+          if (state) return state;
+        }
         startDeadline();
         const result = await requestPrompts(client, request, signal, {
           ...this.catalogLimits,
           result: this.resultLimitBytes,
           projection: this.projectionLimitBytes,
+        }).catch(async (error: unknown) => {
+          await this.invalidateFailedCall(
+            runtime,
+            generation!,
+            callFailure(error, signal),
+            error,
+          );
+          throw error;
         });
         return (
           resourceRequestState(runtime, client, generation, signal) ??

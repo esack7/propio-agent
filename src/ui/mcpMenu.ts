@@ -380,10 +380,7 @@ async function previewResource(
     command === "read"
       ? await agent.readMcpResource(server, uri)
       : await agent.listMcpResources(server, command === "templates");
-  ui.info(
-    visibleText(result.content.slice(0, 16000)) +
-      (result.content.length > 16000 ? " [preview truncated]" : ""),
-  );
+  renderContentPreview(result.content, ui);
   if (command === "read" && result.status === "success")
     ui.info(
       "Use /mcp insert to add this retained external content to conversation context.",
@@ -394,11 +391,11 @@ function insertResourceContext(agent: McpAgent, ui: McpUi): void {
   try {
     ui.info(
       agent.insertMcpResource()
-        ? "Added retained external resource context (up to 16,000 characters; longer text is explicitly truncated)."
+        ? "Added retained external context (up to 16,000 characters; longer text is explicitly truncated)."
         : "Read a resource or retrieve a prompt before inserting context.",
     );
   } catch {
-    ui.error("MCP resource insertion unavailable.");
+    ui.error("MCP context insertion unavailable.");
   }
 }
 
@@ -429,17 +426,24 @@ async function handlePrompts(
   agent: McpAgent,
   ui: McpUi,
 ): Promise<void> {
-  const [server, name, ...json] = rest.trim().split(/\s+/);
-  if (!server || (command === "prompt" && !name)) {
+  // Keep the JSON suffix verbatim, including whitespace inside string values.
+  const match = rest
+    .trim()
+    .match(/^(\S+)(?:\s+("(?:[^"\\]|\\.)*"|\S+))?(?:\s+([\s\S]*))?$/);
+  const server = match?.[1];
+  const rawName = match?.[2];
+  const json = match?.[3];
+  if (!server || (command === "prompt" && !rawName)) {
     ui.error(
       "Usage: /mcp prompts <server>, /mcp prompt <server> <name> [arguments-json]",
     );
     return;
   }
   try {
-    const args: Record<string, string> = json.length
-      ? JSON.parse(json.join(" "))
-      : {};
+    const name: string | undefined = rawName?.startsWith('"')
+      ? JSON.parse(rawName)
+      : rawName;
+    const args: Record<string, string> = json ? JSON.parse(json) : {};
     const result =
       command === "prompts"
         ? await agent.listMcpPrompts(server)

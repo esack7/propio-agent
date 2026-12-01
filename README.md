@@ -2458,3 +2458,11 @@ and session formats need no migration.
 Use `/mcp prompts <server>` to list bounded pages and `/mcp prompt <server> <name> [arguments-json]` to retrieve a template, for example `/mcp prompt docs explain {"topic":"pagination"}`. Arguments must be strings; missing required arguments are reported before retrieval. The escaped preview is retained until `/mcp insert` explicitly adds it as attributed external user context. Remote roles remain data and grant no permissions or system authority. The existing 16,000-character insertion limit and typed session retention apply; saved content and replay never refetch the prompt.
 
 Public consumers use `listPrompts(server, context?)` and `getPrompt(server, name, arguments?, context?)`. Supply `authorizePrompt(request, signal)`; absent authorization denies requests. Capability, activation, generation and cancellation checks surround authorization. Listing uses the catalog item/byte/deadline bounds and retrieval uses result/projection bounds. Negotiated list-change notifications invalidate in-flight results. CLI permission identities are `mcp__<server>__prompt_list` and `mcp__<server>__prompt_get`; current server/capability denies still apply. No model prompt tool is exposed. Existing configurations and sessions need no migration.
+
+Prompt names containing spaces can be JSON quoted, for example
+`/mcp prompt docs "explain code" {"topic":"a  b"}`. The arguments JSON is parsed
+verbatim. Retrieval first authorizes both `prompt_get` and `prompt_list`, since
+required argument validation lists the catalog. Either denial prevents all requests.
+Prompt operation identities share the ordinary tool namespace: a remote tool named
+`prompt_get` or `prompt_list` shares that identity's permission rules. Use server
+or capability constraints when that distinction matters.
