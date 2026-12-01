@@ -654,18 +654,7 @@ export class McpConnectionManager {
             sideEffect: "unknown" as const,
           }
         : classifyMcpCallError(error);
-      if (
-        runtime.config.transport === "streamable-http" &&
-        failure.classification !== "remote_error" &&
-        runtime.connectionId === connectionId
-      ) {
-        runtime.connectionId++;
-        runtime.status = "failed";
-        runtime.lastError = connectionError(runtime.config, error);
-        runtime.tools = [];
-        runtime.remoteTools = [];
-        await this.disposeRuntimeConnection(runtime);
-      }
+      await this.invalidateFailedCall(runtime, connectionId, failure, error);
       return {
         status: "error",
         content: formatToolCallError(
@@ -681,6 +670,26 @@ export class McpConnectionManager {
           durationMs: performance.now() - startedAt,
         },
       };
+    }
+  }
+
+  private async invalidateFailedCall(
+    runtime: McpServerRuntime,
+    connectionId: number,
+    failure: McpFailureOutcome,
+    error: unknown,
+  ): Promise<void> {
+    if (
+      runtime.config.transport === "streamable-http" &&
+      failure.classification !== "remote_error" &&
+      runtime.connectionId === connectionId
+    ) {
+      runtime.connectionId++;
+      runtime.status = "failed";
+      runtime.lastError = connectionError(runtime.config, error);
+      runtime.tools = [];
+      runtime.remoteTools = [];
+      await this.disposeRuntimeConnection(runtime);
     }
   }
 
@@ -759,38 +768,46 @@ export class McpConnectionManager {
     return invalid && { status: invalid.status, content: invalid.content };
   }
 
+  private cancelledToolResult(name: string): McpToolResult {
+    const tool = this.getToolByName(name);
+    return {
+      status: "error",
+      content: "MCP call cancelled before dispatch.",
+      outcome: {
+        kind: "mcp_call",
+        classification: "cancelled",
+        serverName: tool?.serverName ?? "",
+        remoteToolName: tool?.remoteToolName ?? "",
+        timeoutMs: this.callTimeoutMs,
+        durationMs: 0,
+        completion: "not_started",
+        sideEffect: "none",
+      },
+    };
+  }
+
+  private isToolAvailable(tool: McpToolDescriptor): boolean {
+    const runtime = this.getRuntimeForTool(tool.name);
+    return Boolean(
+      runtime &&
+      runtime.enabled &&
+      runtime.status === "connected" &&
+      this.isToolSelected(tool.serverName, tool.remoteToolName),
+    );
+  }
+
   async executeToolWithStatus(
     name: string,
     args: Record<string, unknown>,
     context: { signal?: AbortSignal } = {},
   ): Promise<McpToolResult> {
-    if (context.signal?.aborted)
-      return {
-        status: "error",
-        content: "MCP call cancelled before dispatch.",
-        outcome: {
-          kind: "mcp_call",
-          classification: "cancelled",
-          serverName: this.getToolByName(name)?.serverName ?? "",
-          remoteToolName: this.getToolByName(name)?.remoteToolName ?? "",
-          timeoutMs: this.callTimeoutMs,
-          durationMs: 0,
-          completion: "not_started",
-          sideEffect: "none",
-        },
-      };
+    if (context.signal?.aborted) return this.cancelledToolResult(name);
     const tool = this.getToolByName(name);
     if (!tool) {
       return { status: "tool_not_found", content: `Tool not found: ${name}` };
     }
 
-    const runtime = this.getRuntimeForTool(name);
-    if (
-      !runtime ||
-      !runtime.enabled ||
-      runtime.status !== "connected" ||
-      !this.isToolSelected(tool.serverName, tool.remoteToolName)
-    ) {
+    if (!this.isToolAvailable(tool)) {
       return {
         status: "tool_disabled",
         content: `Tool not available: ${name}`,

@@ -2018,13 +2018,6 @@ export class AgentRuntime {
     before: ToolDisplay,
   ): boolean {
     const failed = execResult.status !== "success";
-    const resultMaterial =
-      this.dependencies.trace?.captureLevel === "full"
-        ? this.dependencies.trace.captureMaterial?.({
-            result,
-            execution: execResult,
-          })
-        : undefined;
     this.emitDiagnostic({
       type: "tool_execution_finished",
       provider: this.provider.name,
@@ -2059,6 +2052,31 @@ export class AgentRuntime {
           : undefined,
     });
     this.toolRunMs.delete(toolCallId);
+    this.recordToolFinishedTrace(
+      toolName,
+      toolCallId,
+      result,
+      execResult,
+      iteration,
+    );
+    return failed;
+  }
+
+  private recordToolFinishedTrace(
+    toolName: string,
+    toolCallId: string,
+    result: string,
+    execResult: ToolExecutionResult,
+    iteration: number,
+  ): void {
+    const failed = execResult.status !== "success";
+    const resultMaterial =
+      this.dependencies.trace?.captureLevel === "full"
+        ? this.dependencies.trace.captureMaterial?.({
+            result,
+            execution: execResult,
+          })
+        : undefined;
     const operationId = this.toolOperationIds.get(toolCallId);
     this.dependencies.trace?.record(
       {
@@ -2088,7 +2106,6 @@ export class AgentRuntime {
       { durable: true },
     );
     this.toolOperationIds.delete(toolCallId);
-    return failed;
   }
 
   private async finalizeWithNoToolsResponse(
