@@ -88,7 +88,7 @@ function renderConnectionDetail(
   }
 }
 
-function renderActivationDetail(
+function renderTrustDetail(
   ui: Pick<TerminalUi, "info">,
   detail: McpServerDetail,
 ): void {
@@ -102,6 +102,13 @@ function renderActivationDetail(
     ui.info(
       `Workspace: ${detail.workspace}; trust: ${detail.trusted ? "granted" : "required"}`,
     );
+}
+
+function renderActivationDetail(
+  ui: Pick<TerminalUi, "info">,
+  detail: McpServerDetail,
+): void {
+  renderTrustDetail(ui, detail);
   if (detail.cwd) ui.info(`Cwd: ${detail.cwd}`);
   ui.info(
     "Environment: runtime allowlist plus configured overrides (values hidden)",
