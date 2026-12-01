@@ -85,6 +85,21 @@ function connectionOptions(
   };
 }
 
+function sourceDetail(record: McpSourceRecord | undefined) {
+  if (!record) return {};
+  const { definition, scope, workspace, origins, preferredEnabled } = record;
+  return {
+    ...(scope === "project" && definition.transport === "streamable-http"
+      ? { url: definition.url }
+      : {}),
+    filters: definition.tools,
+    workspace,
+    cwd: definition.transport !== "streamable-http" ? definition.cwd : undefined,
+    origins,
+    preferredEnabled,
+  };
+}
+
 /** Propio configuration and executable-tool adapter. */
 export class McpManager extends McpConnectionManager {
   private readonly trusted = new Set<string>();
@@ -219,23 +234,10 @@ export class McpManager extends McpConnectionManager {
   override getServerDetail(name: string) {
     const detail = super.getServerDetail(name);
     if (!detail) return detail;
-    const { definition, scope, workspace, origins, preferredEnabled } =
-      this.sourceRecords[name] ?? {};
     return {
       ...detail,
-      url:
-        scope === "project" && definition?.transport === "streamable-http"
-          ? definition.url
-          : detail.url,
-      filters: definition?.tools,
+      ...sourceDetail(this.sourceRecords[name]),
       trusted: this.trusted.has(name),
-      workspace,
-      cwd:
-        definition?.transport !== "streamable-http"
-          ? definition?.cwd
-          : undefined,
-      origins,
-      preferredEnabled,
     };
   }
 
