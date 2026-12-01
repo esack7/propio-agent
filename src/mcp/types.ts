@@ -118,6 +118,10 @@ export interface McpExecutionContext {
 
 export interface McpConnectionOptions {
   /** Absolute cwd and complete environment per stdio server; defaults to / and empty env. */
+  authorizeResource?: (
+    request: import("./resources.js").McpResourceRequest,
+    signal: AbortSignal,
+  ) => boolean | Promise<boolean>;
   executionContexts?: Readonly<Record<string, McpExecutionContext>>;
   oauth?: import("./oauth.js").McpOAuthOptions;
   config: McpConfigFile;

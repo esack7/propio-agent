@@ -171,6 +171,10 @@ type McpAgent = Pick<
   | "getMcpServerSummaries"
   | "getMcpServerDetail"
   | "listMcpTools"
+  | "listMcpResources"
+  | "readMcpResource"
+  | "insertMcpResource"
+  | "selectMcpResourceServer"
   | "reconnectMcpServer"
   | "trustMcpServer"
   | "untrustMcpServer"
@@ -363,6 +367,52 @@ async function handleMcpTrust(
   }
 }
 
+async function handleResources(
+  command: string,
+  rest: string,
+  agent: McpAgent,
+  ui: McpUi,
+): Promise<void> {
+  if (command === "insert") {
+    ui.info(
+      agent.insertMcpResource()
+        ? "Added retained external resource context."
+        : "Read a resource before inserting context.",
+    );
+    return;
+  }
+  const [server, ...parts] = rest.trim().split(/\s+/);
+  if (!server || (command === "read" && !parts.length)) {
+    ui.error(
+      "Usage: /mcp resources|templates|select-resources <server>, /mcp read <server> <uri>, /mcp insert",
+    );
+    return;
+  }
+  try {
+    if (command === "select-resources") {
+      agent.selectMcpResourceServer(server);
+      ui.info(
+        "Resource tools selected; each operation still requires permission.",
+      );
+      return;
+    }
+    const result =
+      command === "read"
+        ? await agent.readMcpResource(server, parts.join(" "))
+        : await agent.listMcpResources(server, command === "templates");
+    ui.info(
+      visibleText(result.content.slice(0, 16000)) +
+        (result.content.length > 16000 ? " [preview truncated]" : ""),
+    );
+    if (command === "read" && result.status === "success")
+      ui.info(
+        "Use /mcp insert to add this retained resource to conversation context.",
+      );
+  } catch {
+    ui.error("MCP resource operation unavailable.");
+  }
+}
+
 export async function handleMcpCommand(
   input: string,
   agent: McpAgent,
@@ -380,6 +430,12 @@ export async function handleMcpCommand(
 
   if (subcommand === "" || subcommand === "list") {
     renderSummaries(ui, agent.getMcpServerSummaries());
+  } else if (
+    ["resources", "templates", "read", "insert", "select-resources"].includes(
+      subcommand,
+    )
+  ) {
+    await handleResources(subcommand, rest, agent, ui);
   } else if (subcommand === "trust" || subcommand === "untrust") {
     await handleMcpTrust(subcommand, rest, agent, ui);
   } else if (subcommand === "get") {
@@ -397,7 +453,7 @@ export async function handleMcpCommand(
       `Unknown /mcp subcommand: "${subcommand}${rest ? ` ${rest}` : ""}"`,
     );
     ui.command(
-      "Usage: /mcp [trust <server> [--once | --persist] | untrust <server> | list | get <server> | tools [server] | reconnect <server> | enable <server> | disable <server> | login <server> | logout <server>]",
+      "Usage: /mcp [resources <server> | templates <server> | read <server> <uri> | insert | select-resources <server> | trust <server> [--once | --persist] | untrust <server> | list | get <server> | tools [server] | reconnect <server> | enable <server> | disable <server> | login <server> | logout <server>]",
     );
   }
   ui.command("");

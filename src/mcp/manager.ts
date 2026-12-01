@@ -31,6 +31,7 @@ export function isMcpLoginActive(): boolean {
 }
 
 interface McpManagerOptions {
+  authorizeResource?: import("./types.js").McpConnectionOptions["authorizeResource"];
   owner?: string;
   trustStore?: McpTrustStore;
   sourceRecords?: Record<string, McpSourceRecord>;
@@ -53,6 +54,7 @@ function connectionOptions(
 ): ConstructorParameters<typeof McpConnectionManager>[0] {
   return {
     config,
+    authorizeResource: options.authorizeResource,
     executionContexts: loadMcpExecutionContexts(
       config,
       configPath,

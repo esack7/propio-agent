@@ -1288,8 +1288,8 @@ try {
   resolves with the disabled shutdown state; the saved preference is retained and
   no connection is restarted. Enable/disable writes
   are serialized; applications own cross-process coordination.
-- **Stdio and Streamable HTTP tool listing/calling** are supported. SSE,
-  resources APIs and prompts APIs are not supported. Negotiated tool-list change
+- **Stdio and Streamable HTTP tool listing/calling** are supported. SSE and prompts APIs are not supported. Resource listing, templates and explicit
+  reads are supported through the scoped resource APIs described below. Negotiated tool-list change
   notifications hide the affected catalog immediately, including during startup,
   and publish refreshed descriptors atomically. Pending and failed refreshes block
   new calls on that server; other servers remain usable.
@@ -2405,3 +2405,37 @@ migration; private enable/disable preferences from the inactive preview reset
 because the definition identity format changed. Saved tool permission rules
 match server aliases, so an existing user allow rule also applies to a trusted
 project server with the same alias.
+
+### MCP resources
+
+Use `/mcp resources <server>` and `/mcp templates <server>` to list all bounded
+pages of resources and URI templates. `/mcp read <server> <concrete-uri>` sends
+that URI only to the selected, activated server. Resolve template variables
+explicitly before reading. The host never opens a resource URI from disk or HTTP.
+Unsupported servers and denied operations make no resource request.
+
+Reads show an escaped preview (16,000 characters). `/mcp insert` explicitly adds
+the last successful read as attributed external context; it does not read again.
+Typed resource text/blob bytes, MIME types, URIs and projection losses survive
+session saving and replay. Listing notifications invalidate in-flight metadata;
+list again for current metadata. They never update previously inserted content.
+Resource subscriptions and automatic content refresh are not supported.
+
+`/mcp select-resources <server>` explicitly exposes resource listing/read tools to
+the model for that activated server. Selection grants no execution permission.
+Resource operations have distinct permission identities `mcp__<server>__resource_list`,
+`mcp__<server>__resource_templates` and `mcp__<server>__resource_read` (using ordinary
+MCP name normalization). Server and capability deny constraints still apply.
+Tool filters do not authorize resources.
+
+Public consumers use `listResources(server, context?)`,
+`listResourceTemplates(server, context?)`, `readResource(server, uri, context?)`,
+and optionally `selectResourceServer(server, selected?)`. Supply
+`authorizeResource(request, signal)` on `McpConnectionManager`; without this
+callback resource requests are denied. The callback belongs to that manager's
+owner/policy and receives the selected server, operation, URI and actor. Capability,
+activation, cancellation and generation checks surround authorization. Results
+carry structured `success`, `denied`, `unavailable`, `cancelled` or `error` status,
+text projection and optional typed `mcp` payload. Catalog count/byte/deadline
+limits bound listings; result/projection limits apply to reads. Existing config
+and session formats need no migration.

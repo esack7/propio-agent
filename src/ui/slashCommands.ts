@@ -171,6 +171,23 @@ export const SLASH_COMMAND_GROUPS: ReadonlyArray<SlashCommandGroup> = [
       { command: "/mcp get", description: "show one MCP server" },
       { command: "/mcp tools", description: "list discovered MCP tools" },
       {
+        command: "/mcp resources",
+        description: "list resources on a selected server",
+      },
+      { command: "/mcp templates", description: "list resource URI templates" },
+      {
+        command: "/mcp read",
+        description: "preview a concrete server resource URI",
+      },
+      {
+        command: "/mcp insert",
+        description: "insert the retained resource as external context",
+      },
+      {
+        command: "/mcp select-resources",
+        description: "select a server for model resource tools",
+      },
+      {
         command: "/mcp trust",
         description: "review and trust a project MCP server",
       },
