@@ -418,8 +418,12 @@ export class WorkspaceRewind {
     for (const state of Object.values(this.baseline ?? {})) retain(state);
     for (const checkpoint of this.index.checkpoints)
       if (!removed.has(checkpoint)) this.retainCheckpoint(checkpoint, retain);
+    return this.materialSize(live);
+  }
+
+  private materialSize(hashes: Iterable<string>): number {
     let bytes = 0;
-    for (const hash of live) {
+    for (const hash of hashes) {
       const filename = this.material(hash);
       if (fs.existsSync(filename)) bytes += fs.lstatSync(filename).size;
     }
