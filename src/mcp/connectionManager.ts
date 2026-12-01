@@ -1241,7 +1241,7 @@ export class McpConnectionManager {
       return;
     }
     const runtime = this.runtimes.get(serverName);
-    if (!resourceClient(runtime))
+    if (!runtime || !resourceClient(runtime))
       throw new Error("MCP resources unavailable for selected server");
     for (const operation of ["resource_list", "resource_read"]) {
       if (
