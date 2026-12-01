@@ -279,6 +279,7 @@ export class McpManager extends McpConnectionManager {
   }
 
   async loginCliServer(name: string): Promise<McpServerSummary> {
+    await this.beforeConnect(name);
     this.assertHttpServer(name);
     if (!process.stdin.isTTY)
       throw new McpAuthorizationError(
