@@ -28,6 +28,7 @@ import { parseCliArgs } from "./cli/args.js";
 import { getPackageVersion } from "./packageVersion.js";
 import { maybeRunSandboxDelegation } from "./sandboxDelegation.js";
 import {
+  rewindCaptureEnabled,
   type RuntimeConfig,
   type RuntimeConfigOrigins,
 } from "./config/runtimeConfig.js";
@@ -1561,12 +1562,13 @@ async function createInitializedAgent(
   });
   const agent = new agentModule.Agent({
     sessionsDir,
-    rewindDirectory:
-      runtimeConfig.rewind &&
-      (shouldUseInteractiveMode(parsedArgs, Boolean(process.env.CI)) ||
-        configurationSnapshot.origins.rewind.scope !== "default")
-        ? path.join(sessionsDir, "rewind")
-        : undefined,
+    rewindDirectory: rewindCaptureEnabled(
+      runtimeConfig.rewind,
+      shouldUseInteractiveMode(parsedArgs, Boolean(process.env.CI)),
+      configurationSnapshot.origins.rewind.scope,
+    )
+      ? path.join(sessionsDir, "rewind")
+      : undefined,
     rewindWorkspace: configurationSnapshot.workspace,
     configurationSnapshot,
     providersConfig,

@@ -1,3 +1,22 @@
+import { InMemoryPermissionStore } from "../../policy/index.js";
+import { resolveProjectConfig } from "../../config/projectConfig.js";
+import { rewindCaptureEnabled } from "../../config/runtimeConfig.js";
+import { Agent } from "../../agent.js";
+import { handleInteractiveSubmission } from "../../index.js";
+import {
+  createTestAgent,
+  ToolCallMockProvider,
+  userSubmission,
+  createMockWriteStream,
+} from "../../__tests__/testHelpers.js";
+import { TerminalUi } from "../../ui/terminal.js";
+import { createAbortStateController } from "../../ui/abortState.js";
+import {
+  createTtyInputStream,
+  withKeypressEvents,
+} from "../../ui/__tests__/ttyTestStream.js";
+import { createPlainSubmission } from "../../ui/input/promptSubmission.js";
+import type { PromptComposer } from "../../ui/promptComposer.js";
 import { execFileSync } from "node:child_process";
 import { jest } from "@jest/globals";
 import * as fs from "node:fs";
@@ -306,4 +325,365 @@ describe("private workspace rewind", () => {
       "private",
     );
   });
+  test("many small baseline files leave room for persisted changes and later capture", () => {
+    for (let i = 0; i < 100; i++) write(`file-${i}`, String(i).padEnd(30, "x"));
+    const config = {
+      ...options(),
+      limits: { bytes: 2000, file: 100, turns: 10 },
+    };
+    const store = WorkspaceRewind.open(config);
+    store.begin();
+    write("file-0", "changed");
+    store.finish();
+    const resumed = WorkspaceRewind.open(config);
+    resumed.restore(resumed.preview().id);
+    expect(fs.readFileSync(path.join(workspace, "file-0"), "utf8")).toBe(
+      "0".padEnd(30, "x"),
+    );
+    resumed.begin();
+    write("file-0", "next");
+    resumed.finish();
+    resumed.restore(resumed.preview().id);
+    expect(fs.readFileSync(path.join(workspace, "file-0"), "utf8")).toBe(
+      "0".padEnd(30, "x"),
+    );
+  });
+  test.each([false, true])(
+    "incomplete restores finalize without pinning: mixed=%s",
+    (mixed) => {
+      write("large", "123456");
+      if (mixed) write("a", "old");
+      const store = WorkspaceRewind.open({
+        ...options(),
+        limits: { bytes: 10000, file: 5, turns: 1 },
+      });
+      for (let i = 0; i < 3; i++) {
+        store.begin();
+        write("large", `65432${i}`);
+        if (mixed) write("a", `new${i}`);
+        store.finish();
+        expect(() => store.restore(store.preview().id)).toThrow(
+          "Rewind partial",
+        );
+        expect(() => store.preview()).toThrow("No captured");
+        if (mixed)
+          expect(fs.readFileSync(path.join(workspace, "a"), "utf8")).toBe(
+            "old",
+          );
+      }
+    },
+  );
+  test("successful capture clears transient failure labels including after resume", () => {
+    write("a", "old");
+    const store = WorkspaceRewind.open(options());
+    store.captureFailed(new Error("transient"));
+    store.begin();
+    write("a", "new");
+    store.finish();
+    expect(
+      WorkspaceRewind.open(options()).preview().lines.join("\n"),
+    ).not.toContain("latest turn capture failed");
+    expect(() =>
+      WorkspaceRewind.open({ ...options(), session: "other" }).preview(),
+    ).toThrow("No captured");
+  });
+  test("workspace I/O failure after one replacement permits resumed retry", () => {
+    write("a", "old");
+    write("b", "old");
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    write("a", "new");
+    write("b", "new");
+    store.finish();
+    const id = store.preview().id;
+    const target = store as unknown as {
+      replaceFile(source: string, destination: string): void;
+    };
+    const replace = target.replaceFile.bind(store);
+    jest
+      .spyOn(target, "replaceFile")
+      .mockImplementation((source, destination) => {
+        if (path.basename(destination) === "b")
+          throw Object.assign(new Error("injected rename I/O failure"), {
+            code: "EIO",
+          });
+        replace(source, destination);
+      });
+    expect(() => store.restore(id)).toThrow('Completed paths: ["a"]');
+    const resumed = WorkspaceRewind.open(options());
+    resumed.restore(id);
+    expect(fs.readFileSync(path.join(workspace, "b"), "utf8")).toBe("old");
+  });
+
+  test("byte pressure evicts old checkpoints and reclaims only unreferenced shared bytes", () => {
+    write("a", "a".repeat(800));
+    write("b", "a".repeat(800));
+    const store = WorkspaceRewind.open({
+      ...options(),
+      limits: { bytes: 5000, file: 1000, turns: 10 },
+    });
+    store.begin();
+    write("a", "b".repeat(800));
+    store.finish();
+    const first = store.preview().id;
+    store.begin();
+    write("b", "b".repeat(800));
+    store.finish();
+    store.begin();
+    write("a", "c".repeat(800));
+    store.finish();
+    store.begin();
+    write("a", "d".repeat(800));
+    store.finish();
+    store.begin();
+    write("a", "e".repeat(800));
+    store.finish();
+    expect(() => store.restore(first)).toThrow("Stale");
+    store.restore(store.preview().id);
+    expect(fs.readFileSync(path.join(workspace, "a"), "utf8")).toBe(
+      "d".repeat(800),
+    );
+  });
+  test("unfinished restore survives retention while later checkpoints rotate", () => {
+    write("a", "old");
+    write("b", "old");
+    const store = WorkspaceRewind.open({
+      ...options(),
+      limits: { bytes: 10000, file: 100, turns: 2 },
+    });
+    store.begin();
+    write("a", "new");
+    write("b", "new");
+    store.finish();
+    const pinned = store.preview().id;
+    expect(() => store.restore(pinned, () => write("b", "external"))).toThrow(
+      "Completed paths",
+    );
+    for (let i = 0; i < 3; i++) {
+      store.begin();
+      write("c", String(i));
+      store.finish();
+    }
+    write("b", "new");
+    WorkspaceRewind.open({
+      ...options(),
+      limits: { bytes: 10000, file: 100, turns: 2 },
+    }).restore(pinned);
+    expect(fs.readFileSync(path.join(workspace, "b"), "utf8")).toBe("old");
+  });
+
+  async function capturedAgent() {
+    write("dirty", "original dirty bytes");
+    const agentOptions = {
+      sessionsDir: path.join(directory, "sessions"),
+      rewindDirectory: path.join(directory, "agent-store"),
+      rewindWorkspace: workspace,
+    };
+    const provider = new ToolCallMockProvider("write", {
+      path: path.join(workspace, "dirty"),
+      content: "changed",
+    });
+    const agent = createTestAgent(provider, agentOptions);
+    // No trace recorder is installed: capture must be independent of tracing.
+    await agent.streamChat(userSubmission("change it"), () => {});
+    return { agent, agentOptions };
+  }
+  async function rewindCommand(agent: Agent, confirmed: boolean) {
+    const stdout = createMockWriteStream();
+    const stderr = createMockWriteStream();
+    const ui = new TerminalUi({
+      interactive: true,
+      plain: true,
+      json: false,
+      stdout,
+      stderr,
+    });
+    const abort = createAbortStateController(ui);
+    await handleInteractiveSubmission(
+      createPlainSubmission("/rewind", "prompt"),
+      {
+        agent,
+        ui,
+        composer: {
+          confirm: async () => confirmed,
+        } as unknown as PromptComposer,
+        configPath: "/tmp/providers.json",
+        inputStream: withKeypressEvents(createTtyInputStream()),
+        interactiveInput: true,
+        setCurrentAbortController: abort.setCurrentAbortController,
+        cancelActiveTurn: abort.cancelActiveTurn,
+        shouldExit: abort.shouldExit,
+        getVisibility: () => ({
+          showToolCalls: false,
+          showThinking: false,
+          showStatus: false,
+          showReasoningSummary: false,
+          showContextStats: false,
+          showPromptPlan: false,
+        }),
+      },
+    );
+    return [...stdout.chunks, ...stderr.chunks].join("\n");
+  }
+  test("CLI shows incomplete coverage, cancels inertly and confirms restore with history", async () => {
+    const { agent } = await capturedAgent();
+    try {
+      const cancelled = await rewindCommand(agent, false);
+      expect(cancelled).toContain("INCOMPLETE coverage");
+      expect(cancelled).toContain("Capture window");
+      expect(cancelled).toContain("cancelled");
+      expect(fs.readFileSync(path.join(workspace, "dirty"), "utf8")).toBe(
+        "changed",
+      );
+      expect(await rewindCommand(agent, true)).toContain("Rewound 1 paths");
+      expect(fs.readFileSync(path.join(workspace, "dirty"), "utf8")).toBe(
+        "original dirty bytes",
+      );
+      expect(agent.exportSession()).toContain("Workspace rewind restored");
+    } finally {
+      await agent.close();
+    }
+  });
+  test("Agent save/resume adopts retained checkpoints and isolates other sessions", async () => {
+    const { agent, agentOptions } = await capturedAgent();
+    const resumed = createTestAgent(
+      new ToolCallMockProvider("read", { path: "unused" }),
+      agentOptions,
+    );
+    try {
+      expect(() => resumed.previewRewind()).toThrow("No captured");
+      resumed.importSession(agent.exportSession());
+      await resumed.restoreRewind(resumed.previewRewind().id);
+      expect(fs.readFileSync(path.join(workspace, "dirty"), "utf8")).toBe(
+        "original dirty bytes",
+      );
+    } finally {
+      await agent.close();
+      await resumed.close();
+    }
+  });
+  test("Agent refuses restore while a tracked background job is running", async () => {
+    const { agent } = await capturedAgent();
+    const provider = new ToolCallMockProvider("bash", {
+      command: "sleep 30",
+      background: true,
+    });
+    (agent as unknown as { provider: unknown }).provider = provider;
+    try {
+      await agent.streamChat(userSubmission("start a job"), () => {});
+      await expect(
+        agent.restoreRewind(agent.previewRewind().id),
+      ).rejects.toThrow("Stop tracked background jobs");
+      expect(fs.readFileSync(path.join(workspace, "dirty"), "utf8")).toBe(
+        "changed",
+      );
+    } finally {
+      await agent.close();
+    }
+  });
+  test.each([
+    [true, undefined, true],
+    [false, undefined, false],
+    [false, "true", true],
+    [true, "false", false],
+    [false, "false", false],
+  ])(
+    "capture selection: interactive=%s PROPIO_REWIND=%s",
+    (interactive, value, expected) => {
+      const config = resolveProjectConfig({
+        workspace,
+        home: directory,
+        environment: value === undefined ? {} : { PROPIO_REWIND: value },
+      });
+      expect(
+        rewindCaptureEnabled(
+          config.runtime.rewind,
+          interactive,
+          config.origins.rewind.scope,
+        ),
+      ).toBe(expected);
+    },
+  );
+  test("permission deny rules block a confirmed restore", async () => {
+    const { agent, agentOptions } = await capturedAgent();
+    const store = new InMemoryPermissionStore({
+      test: { allow: [], ask: [], deny: ["write"] },
+    });
+    const resumed = createTestAgent(new ToolCallMockProvider("read"), {
+      ...agentOptions,
+      permissions: { owner: "test", store, preset: "bypass" },
+    });
+    try {
+      resumed.importSession(agent.exportSession());
+      await expect(
+        resumed.restoreRewind(resumed.previewRewind().id, {
+          request: async (request) => ({
+            requestId: request.id,
+            decision: "allow_once",
+          }),
+        }),
+      ).rejects.toThrow("permission denied");
+      expect(fs.readFileSync(path.join(workspace, "dirty"), "utf8")).toBe(
+        "changed",
+      );
+    } finally {
+      await agent.close();
+      await resumed.close();
+    }
+  });
+  test("Agent records partial rewind history and finalizes unrestorable paths", async () => {
+    const agent = createTestAgent(
+      new ToolCallMockProvider("write", {
+        path: path.join(workspace, ".env"),
+        content: "excluded",
+      }),
+      {
+        sessionsDir: path.join(directory, "sessions"),
+        rewindDirectory: path.join(directory, "agent-store"),
+        rewindWorkspace: workspace,
+      },
+    );
+    try {
+      await agent.streamChat(
+        userSubmission("write an excluded file"),
+        () => {},
+      );
+      const output = await rewindCommand(agent, true);
+      expect(output).toContain("INCOMPLETE");
+      expect(output).toContain("Skipped paths: .env");
+      expect(agent.exportSession()).toContain(
+        "Workspace rewind stopped or partial",
+      );
+      expect(fs.readFileSync(path.join(workspace, ".env"), "utf8")).toBe(
+        "excluded",
+      );
+      expect(() => agent.previewRewind()).toThrow("No captured");
+    } finally {
+      await agent.close();
+    }
+  });
+  test.each([true, false])(
+    "user rewind=%s controls noninteractive capture",
+    (enabled) => {
+      const config = resolveProjectConfig({
+        workspace,
+        home: directory,
+        user: { source: "user.json", data: { runtime: { rewind: enabled } } },
+      });
+      expect(
+        rewindCaptureEnabled(
+          config.runtime.rewind,
+          false,
+          config.origins.rewind.scope,
+        ),
+      ).toBe(enabled);
+      expect(
+        rewindCaptureEnabled(
+          config.runtime.rewind,
+          true,
+          config.origins.rewind.scope,
+        ),
+      ).toBe(enabled);
+    },
+  );
 });

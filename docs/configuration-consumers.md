@@ -127,9 +127,12 @@ completed paths; retry skips them.
 
 Private source copies live under the workspace session directory in
 `~/.propio/sessions/<workspace-hash>/rewind/<owner-session-hash>/`. They survive
-save/resume. The initial limits are 50 MiB of content per session, 5 MiB per file,
+save/resume. The initial limits are 50 MiB of retained data per session, 5 MiB per file,
 and ten retained turns. Identical content is stored once; expired unreferenced
-content is reclaimed. Partially restored checkpoints remain pinned until retry.
+content is reclaimed. Old checkpoints are also evicted under byte pressure. Metadata and restore progress
+reserve space before new material is admitted. Partially restored checkpoints
+remain pinned while restorable paths await retry. Once those paths finish,
+incomplete paths are reported and the checkpoint is finalized.
 Disabling capture does not delete existing copies; remove the rewind directory
 when the session is closed to erase them.
 
@@ -139,4 +142,4 @@ label incomplete coverage and size/budget omissions. The capture window spans
 turn startup through final capture: another editor's changes in that interval
 may be included. Digest and symlink checks detect intervening changes, but there
 is still a race between the last check and replacement with external writers.
-Pause external writers while rewinding. Rewind affects workspace files only.
+Mode-only changes are not captured. Pause external writers while rewinding. Rewind affects workspace files only.

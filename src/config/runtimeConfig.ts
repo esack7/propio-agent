@@ -60,3 +60,12 @@ export function loadRuntimeConfig(options?: {
 }): RuntimeConfig {
   return loadRuntimeConfigWithOrigins(options).config;
 }
+
+/** Noninteractive capture requires an explicit user or environment opt-in. */
+export function rewindCaptureEnabled(
+  enabled: boolean,
+  interactive: boolean,
+  originScope: string,
+): boolean {
+  return enabled && (interactive || originScope !== "default");
+}

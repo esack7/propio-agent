@@ -2897,7 +2897,8 @@ export class Agent {
     let traceRun: AgentTraceRun | undefined;
     try {
       try {
-        this.openRewind()?.begin();
+        this.openRewind();
+        this.rewindStore?.begin();
       } catch (error) {
         this.rewindStore?.captureFailed(error);
         console.error(`Rewind capture unavailable: ${String(error)}`);
