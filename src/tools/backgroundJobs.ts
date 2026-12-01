@@ -7,6 +7,7 @@ import {
 
 interface Job {
   id: string;
+  options: { command: string; cwd: string; env?: Record<string, string> };
   settled: boolean;
   output: Buffer;
   droppedBytes: number;
@@ -20,6 +21,12 @@ interface Job {
 export class BackgroundJobs {
   private readonly jobs = new Map<string, Job>();
   private closed = false;
+
+  constructor(private readonly trackProcessGroup = trackShellProcessGroup) {}
+
+  policyArguments(id: string): Record<string, unknown> {
+    return { ...this.require(id).options };
+  }
 
   start(
     options: {
@@ -38,11 +45,12 @@ export class BackgroundJobs {
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
-    const group = trackShellProcessGroup(child);
+    const group = this.trackProcessGroup(child);
     const id = randomUUID();
     let finish!: () => void;
     const job: Job = {
       id,
+      options: { command: options.command, cwd: options.cwd, env: options.env },
       settled: false,
       output: Buffer.alloc(0),
       droppedBytes: 0,

@@ -553,16 +553,10 @@ describe("built-in tools", () => {
     for (const { tool } of definitions) {
       const { required = [], properties = {} } =
         tool.getSchema().function.parameters;
-      // Bash requires either a command or a job handle/action through anyOf.
-      // Other local tools require their arguments at the top level.
-      if (tool.name === "bash") {
-        expect(tool.getSchema().function.parameters.anyOf).toEqual([
-          { required: ["command"] },
-          { required: ["job_id", "action"] },
-        ]);
-      } else {
-        expect(required.length).toBeGreaterThan(0);
-      }
+      const parameters = tool.getSchema().function.parameters;
+      for (const combinator of ["anyOf", "oneOf", "allOf"])
+        expect(parameters).not.toHaveProperty(combinator);
+      if (tool.name !== "bash") expect(required.length).toBeGreaterThan(0);
       const wrongTypes = Object.fromEntries(
         Object.keys(properties).map((key) => [key, { not: "a scalar" }]),
       );

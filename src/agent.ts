@@ -1,3 +1,5 @@
+import { parseRule } from "./policy/rules.js";
+import { trackHostShellProcessGroup } from "./cli/shellLifecycle.js";
 import { BackgroundJobs } from "./tools/backgroundJobs.js";
 import type { QuestionChannel } from "./tools/question.js";
 import { SessionTaskList } from "./sessions/taskList.js";
@@ -529,7 +531,7 @@ export class Agent {
     readonly homeDir: string;
     readonly roots?: ConfigurationSnapshot["skillRoots"];
   };
-  private backgroundJobs = new BackgroundJobs();
+  private backgroundJobs = new BackgroundJobs(trackHostShellProcessGroup);
   private readonly sessionId: string;
   private questionChannel?: QuestionChannel;
   setQuestionChannel(channel: QuestionChannel): void {
@@ -909,8 +911,7 @@ export class Agent {
   ): Promise<void> {
     if (!this.configuredSessionsDir) {
       const saved = parseSession(json);
-      this.assertSessionAccount(saved.metadata.accountId);
-      restoreConversationState(saved);
+      this.validateSessionReplacement(saved);
       await this.confirmBackgroundShutdown(confirm);
       this.importSession(json);
       return;
@@ -978,11 +979,18 @@ export class Agent {
   ): Promise<void> {
     const saved = parseSession(json);
     this.assertProtocolCheckpoint(saved, events);
-    this.assertSessionAccount(saved.metadata.accountId);
-    restoreConversationState(saved);
+    this.validateSessionReplacement(saved);
     await this.confirmBackgroundShutdown(confirm);
     this.importSession(json);
     this.reconcileCheckpointEvents(saved, events);
+  }
+
+  private validateSessionReplacement(
+    saved: ReturnType<typeof parseSession>,
+  ): void {
+    this.assertSessionAccount(saved.metadata.accountId);
+    restoreConversationState(saved);
+    for (const grant of saved.metadata.sessionGrants ?? []) parseRule(grant);
   }
 
   private reconcileCheckpointEvents(
@@ -1202,7 +1210,69 @@ export class Agent {
     return { status: "tool_not_found", content: `Tool not found: ${name}` };
   }
 
+  private async authorizeBackgroundOperation(
+    id: string,
+    mode: string,
+    authorize: (
+      args: Record<string, unknown>,
+    ) => Promise<AgentToolPolicyDecision>,
+  ): Promise<AgentToolPolicyDecision> {
+    if (mode !== "execute")
+      return {
+        allowed: false,
+        actor: "application",
+        rule: "background_job_mode",
+        reason: "Inspect or stop background jobs in execute mode",
+      };
+    try {
+      return await authorize(this.backgroundJobs.policyArguments(id));
+    } catch (error) {
+      return {
+        allowed: false,
+        actor: "application",
+        rule: "session_job",
+        reason: String(error),
+      };
+    }
+  }
+
   private async authorizeToolExecution(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    scope: AgentToolScope,
+    toolCallId?: string,
+    signal?: AbortSignal,
+    display?: ToolDisplay,
+    beforeApproval?: () => Promise<void>,
+  ): Promise<AgentToolPolicyDecision> {
+    if (name === "bash" && typeof args.job_id === "string") {
+      return this.authorizeBackgroundOperation(
+        args.job_id,
+        resolveScopeMode(scope, this.modeState.mode),
+        (original) =>
+          this.authorizeCommandExecution(
+            name,
+            original,
+            scope,
+            toolCallId,
+            signal,
+            display,
+            beforeApproval,
+          ),
+      );
+    }
+    return this.authorizeCommandExecution(
+      name,
+      args,
+      scope,
+      toolCallId,
+      signal,
+      display,
+      beforeApproval,
+    );
+  }
+
+  private async authorizeCommandExecution(
     name: string,
     args: Readonly<Record<string, unknown>>,
     scope: AgentToolScope,
@@ -3523,13 +3593,13 @@ export class Agent {
       throw new Error(
         "Stop background jobs before loading a session; use bash action stop with each job_id, then retry",
       );
-    this.backgroundJobs = new BackgroundJobs();
     this.checkpointCoverageWarning = undefined;
     this.assertSessionAccount(persisted.metadata.accountId);
     const state = restoreConversationState(persisted);
     // A resumed session keeps its approvals; any other session starts with
     // none. Checked before anything is replaced, so a bad grant changes nothing.
     this.toolPermissions.restoreSessionGrants(persisted.metadata.sessionGrants);
+    this.backgroundJobs = new BackgroundJobs(trackHostShellProcessGroup);
     const previousSkillInvocationIds = this.getActiveSkillTraceSummaries().map(
       (skill) => skill.invocationId,
     );

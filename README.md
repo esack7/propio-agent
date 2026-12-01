@@ -2264,10 +2264,16 @@ Completed outcomes are processed in request order even when the batch is interru
 Start with `bash` arguments `{"command":"npm run dev","background":true}`.
 The authorized command returns an opaque `job_id`. Inspect it with
 `{"action":"status","job_id":"…"}` and stop it with
-`{"action":"stop","job_id":"…"}`. Jobs belong to the active conversation;
+`{"action":"stop","job_id":"…"}`. Do not combine job operations with command,
+working-directory, environment or launch options. Job operations are checked against
+the owned job's original command and execution context, so matching command grants
+also cover inspection and stop; current deny rules still apply. Use execute mode
+for job operations. Jobs belong to the active conversation;
 other sessions and restarted processes cannot use their handles. Local hosts
 supply `backgroundJobs: () => jobs` using a `BackgroundJobs` instance from
-`@propio-ai/agent/tools/local`, and await `jobs.close()` on disposal.
+`@propio-ai/agent/tools/local`, and await `jobs.close()` on disposal. Hosts can
+inject their process-group tracker through the `BackgroundJobs` constructor; the
+CLI uses its shared shutdown and forced-exit tracker.
 
 Four jobs may run per session. Background commands have no default timeout;
 an optional positive `timeout` in milliseconds is independent of foreground

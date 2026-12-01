@@ -114,4 +114,19 @@ describe("CLI exit with a shell command running", () => {
     expect(code).toBe(1);
     expect(isAlive(pid)).toBe(false);
   }, 20000);
+  it.each(["background-exit", "background-close"])(
+    "%s stops detached background descendants",
+    async (mode) => {
+      const { cli, exited, pid } = await start(mode);
+      cli.kill("SIGUSR2");
+      expect(await exited).toBe(mode === "background-close" ? 0 : 1);
+      await waitFor(() => (!isAlive(pid) ? true : undefined));
+    },
+    20000,
+  );
+  it("noninteractive CLI turn completion closes its Agent and descendants", async () => {
+    const { exited, pid } = await start("background-noninteractive");
+    expect(await exited).toBe(0);
+    expect(isAlive(pid)).toBe(false);
+  }, 20000);
 });

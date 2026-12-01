@@ -95,6 +95,9 @@ function executionOnly(tool: PresentedTool): ExecutableTool {
     getSchema: () => tool.getSchema(),
     ...(tool.metadata ? { metadata: tool.metadata } : {}),
     execute: (args, context) => tool.execute(args, context),
+    ...(tool.validateArguments
+      ? { validateArguments: tool.validateArguments.bind(tool) }
+      : {}),
     ...(tool.executeWithStatus
       ? { executeWithStatus: tool.executeWithStatus.bind(tool) }
       : {}),
