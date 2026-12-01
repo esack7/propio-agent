@@ -58,6 +58,94 @@ describe("private workspace rewind", () => {
     expect(fs.readFileSync(path.join(workspace, "dirty"))).toEqual(bytes);
     expect(fs.existsSync(path.join(workspace, "created"))).toBe(false);
   });
+  test.each([
+    ["Foo", "foo", false],
+    ["Foo", "foo", true],
+    ["Src/file", "src/file", false],
+    ["Café", "Cafe\u0301", false],
+  ])(
+    "alias rename %s to %s (edited=%s) never removes original content",
+    (from, to, edited) => {
+      fs.mkdirSync(path.dirname(path.join(workspace, from)), {
+        recursive: true,
+      });
+      write(from, "dirty original bytes");
+      const store = WorkspaceRewind.open(options());
+      const initialNames = fs.readdirSync(workspace);
+      store.begin();
+      // The intermediate name also exercises case-insensitive filesystems.
+      const source = from.includes("/") ? "Src" : from;
+      const destination = to.includes("/") ? "src" : to;
+      fs.renameSync(
+        path.join(workspace, source),
+        path.join(workspace, "temporary"),
+      );
+      fs.renameSync(
+        path.join(workspace, "temporary"),
+        path.join(workspace, destination),
+      );
+      if (edited) write(to, "edited bytes");
+      store.finish();
+      const resumed = WorkspaceRewind.open(options());
+      if (
+        !edited &&
+        JSON.stringify(initialNames) ===
+          JSON.stringify(fs.readdirSync(workspace))
+      ) {
+        // Some filesystems expose no change for normalization-only renames.
+        expect(fs.readFileSync(path.join(workspace, to), "utf8")).toBe(
+          "dirty original bytes",
+        );
+        expect(() => resumed.preview()).toThrow(
+          "No captured workspace changes",
+        );
+        return;
+      }
+      expect(resumed.preview().lines.join("\n")).toContain("INCOMPLETE");
+      expect(resumed.preview().paths).not.toContain(path.join(workspace, to));
+      expect(() => resumed.restore(resumed.preview().id)).toThrow(
+        "incomplete capture",
+      );
+      expect(fs.readFileSync(path.join(workspace, to), "utf8")).toBe(
+        edited ? "edited bytes" : "dirty original bytes",
+      );
+    },
+  );
+  test("removal rechecks inode aliases after preflight", () => {
+    write("original", "same bytes");
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    write("created", "same bytes");
+    store.finish();
+    expect(() =>
+      store.restore(store.preview().id, () => {
+        fs.unlinkSync(path.join(workspace, "created"));
+        fs.linkSync(
+          path.join(workspace, "original"),
+          path.join(workspace, "created"),
+        );
+      }),
+    ).toThrow("aliases pre-existing");
+    expect(fs.readFileSync(path.join(workspace, "original"), "utf8")).toBe(
+      "same bytes",
+    );
+    expect(fs.existsSync(path.join(workspace, "created"))).toBe(true);
+  });
+  test("ordinary rename remains restorable despite sharing the old inode", () => {
+    write("original", "dirty bytes");
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    fs.renameSync(
+      path.join(workspace, "original"),
+      path.join(workspace, "different"),
+    );
+    store.finish();
+    store.restore(store.preview().id);
+    expect(fs.readFileSync(path.join(workspace, "original"), "utf8")).toBe(
+      "dirty bytes",
+    );
+    expect(fs.existsSync(path.join(workspace, "different"))).toBe(false);
+  });
   test("conflicts after preflight preserve later edits and retry records completed paths", () => {
     write("a", "before");
     write("b", "before");

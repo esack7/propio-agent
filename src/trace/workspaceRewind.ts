@@ -18,6 +18,7 @@ interface Change {
   done?: boolean;
 }
 interface Checkpoint {
+  protectedPaths?: string[];
   omitted?: number;
   omittedWarnings?: number;
   restoring?: boolean;
@@ -34,6 +35,9 @@ interface Index {
   root: string;
   checkpoints: Checkpoint[];
 }
+const aliasKey = (relative: string): string =>
+  relative.normalize("NFC").toLowerCase();
+
 const digest = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
@@ -76,6 +80,8 @@ export class WorkspaceRewind {
   private started = "";
   private inventory = new Set<string>();
   private scope = "";
+  private baselineScope = "";
+  private baselineAliases = new Map<string, string[]>();
   private materialBytes = 0;
   private reclaimedBaseline = false;
   private warnings: string[] = [];
@@ -459,7 +465,7 @@ export class WorkspaceRewind {
     const visit = (directory: string) => {
       for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
         const filename = path.join(directory, entry.name);
-        this.inventory.add(path.relative(this.root, filename));
+        this.inventory.add(aliasKey(path.relative(this.root, filename)));
         if (
           entry.isDirectory() &&
           ![".git", "node_modules", "dist", "coverage"].includes(entry.name)
@@ -469,13 +475,22 @@ export class WorkspaceRewind {
     };
     visit(this.root);
     this.baseline = this.snapshot();
+    this.baselineScope = this.scope;
+    this.baselineAliases.clear();
+    for (const relative of Object.keys(this.baseline)) {
+      const key = aliasKey(relative);
+      this.baselineAliases.set(key, [
+        ...(this.baselineAliases.get(key) ?? []),
+        relative,
+      ]);
+    }
   }
   checkpoint(): void {
     if (this.baseline) this.snapshot();
   }
   finish(): void {
     if (!this.baseline) return;
-    const baselineScope = this.scope;
+    const baselineScope = this.baselineScope;
     const after = this.snapshot();
     const changes: Change[] = [];
     for (const relative of new Set([
@@ -487,6 +502,9 @@ export class WorkspaceRewind {
     }
 
     this.index.checkpoints.push({
+      protectedPaths: changes.some((change) => !change.before)
+        ? Object.keys(this.baseline)
+        : undefined,
       id: randomUUID(),
       started: this.started,
       ended: new Date().toISOString(),
@@ -502,7 +520,7 @@ export class WorkspaceRewind {
   }
   private absenceUnproven(relative: string, baselineScope: string): boolean {
     return (
-      this.inventory.has(relative) ||
+      this.inventory.has(aliasKey(relative)) ||
       baselineScope !== this.scope ||
       relative
         .split(path.sep)
@@ -517,6 +535,21 @@ export class WorkspaceRewind {
     baselineScope: string,
   ): Change | undefined {
     let before = this.baseline![relative];
+    const aliases = this.baselineAliases.get(aliasKey(relative)) ?? [];
+    const renamedAlias = Object.keys(after).some(
+      (candidate) =>
+        candidate !== relative && aliasKey(candidate) === aliasKey(relative),
+    );
+    if (aliases.some((candidate) => candidate !== relative) || renamedAlias)
+      return {
+        path: relative,
+        before: {
+          ...before,
+          reason:
+            "filesystem alias rename; automatic restore unavailable; preserve files and restore manually",
+        },
+        after: after[relative],
+      };
     const final = after[relative] ?? this.captureFile(relative);
     if (!before && this.absenceUnproven(relative, baselineScope))
       before = {
@@ -610,7 +643,24 @@ export class WorkspaceRewind {
       return undefined;
     }
   }
-  private applyChange(change: Change): void {
+  private validateRemoval(change: Change, checkpoint: Checkpoint): void {
+    const target = fs.lstatSync(this.safe(change.path));
+    for (const relative of checkpoint.protectedPaths ?? []) {
+      try {
+        const protectedFile = fs.lstatSync(this.safe(relative));
+        if (
+          target.dev === protectedFile.dev &&
+          target.ino === protectedFile.ino
+        )
+          throw new Error(
+            `Conflict: ${change.path} aliases pre-existing ${relative}; later edits preserved`,
+          );
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+  }
+  private applyChange(change: Change, checkpoint: Checkpoint): void {
     const filename = this.safe(change.path);
     const bytes = change.before?.hash
       ? this.readPrivate(this.material(change.before.hash))
@@ -632,6 +682,7 @@ export class WorkspaceRewind {
       }
     } else {
       this.validate(change);
+      this.validateRemoval(change, checkpoint);
       fs.unlinkSync(filename);
     }
   }
@@ -673,7 +724,7 @@ export class WorkspaceRewind {
       .map((change) => change.path);
     try {
       for (const change of pending) {
-        this.applyChange(change);
+        this.applyChange(change, checkpoint);
         change.done = true;
         completed.push(change.path);
         this.save();
