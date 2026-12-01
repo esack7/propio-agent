@@ -3169,8 +3169,9 @@ export class Agent {
                   )
                 ? {
                     status: "tool_not_found",
-                    content:
-                      "MCP schema unavailable; discover and select it first.",
+                    content: name.startsWith("mcp__")
+                      ? "MCP schema unavailable; discover and select it first."
+                      : `Tool not found: ${name}`,
                   }
                 : this.mcpManager.validateToolArguments(name, args),
         executeWithStatus: (name, args, context) =>
