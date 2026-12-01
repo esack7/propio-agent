@@ -175,9 +175,9 @@ function validateHttpEntry(
   serverName: string,
   entry: Record<string, unknown>,
 ): McpServerConfigEntry {
-  const invalid = () =>
+  const invalid = (field = "url") =>
     new Error(
-      `MCP server "${serverName}" requires a credential-free HTTPS URL (HTTP is allowed on loopback) and no stdio fields`,
+      `MCP server "${serverName}" field "${field}" requires a credential-free HTTPS URL (HTTP is allowed on loopback) and no stdio fields`,
     );
   if (
     Object.keys(entry).some(
@@ -194,7 +194,7 @@ function validateHttpEntry(
   }
   if (!isAllowedEndpoint(url)) throw invalid();
   if (entry.enabled !== undefined && typeof entry.enabled !== "boolean")
-    throw invalid();
+    throw invalid("enabled");
   return {
     transport: "streamable-http",
     url: url.href,

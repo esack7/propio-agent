@@ -224,6 +224,10 @@ export function loadConfigurationSnapshot(
             canonicalRoot(root.skillRoot, false, "", ""),
         ),
   );
+  const userMcpPath = path.resolve(
+    input.workspace,
+    options.userMcpPath ?? path.join(input.home, ".propio", "mcp.json"),
+  );
   return Object.freeze({
     ...snapshot,
     ...(options.userMcpPath === undefined &&
@@ -232,27 +236,15 @@ export function loadConfigurationSnapshot(
       ? {}
       : {
           mcp: Object.freeze({
-            configPath: path.resolve(
-              input.workspace,
-              options.userMcpPath ??
-                path.join(input.home, ".propio", "mcp.json"),
-            ),
+            configPath: userMcpPath,
             ...freezeMcp(
               resolveProjectMcp({
                 project: input.project,
-                user: readMcpSnapshot(
-                  path.resolve(
-                    input.workspace,
-                    options.userMcpPath ??
-                      path.join(input.home, ".propio", "mcp.json"),
-                  ),
-                  input.workspace,
-                ),
-                userPath: path.resolve(
-                  input.workspace,
-                  options.userMcpPath ??
-                    path.join(input.home, ".propio", "mcp.json"),
-                ),
+                user:
+                  options.userMcpPath === undefined
+                    ? { mcpServers: {} }
+                    : readMcpSnapshot(userMcpPath, input.workspace),
+                userPath: userMcpPath,
                 workspace: input.workspace,
                 home: input.home,
               }),

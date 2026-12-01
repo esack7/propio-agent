@@ -34,8 +34,20 @@ supported without configuration loading.
 source path feed the CLI MCP adapter; enable/disable updates reread and persist
 that same file, preserving server definitions and private environment values.
 Explicit `mcpConfig` and `mcpConfigPath` constructor options remain overrides.
-There are no project servers, credential merges, transport changes or credential
-store changes. Project MCP settings remain unsupported until Phase 12.
+Project settings accept `mcp: { mcpServers: { ... } }` using the same entry schema.
+Distinct names merge; a same-name user entry wins whole. Every selected source is
+validated, including shadowed and disabled entries. Normalized name collisions fail.
+Omitting `userMcpPath` never discovers a user MCP file.
+
+Project definitions remain inactive pending the trust implementation. Enable/disable
+saves a private workspace-and-definition-scoped preference under
+`~/.propio/mcp-overrides`; it never activates a project server. Definition changes
+reset that preference. User toggles update only the selected user MCP file.
+Project cwd resolves relative to settings.json and must exist inside the canonical
+workspace, including symlink targets. Project files receive no credentials,
+permission allows or trust grants. MCP environment values and private override
+identities are excluded from settings provenance and fingerprints.
+`/mcp get` shows logical origins, the winning entry and the saved preference.
 
 Without a snapshot, `cwd` retains its existing skill, mention and prompt-context
 meaning; built-in tools and permission boundaries use the process working directory.
@@ -61,12 +73,11 @@ outside that root; this is discovery behavior, not filesystem confinement.
 ```
 
 `skills` above means `.propio/skills`, relative to the declaring settings file.
-Project files accept only these three namespaces, with strict managed fields.
+Project files accept runtime, permissions, skills and mcp namespaces, with strict managed fields.
 Projects cannot set `permissions.allow`, `permissions.preset`, capture level or
 global-install approval. Provider/account/credential selection remains private.
 User files retain unrelated root fields for compatibility; those fields are
-excluded from sandbox settings and settings provenance. Project MCP configuration
-is rejected; server trust, resources/prompts and project activation are Phase 12.
+excluded from sandbox settings and settings provenance. Project MCP records are read-only and inactive; trust, resources/prompts and activation follow in later Phase 12 slices.
 
 Scalars use explicit application/CLI > supported environment > project > user >
 defaults. All selected files are validated even when overridden. Missing optional

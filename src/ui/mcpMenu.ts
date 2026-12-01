@@ -1,3 +1,4 @@
+import { visibleText } from "./visibleText.js";
 import { McpAuthorizationError } from "../mcp/oauth.js";
 import { getMcpConfigPath } from "../mcp/config.js";
 import type {
@@ -78,6 +79,10 @@ function renderDetail(
   ui.info(
     `State: ${detail.enabled ? "enabled" : "disabled"} / ${detail.status}`,
   );
+  if (detail.preferredEnabled !== undefined)
+    ui.info(
+      `Preference: ${detail.preferredEnabled ? "enabled" : "disabled"}; inactive pending trust`,
+    );
   if (detail.origins?.length)
     ui.info(`Sources: ${detail.origins.join(" → ")} (last wins)`);
   if (detail.transport === "streamable-http")
@@ -201,6 +206,12 @@ async function handleMcpEnableDisable(
   const enabling = subcommand === "enable";
   try {
     const summary = await agent.setMcpServerEnabled(rest, enabling);
+    if (agent.getMcpServerDetail(rest)?.preferredEnabled !== undefined) {
+      ui.success(
+        `Saved ${enabling ? "enabled" : "disabled"} preference for ${summary.name}; inactive pending trust.`,
+      );
+      return;
+    }
     const label = enabling ? "Enabled" : "Disabled";
     if (!enabling || summary.status === "connected")
       ui.success(`${label} ${summary.name}: ${formatSummary(summary)}.`);
@@ -260,6 +271,14 @@ export async function handleMcpCommand(
   agent: McpAgent,
   ui: McpUi,
 ): Promise<void> {
+  const rawUi = ui;
+  ui = {
+    command: (text) => rawUi.command(visibleText(text)),
+    error: (text) => rawUi.error(visibleText(text)),
+    info: (text) => rawUi.info(visibleText(text)),
+    section: (text) => rawUi.section(visibleText(text)),
+    success: (text) => rawUi.success(visibleText(text)),
+  };
   const { subcommand, rest } = parseMcpCommand(input);
 
   if (subcommand === "" || subcommand === "list") {

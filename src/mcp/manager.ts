@@ -77,11 +77,6 @@ export class McpManager extends McpConnectionManager {
       connectTimeoutMs: options.connectTimeoutMs,
       loginTimeoutMs: options.loginTimeoutMs,
       persistConfig: (_updated, change) => {
-        const record = options.sourceRecords?.[change.serverName];
-        if (record?.scope === "project") {
-          persistProjectMcpToggle(record, change.enabled);
-          return;
-        }
         updateMcpServerEnabledInFile(
           configPath,
           change.serverName,
@@ -89,7 +84,7 @@ export class McpManager extends McpConnectionManager {
         );
       },
     });
-    this.sourceRecords = options.sourceRecords ?? {};
+    this.sourceRecords = { ...options.sourceRecords };
     this.openBrowser = options.openBrowser;
     this.credentialStore = credentialStore;
   }
@@ -102,20 +97,37 @@ export class McpManager extends McpConnectionManager {
     if (record?.scope !== "project")
       return super.setServerEnabled(name, enabled);
     persistProjectMcpToggle(record, enabled);
+    this.sourceRecords[name] = { ...record, preferredEnabled: enabled };
     return this.getServerSummaries().find((server) => server.name === name)!;
   }
 
   override async reconnectServer(name: string): Promise<McpServerSummary> {
     if (this.sourceRecords[name]?.scope === "project")
-      return this.getServerSummaries().find((server) => server.name === name)!;
+      throw new McpAuthorizationError(
+        "Project MCP reconnect is unavailable pending trust",
+      );
     return super.reconnectServer(name);
   }
 
   override getServerDetail(name: string) {
     const detail = super.getServerDetail(name);
     return detail
-      ? { ...detail, origins: this.sourceRecords[name]?.origins }
+      ? {
+          ...detail,
+          origins: this.sourceRecords[name]?.origins,
+          preferredEnabled: this.sourceRecords[name]?.preferredEnabled,
+        }
       : detail;
+  }
+
+  override async loginServer(
+    ...args: Parameters<McpConnectionManager["loginServer"]>
+  ): Promise<McpServerSummary> {
+    if (this.sourceRecords[args[0]]?.scope === "project")
+      throw new McpAuthorizationError(
+        "Project MCP definitions require trust before sign-in",
+      );
+    return super.loginServer(...args);
   }
 
   private assertHttpServer(name: string): void {

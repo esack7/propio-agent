@@ -56,7 +56,9 @@ function validateMergedNames(
     if (names.has(normalized))
       throw new ConfigurationError(
         records[name].scope === "user" ? userPath : projectSource!,
-        "/mcpServers",
+        records[name].scope === "project"
+          ? "/mcp/mcpServers/" + pointer(name)
+          : "/mcpServers/" + pointer(name),
         "normalized server name collision",
       );
     names.add(normalized);
@@ -96,6 +98,7 @@ function addProjectRecords(
     config,
     project.source,
     options.workspace,
+    "/mcp",
   );
   for (const [name, definition] of Object.entries(config.mcpServers ?? {})) {
     const cwd = contexts[name]?.cwd;
@@ -144,9 +147,13 @@ function validateProjectCwd(
   )
     throw new ConfigurationError(
       source,
-      `/mcp/mcpServers/${name}/cwd`,
+      `/mcp/mcpServers/${pointer(name)}/cwd`,
       "must remain inside workspace",
     );
+}
+
+function pointer(value: string): string {
+  return value.replace(/~/g, "~0").replace(/\//g, "~1");
 }
 
 function digest(value: string): string {
@@ -158,11 +165,29 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
 function validateProjectFields(raw: Record<string, unknown>, source: string) {
   for (const key of Object.keys(raw))
     if (key !== "mcpServers")
-      throw new ConfigurationError(source, `/mcp/${key}`, "unsupported field");
+      throw new ConfigurationError(
+        source,
+        `/mcp/${pointer(key)}`,
+        "unsupported field",
+      );
   const servers = raw.mcpServers;
   if (!isObjectRecord(servers)) return;
+  const names = new Set<string>();
   for (const [name, entry] of Object.entries(servers)) {
-    if (!isObjectRecord(entry)) continue;
+    const normalized = normalizeMcpNameSegment(name);
+    if (names.has(normalized))
+      throw new ConfigurationError(
+        source,
+        `/mcp/mcpServers/${pointer(name)}`,
+        "normalized server name collision",
+      );
+    names.add(normalized);
+    if (!isObjectRecord(entry))
+      throw new ConfigurationError(
+        source,
+        `/mcp/mcpServers/${pointer(name)}`,
+        "expected object",
+      );
     validateEntryFields(entry, source, name);
     validateProjectEntry(entry, source, name);
   }
@@ -182,7 +207,7 @@ function validateEntryFields(entry: object, source: string, name: string) {
     if (!entryFields.includes(key))
       throw new ConfigurationError(
         source,
-        `/mcp/mcpServers/${name}/${key}`,
+        `/mcp/mcpServers/${pointer(name)}/${pointer(key)}`,
         "unsupported field",
       );
 }
@@ -191,10 +216,12 @@ function validateProjectEntry(entry: object, source: string, name: string) {
     validateMcpConfig({ mcpServers: { selected: entry } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    const field = entryFields.find((key) => message.includes(`"${key}"`));
+    const field = entryFields.find((key) =>
+      message.includes(`"${pointer(key)}"`),
+    );
     throw new ConfigurationError(
       source,
-      `/mcp/mcpServers/${name}${field ? "/" + field : ""}`,
+      `/mcp/mcpServers/${pointer(name)}${field ? "/" + field : ""}`,
       "invalid MCP definition",
     );
   }

@@ -2293,8 +2293,9 @@ node benchmarks/outcomes/report.mjs run /tmp/cache-live-outcomes.json 2 --provid
 Operational startup validates user/project settings, skill roots and the existing user
 MCP file before provider authentication, first-run setup, model requests or MCP
 startup. Help, version and offline trace commands remain independent of settings,
-including through the sandbox launcher. No repository-supplied MCP command is
-activated: project MCP definitions, trust and activation belong to Phase 12.
+including through the sandbox launcher. Project MCP definitions in tracked settings are validated and listed but remain
+inactive pending trust support. See [project configuration](docs/configuration-consumers.md)
+for precedence and private workspace-scoped toggle preferences.
 
 Agent-core migration: custom `AgentContextStore.recordToolResults` implementations
 must upsert by `toolCallId`, keeping exactly one result per call, and render results
