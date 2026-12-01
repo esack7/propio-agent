@@ -73,13 +73,21 @@ function serverSummary(
   entry: McpServerConfigEntry,
   runtime: McpServerRuntime | undefined,
 ): McpServerSummary {
-  const enabled = runtime?.enabled ?? isMcpServerEnabled(entry);
+  if (!runtime) {
+    const enabled = isMcpServerEnabled(entry);
+    return {
+      name,
+      enabled,
+      status: enabled ? "pending" : "disabled",
+      toolCount: 0,
+    };
+  }
   return {
     name,
-    enabled,
-    status: runtime?.status ?? (enabled ? "pending" : "disabled"),
-    toolCount: runtime?.catalogStale ? 0 : (runtime?.tools.length ?? 0),
-    ...(runtime?.lastError ? { lastError: runtime.lastError } : {}),
+    enabled: runtime.enabled,
+    status: runtime.status,
+    toolCount: runtime.catalogStale ? 0 : runtime.tools.length,
+    ...(runtime.lastError ? { lastError: runtime.lastError } : {}),
   };
 }
 

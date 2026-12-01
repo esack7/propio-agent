@@ -1380,13 +1380,8 @@ export class Agent {
         display,
         beforeApproval,
       );
-    // An approval reviews one exact catalog generation. A replacement descriptor
-    // requires current validation and a fresh policy decision before dispatch.
-    for (;;) {
-      const identity = this.mcpManager.getToolIdentity(name);
-      const unavailable = this.checkMcpCatalogCall(name, args, identity);
-      if (unavailable) return unavailable;
-      const decision = await this.authorizeCommandExecution(
+    return this.authorizeCurrentMcpTool(name, args, signal, () =>
+      this.authorizeCommandExecution(
         name,
         args,
         scope,
@@ -1394,7 +1389,23 @@ export class Agent {
         signal,
         display,
         beforeApproval,
-      );
+      ),
+    );
+  }
+
+  private async authorizeCurrentMcpTool(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    signal: AbortSignal | undefined,
+    authorize: () => Promise<AgentToolPolicyDecision>,
+  ): Promise<AgentToolPolicyDecision> {
+    // An approval reviews one exact catalog generation. A replacement descriptor
+    // requires current validation and a fresh policy decision before dispatch.
+    for (;;) {
+      const identity = this.mcpManager.getToolIdentity(name);
+      const unavailable = this.checkMcpCatalogCall(name, args, identity);
+      if (unavailable) return unavailable;
+      const decision = await authorize();
       if (
         !decision.allowed ||
         signal?.aborted ||
