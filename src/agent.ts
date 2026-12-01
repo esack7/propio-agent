@@ -729,10 +729,7 @@ export class Agent {
     this.mcpManager = new McpManager({
       ...Agent.buildMcpManagerOptions(Agent.resolveMcpOptions(options)),
       workspace: this.skillContext.cwd,
-      sourceRecords:
-        options.mcpConfig || options.mcpConfigPath
-          ? undefined
-          : options.configurationSnapshot?.mcp?.records,
+      sourceRecords: Agent.resolveMcpSourceRecords(options),
     });
     this.summaryManager = new SummaryManager();
     this.summaryPolicy = {
@@ -755,6 +752,15 @@ export class Agent {
         options.homeDir ?? options.configurationSnapshot?.home ?? os.homedir(),
       roots: options.configurationSnapshot?.skillRoots,
     };
+  }
+
+  private static resolveMcpSourceRecords(options: {
+    mcpConfig?: McpConfigFile;
+    mcpConfigPath?: string;
+    configurationSnapshot?: ConfigurationSnapshot;
+  }) {
+    if (options.mcpConfig || options.mcpConfigPath) return undefined;
+    return options.configurationSnapshot?.mcp?.records;
   }
 
   private static resolveMcpOptions(options: {

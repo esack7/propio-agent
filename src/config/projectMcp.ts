@@ -28,80 +28,7 @@ export function resolveProjectMcp(options: {
   const servers: Record<string, McpServerConfigEntry> = Object.create(null);
   const project = options.project;
   if (project) {
-    const data = project.data as Record<string, unknown>;
-    if (data.mcp !== undefined) {
-      const raw = data.mcp;
-      if (!raw || typeof raw !== "object" || Array.isArray(raw))
-        throw new ConfigurationError(project.source, "/mcp", "expected object");
-      validateProjectFields(raw as Record<string, unknown>, project.source);
-      let config: McpConfigFile;
-      try {
-        config = validateMcpConfig(raw);
-      } catch {
-        throw new ConfigurationError(
-          project.source,
-          "/mcp/mcpServers",
-          "invalid MCP definition",
-        );
-      }
-      const contexts = loadMcpExecutionContexts(
-        config,
-        project.source,
-        options.workspace,
-      );
-      for (const [name, definition] of Object.entries(
-        config.mcpServers ?? {},
-      )) {
-        const cwd = contexts[name]?.cwd;
-        if (cwd) {
-          const relative = path.relative(
-            fs.realpathSync(options.workspace),
-            cwd,
-          );
-          if (
-            relative === ".." ||
-            relative.startsWith(".." + path.sep) ||
-            path.isAbsolute(relative)
-          )
-            throw new ConfigurationError(
-              project.source,
-              `/mcp/mcpServers/${name}/cwd`,
-              "must remain inside workspace",
-            );
-        }
-        const resolved =
-          definition.transport === "streamable-http"
-            ? definition
-            : { ...definition, cwd };
-        const identity = digest(
-          JSON.stringify([
-            fs.realpathSync(options.workspace),
-            project.source,
-            name,
-            resolved,
-          ]),
-        );
-        const overridePath = path.join(
-          options.home,
-          ".propio",
-          "mcp-overrides",
-          digest(fs.realpathSync(options.workspace)),
-          identity + ".json",
-        );
-        records[name] = {
-          scope: "project",
-          origins: ["project settings"],
-          definition: resolved,
-          identity,
-          overridePath,
-          preferredEnabled: readPreference(
-            overridePath,
-            resolved.enabled !== false,
-          ),
-        };
-        servers[name] = { ...resolved, enabled: false };
-      }
-    }
+    addProjectRecords(options, project, records, servers);
   }
   for (const [name, definition] of Object.entries(
     options.user.mcpServers ?? {},
@@ -113,19 +40,115 @@ export function resolveProjectMcp(options: {
     };
     servers[name] = definition;
   }
+  validateMergedNames(servers, records, options.userPath, project?.source);
+  return { config: validateMcpConfig({ mcpServers: servers }), records };
+}
+
+function validateMergedNames(
+  servers: Record<string, McpServerConfigEntry>,
+  records: Record<string, McpSourceRecord>,
+  userPath: string,
+  projectSource: string | undefined,
+) {
   const names = new Set<string>();
   for (const name of Object.keys(servers)) {
     const normalized = normalizeMcpNameSegment(name);
     if (names.has(normalized))
       throw new ConfigurationError(
-        records[name].scope === "user" ? options.userPath : project!.source,
+        records[name].scope === "user" ? userPath : projectSource!,
         "/mcpServers",
         "normalized server name collision",
       );
     names.add(normalized);
   }
-  return { config: validateMcpConfig({ mcpServers: servers }), records };
 }
+
+function projectConfig(project: {
+  source: string;
+  data: unknown;
+}): McpConfigFile | undefined {
+  const raw = (project.data as Record<string, unknown>).mcp;
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    throw new ConfigurationError(project.source, "/mcp", "expected object");
+  validateProjectFields(raw as Record<string, unknown>, project.source);
+  try {
+    return validateMcpConfig(raw);
+  } catch {
+    throw new ConfigurationError(
+      project.source,
+      "/mcp/mcpServers",
+      "invalid MCP definition",
+    );
+  }
+}
+
+function addProjectRecords(
+  options: Parameters<typeof resolveProjectMcp>[0],
+  project: { source: string; data: unknown },
+  records: Record<string, McpSourceRecord>,
+  servers: Record<string, McpServerConfigEntry>,
+) {
+  const config = projectConfig(project);
+  if (!config) return;
+  const workspace = fs.realpathSync(options.workspace);
+  const contexts = loadMcpExecutionContexts(
+    config,
+    project.source,
+    options.workspace,
+  );
+  for (const [name, definition] of Object.entries(config.mcpServers ?? {})) {
+    const cwd = contexts[name]?.cwd;
+    validateProjectCwd(workspace, cwd, project.source, name);
+    const resolved =
+      definition.transport === "streamable-http"
+        ? definition
+        : { ...definition, cwd };
+    const identity = digest(
+      JSON.stringify([workspace, project.source, name, resolved]),
+    );
+    const overridePath = path.join(
+      options.home,
+      ".propio",
+      "mcp-overrides",
+      digest(workspace),
+      identity + ".json",
+    );
+    records[name] = {
+      scope: "project",
+      origins: ["project settings"],
+      definition: resolved,
+      identity,
+      overridePath,
+      preferredEnabled: readPreference(
+        overridePath,
+        resolved.enabled !== false,
+      ),
+    };
+    servers[name] = { ...resolved, enabled: false };
+  }
+}
+
+function validateProjectCwd(
+  workspace: string,
+  cwd: string | undefined,
+  source: string,
+  name: string,
+) {
+  if (!cwd) return;
+  const relative = path.relative(workspace, cwd);
+  if (
+    relative === ".." ||
+    relative.startsWith(".." + path.sep) ||
+    path.isAbsolute(relative)
+  )
+    throw new ConfigurationError(
+      source,
+      `/mcp/mcpServers/${name}/cwd`,
+      "must remain inside workspace",
+    );
+}
+
 function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
@@ -137,44 +160,40 @@ function validateProjectFields(raw: Record<string, unknown>, source: string) {
   if (!servers || typeof servers !== "object" || Array.isArray(servers)) return;
   for (const [name, entry] of Object.entries(servers)) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    for (const key of Object.keys(entry))
-      if (
-        ![
-          "command",
-          "args",
-          "env",
-          "cwd",
-          "transport",
-          "url",
-          "tools",
-          "enabled",
-        ].includes(key)
-      )
-        throw new ConfigurationError(
-          source,
-          `/mcp/mcpServers/${name}/${key}`,
-          "unsupported field",
-        );
-    try {
-      validateMcpConfig({ mcpServers: { selected: entry } });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      const field = [
-        "command",
-        "args",
-        "env",
-        "cwd",
-        "transport",
-        "url",
-        "tools",
-        "enabled",
-      ].find((key) => message.includes(`"${key}"`));
+    validateEntryFields(entry, source, name);
+    validateProjectEntry(entry, source, name);
+  }
+}
+const entryFields = [
+  "command",
+  "args",
+  "env",
+  "cwd",
+  "transport",
+  "url",
+  "tools",
+  "enabled",
+];
+function validateEntryFields(entry: object, source: string, name: string) {
+  for (const key of Object.keys(entry))
+    if (!entryFields.includes(key))
       throw new ConfigurationError(
         source,
-        `/mcp/mcpServers/${name}${field ? "/" + field : ""}`,
-        "invalid MCP definition",
+        `/mcp/mcpServers/${name}/${key}`,
+        "unsupported field",
       );
-    }
+}
+function validateProjectEntry(entry: object, source: string, name: string) {
+  try {
+    validateMcpConfig({ mcpServers: { selected: entry } });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const field = entryFields.find((key) => message.includes(`"${key}"`));
+    throw new ConfigurationError(
+      source,
+      `/mcp/mcpServers/${name}${field ? "/" + field : ""}`,
+      "invalid MCP definition",
+    );
   }
 }
 export function persistProjectMcpToggle(
