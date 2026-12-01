@@ -1081,6 +1081,9 @@ export class Agent {
     return (this.rewindStore ??= WorkspaceRewind.open({
       workspace: this.rewindWorkspace,
       directory: this.rewindDirectory,
+      excludedDirectories: [
+        this.configuredSessionsDir ?? getDefaultSessionsDir(),
+      ],
       owner: "local",
       session: this.sessionId,
     }));

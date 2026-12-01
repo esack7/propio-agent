@@ -84,7 +84,6 @@ export class WorkspaceRewind {
   private baselineAliases = new Map<string, string[]>();
   private materialBytes = 0;
   private cachedMetadataBudget?: number;
-  private reclaimedBaseline = false;
   private warnings: string[] = [];
   private activeMaterials = new Set<string>();
   private cache = new Map<string, { stamp: string; state: FileState }>();
@@ -92,6 +91,7 @@ export class WorkspaceRewind {
     private readonly root: string,
     private readonly directory: string,
     private readonly limits: { bytes: number; file: number; turns: number },
+    private readonly excludedDirectories: string[],
   ) {}
 
   static open(options: {
@@ -100,6 +100,7 @@ export class WorkspaceRewind {
     owner: string;
     session: string;
     limits?: { bytes: number; file: number; turns: number };
+    excludedDirectories?: string[];
   }): WorkspaceRewind {
     const scope = digest(
       Buffer.from(JSON.stringify([options.owner, options.session])),
@@ -112,6 +113,9 @@ export class WorkspaceRewind {
         file: 5 * 1024 * 1024,
         turns: 10,
       },
+      [options.directory, ...(options.excludedDirectories ?? [])].map(
+        (directory) => path.resolve(directory),
+      ),
     );
     fs.mkdirSync(options.directory, { recursive: true, mode: 0o700 });
     if (fs.lstatSync(options.directory).isSymbolicLink())
@@ -220,7 +224,8 @@ export class WorkspaceRewind {
     if (
       !relative ||
       !absolute.startsWith(this.root + path.sep) ||
-      sensitivePath(relative)
+      sensitivePath(relative) ||
+      this.excluded(absolute)
     )
       throw new Error(`Unsafe or excluded path: ${relative}`);
     let cursor = this.root;
@@ -277,7 +282,10 @@ export class WorkspaceRewind {
   }
   private cachedFile(relative: string, stamp: string): FileState | undefined {
     const cached = this.cache.get(relative);
-    if (cached?.stamp !== stamp) return undefined;
+    if (cached?.stamp !== stamp) {
+      this.cache.delete(relative);
+      return undefined;
+    }
     if (!cached.state.hash) return cached.state;
     const stored = fs.existsSync(this.material(cached.state.hash));
     if (!stored && !this.baseline && this.makeRoom(Number(stamp.split(":")[0])))
@@ -353,15 +361,10 @@ export class WorkspaceRewind {
       this.materialBytes + bytes + Math.max(reserve, this.metadataBudget()) <=
         this.limits.bytes;
     if (fits()) return true;
-    // Reclaim speculative cache material once per baseline. Retained
-    // checkpoints (especially the latest editing turn) are never sacrificed
-    // to admit baseline bytes. A failed admission leaves digest memoization
-    // intact and is reported as unavailable coverage if the file changes.
-    if (!this.reclaimedBaseline) {
-      this.reclaimedBaseline = true;
-      this.collect(false);
-      if (!fits()) this.admitByEviction(bytes, reserve);
-    }
+    // Keep unchanged cached bytes, including paths not yet visited in this
+    // baseline. Evict checkpoints only when doing so can admit the file.
+    this.collect();
+    if (!fits()) this.admitByEviction(bytes, reserve);
     return fits();
   }
 
@@ -384,13 +387,15 @@ export class WorkspaceRewind {
       this.index.retention =
         "Older rewind checkpoints were removed by retention pressure.";
       this.cachedMetadataBudget = undefined;
-      this.collect(false);
+      this.collect();
       return;
     }
   }
 
   private retainedBytesWithout(removed: Set<Checkpoint>): number {
     const live = new Set(this.activeMaterials);
+    for (const cached of this.cache.values())
+      if (cached.state.stored && cached.state.hash) live.add(cached.state.hash);
     const retain = (state?: FileState) => {
       if (state?.hash) live.add(state.hash);
     };
@@ -436,9 +441,17 @@ export class WorkspaceRewind {
     this.cache.set(relative, { stamp, state });
     return state;
   }
+  private excluded(absolute: string): boolean {
+    return this.excludedDirectories.some(
+      (directory) =>
+        absolute === directory || absolute.startsWith(directory + path.sep),
+    );
+  }
   private snapshot(): Snapshot {
     const snapshot: Snapshot = Object.create(null) as Snapshot;
-    const listed = listWorkspaceFiles(this.root);
+    const listed = listWorkspaceFiles(this.root, (filename) =>
+      this.excluded(filename),
+    );
     this.scope = listed.scope;
     for (const relative of listed.paths) {
       const state = this.captureFile(relative);
@@ -459,7 +472,6 @@ export class WorkspaceRewind {
   }
   begin(): void {
     this.warnings = [];
-    this.reclaimedBaseline = false;
     this.activeMaterials.clear();
     // Never evict an unfinished restore.
     while (this.index.checkpoints.length >= this.limits.turns) {
@@ -482,6 +494,7 @@ export class WorkspaceRewind {
     const visit = (directory: string) => {
       for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
         const filename = path.join(directory, entry.name);
+        if (this.excluded(filename)) continue;
         this.inventory.add(aliasKey(path.relative(this.root, filename)));
         if (
           entry.isDirectory() &&
@@ -608,6 +621,7 @@ export class WorkspaceRewind {
         `Capture window: ${checkpoint.started} through ${checkpoint.ended}`,
         "External editor changes within this window may be included. External writes can race the final digest check and replacement.",
         "INCOMPLETE coverage: ignored and excluded content cannot be restored.",
+        "Host-owned session and rewind storage is excluded from capture and restore.",
         ...(this.index.failure ? [this.index.failure] : []),
         ...(this.index.retention ? [this.index.retention] : []),
         ...(checkpoint.omitted

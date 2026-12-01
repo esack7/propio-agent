@@ -28,18 +28,27 @@ export function sensitivePath(relativePath: string): boolean {
   );
 }
 
-function walkFiles(root: string, directory = root): string[] {
+function walkFiles(
+  root: string,
+  directory = root,
+  excluded: (absolute: string) => boolean = () => false,
+): string[] {
   const files: string[] = [];
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     if (entry.isDirectory() && SKIP_DIRECTORIES.has(entry.name)) continue;
     const absolutePath = path.join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...walkFiles(root, absolutePath));
+    if (excluded(absolutePath)) continue;
+    if (entry.isDirectory())
+      files.push(...walkFiles(root, absolutePath, excluded));
     else files.push(path.relative(root, absolutePath));
   }
   return files;
 }
 
-export function listWorkspaceFiles(root: string): {
+export function listWorkspaceFiles(
+  root: string,
+  excluded: (absolute: string) => boolean = () => false,
+): {
   paths: string[];
   scope: string;
 } {
@@ -54,14 +63,14 @@ export function listWorkspaceFiles(root: string): {
       },
     );
     return {
-      paths: [
-        ...new Set(output.toString("utf8").split("\0").filter(Boolean)),
-      ].sort(),
+      paths: [...new Set(output.toString("utf8").split("\0").filter(Boolean))]
+        .filter((relative) => !excluded(path.resolve(root, relative)))
+        .sort(),
       scope: "git_tracked_and_untracked",
     };
   } catch {
     return {
-      paths: walkFiles(root).sort(),
+      paths: walkFiles(root, root, excluded).sort(),
       scope: "filesystem_without_build_directories",
     };
   }

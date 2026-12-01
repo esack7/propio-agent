@@ -304,6 +304,36 @@ describe("private workspace rewind", () => {
       "sensitive path excluded",
     );
   });
+  test("baseline pressure evicts older turns without rereading unvisited cached files", () => {
+    for (const name of "abcdefghij") write(name, Buffer.alloc(4000, name));
+    const store = WorkspaceRewind.open({
+      ...options(),
+      limits: { bytes: 100000, file: 5000, turns: 10 },
+    });
+    const read = jest.spyOn(
+      store as unknown as { boundedRead(filename: string): Buffer },
+      "boundedRead",
+    );
+    let oldest = "";
+    for (let turn = 1; turn <= 3; turn++) {
+      store.begin();
+      write("a", Buffer.alloc(4000, turn));
+      store.finish();
+      if (turn === 1) oldest = store.preview().id;
+    }
+    read.mockClear();
+    store.begin();
+    expect(read).toHaveBeenCalledTimes(1);
+    write("j", "changed last file");
+    store.finish();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(() => store.restore(oldest)).toThrow("Stale rewind preview");
+    expect(store.restore(store.preview().id)).toEqual(["j"]);
+    expect(fs.readFileSync(path.join(workspace, "j"))).toEqual(
+      Buffer.alloc(4000, "j"),
+    );
+    read.mockRestore();
+  });
   test("shared material survives oldest-checkpoint eviction and unchanged turns reuse bytes", () => {
     write("a", "same");
     write("b", "same");
@@ -723,6 +753,37 @@ describe("private workspace rewind", () => {
     await agent.streamChat(userSubmission("change it"), () => {});
     return { agent, agentOptions };
   }
+  test("Agent excludes its session and rewind storage inside the workspace", async () => {
+    write("dirty", "original dirty bytes");
+    const sessionsDir = path.join(workspace, "sessions");
+    const rewindDirectory = path.join(workspace, "rewind");
+    fs.mkdirSync(sessionsDir);
+    const journal = path.join(sessionsDir, "journal");
+    fs.writeFileSync(journal, "private session data");
+    const agent = createTestAgent(
+      new ToolCallMockProvider("write", {
+        path: path.join(workspace, "dirty"),
+        content: "changed",
+      }),
+      { sessionsDir, rewindDirectory, rewindWorkspace: workspace },
+    );
+    try {
+      await agent.streamChat(userSubmission("change it"), () => {});
+      fs.appendFileSync(journal, "later journal activity");
+      const preview = agent.previewRewind();
+      expect(preview.paths).toEqual([path.join(workspace, "dirty")]);
+      expect(preview.lines.join("\n")).toContain("storage is excluded");
+      await rewindCommand(agent, true);
+      expect(fs.readFileSync(path.join(workspace, "dirty"), "utf8")).toBe(
+        "original dirty bytes",
+      );
+      expect(fs.readFileSync(journal, "utf8")).toContain(
+        "later journal activity",
+      );
+    } finally {
+      await agent.close();
+    }
+  });
   async function rewindCommand(agent: Agent, confirmed: boolean) {
     const stdout = createMockWriteStream();
     const stderr = createMockWriteStream();
