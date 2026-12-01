@@ -473,6 +473,35 @@ export class ToolPermissions {
     );
   }
 
+  private denyUnavailableApproval(
+    engine: PolicyEngine,
+    input: ToolAuthorizationInput,
+    request: ApprovalRequest,
+    askRule: string | undefined,
+  ): AgentToolPolicyDecision {
+    engine.abandon(request.id);
+    return denied(
+      input.name,
+      {
+        rule: NON_INTERACTIVE_RULE,
+        reason:
+          `approval required (${request.reason}); not available in non-interactive mode. ` +
+          nonInteractiveGuidance(
+            request,
+            askRule,
+            engine
+              .describe()
+              .rules.find(
+                (entry) => entry.effect === "ask" && entry.rule === askRule,
+              )?.origin,
+          ),
+        actor: "application",
+        source: "mode",
+      },
+      engine.mode,
+    );
+  }
+
   private async ask(
     engine: PolicyEngine,
     input: ToolAuthorizationInput,
@@ -482,27 +511,7 @@ export class ToolPermissions {
   ): Promise<AgentToolPolicyDecision> {
     const channel = this.channel;
     if (!channel) {
-      engine.abandon(request.id);
-      return denied(
-        input.name,
-        {
-          rule: NON_INTERACTIVE_RULE,
-          reason:
-            `approval required (${request.reason}); not available in non-interactive mode. ` +
-            nonInteractiveGuidance(
-              request,
-              askRule,
-              engine
-                .describe()
-                .rules.find(
-                  (entry) => entry.effect === "ask" && entry.rule === askRule,
-                )?.origin,
-            ),
-          actor: "application",
-          source: "mode",
-        },
-        engine.mode,
-      );
+      return this.denyUnavailableApproval(engine, input, request, askRule);
     }
     try {
       await input.beforeApproval?.();

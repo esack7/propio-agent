@@ -1398,7 +1398,79 @@ export class AgentRuntime {
     const drain = async () => {
       await Promise.all(active);
     };
-    try {
+    const launch = (toolCall: ChatToolCall) => {
+      const earlier = [...active];
+      let admit!: () => void;
+      const admitted = new Promise<void>((resolve) => {
+        admit = resolve;
+      });
+      this.toolAdmissions.set(toolCall.id!, {
+        awaiting: () => setState(toolCall.id!, "awaiting-approval"),
+        admitted: () => {
+          setState(toolCall.id!, "running");
+          admit();
+        },
+        beforeApproval: async () => {
+          setState(toolCall.id!, "awaiting-approval");
+          await Promise.all(earlier);
+        },
+      });
+      const task = this.processToolCall(
+        toolCall,
+        allowedTools,
+        iteration,
+        options,
+        onToken,
+        toolExecutionEvents,
+      )
+        .then((raw) => {
+          if (stopped) return;
+          const result =
+            this.dependencies.integrations?.processToolResult?.(raw) ?? raw;
+          this.contextManager.recordToolResults([result]);
+          completed.add(toolCall.id!);
+          setState(
+            toolCall.id!,
+            "completed",
+            result.status === "success" ? "success" : "error",
+          );
+          this.dependencies.integrations?.onToolResultCommitted?.(result);
+        })
+        .catch((error: unknown) => {
+          failure = error;
+          throw error;
+        })
+        .finally(() => {
+          admit();
+          this.toolAdmissions.delete(toolCall.id!);
+        });
+      active.add(task);
+      void task.finally(() => active.delete(task)).catch(() => {});
+      return { admitted, task };
+    };
+    const completeOutstanding = () => {
+      for (const call of toolCallsToExecute) {
+        if (completed.has(call.id!)) continue;
+        const result: ArtifactToolResult = {
+          toolCallId: call.id!,
+          toolName: call.function.name,
+          status: "error",
+          rawContent:
+            states.get(call.id!) === "running"
+              ? INTERRUPTED_RUNNING_RESULT
+              : INTERRUPTED_PENDING_RESULT,
+        };
+        this.contextManager.recordToolResults([result]);
+        setState(
+          call.id!,
+          "completed",
+          states.get(call.id!) === "running" ? "interrupted" : "not_run",
+        );
+        this.interruptedToolCallIds.push(call.id!);
+        this.dependencies.integrations?.onToolResultCommitted?.(result);
+      }
+    };
+    const runScheduled = async () => {
       for (const toolCall of toolCallsToExecute) {
         this.throwIfAbortCancelled(options?.abortSignal);
         const metadata = this.dependencies.tools.getToolMetadata?.(
@@ -1409,82 +1481,20 @@ export class AgentRuntime {
         if (!parallel) await drain();
         while (active.size >= 4) await Promise.race(active);
         this.throwIfAbortCancelled(options?.abortSignal);
-        const earlier = [...active];
-        let admit!: () => void;
-        const admitted = new Promise<void>((resolve) => {
-          admit = resolve;
-        });
-        this.toolAdmissions.set(toolCall.id!, {
-          awaiting: () => setState(toolCall.id!, "awaiting-approval"),
-          admitted: () => {
-            setState(toolCall.id!, "running");
-            admit();
-          },
-          beforeApproval: async () => {
-            setState(toolCall.id!, "awaiting-approval");
-            await Promise.all(earlier);
-          },
-        });
-        const task = this.processToolCall(
-          toolCall,
-          allowedTools,
-          iteration,
-          options,
-          onToken,
-          toolExecutionEvents,
-        )
-          .then((raw) => {
-            if (stopped) return;
-            const result =
-              this.dependencies.integrations?.processToolResult?.(raw) ?? raw;
-            this.contextManager.recordToolResults([result]);
-            completed.add(toolCall.id!);
-            setState(
-              toolCall.id!,
-              "completed",
-              result.status === "success" ? "success" : "error",
-            );
-            this.dependencies.integrations?.onToolResultCommitted?.(result);
-          })
-          .catch((error: unknown) => {
-            failure = error;
-            throw error;
-          })
-          .finally(() => {
-            admit();
-            this.toolAdmissions.delete(toolCall.id!);
-          });
-        active.add(task);
-        void task.finally(() => active.delete(task)).catch(() => {});
+        const { admitted, task } = launch(toolCall);
         await this.awaitWithAbortSignal(admitted, options?.abortSignal);
         if (failure) throw failure;
         if (!parallel) await task;
       }
       await drain();
       if (failure) throw failure;
+    };
+    try {
+      await runScheduled();
     } catch (error) {
       stopped = true;
       if (options?.abortSignal?.aborted) {
-        for (const call of toolCallsToExecute) {
-          if (completed.has(call.id!)) continue;
-          const result: ArtifactToolResult = {
-            toolCallId: call.id!,
-            toolName: call.function.name,
-            status: "error",
-            rawContent:
-              states.get(call.id!) === "running"
-                ? INTERRUPTED_RUNNING_RESULT
-                : INTERRUPTED_PENDING_RESULT,
-          };
-          this.contextManager.recordToolResults([result]);
-          setState(
-            call.id!,
-            "completed",
-            states.get(call.id!) === "running" ? "interrupted" : "not_run",
-          );
-          this.interruptedToolCallIds.push(call.id!);
-          this.dependencies.integrations?.onToolResultCommitted?.(result);
-        }
+        completeOutstanding();
       }
       throw error;
     }
