@@ -21,6 +21,7 @@ interface UnstoredSource {
   path: string;
   identity: string;
   hash?: string;
+  missingAtCapture?: boolean;
 }
 interface Checkpoint {
   unstoredSources?: UnstoredSource[];
@@ -264,6 +265,9 @@ export class WorkspaceRewind {
       if (latest.warnings.length) {
         latest.warnings.pop();
         latest.omittedWarnings = (latest.omittedWarnings ?? 0) + 1;
+      } else if (latest.unstoredSources?.length) {
+        delete latest.unstoredSources;
+        latest.inventoryIncomplete = true;
       } else if (latest.changes.length) {
         latest.changes.pop();
         if (!latest.changes.some((change) => !change.before))
@@ -643,12 +647,16 @@ export class WorkspaceRewind {
   private retainChanges(changes: Change[], baseline: Snapshot): void {
     if (changes.length)
       this.index.checkpoints.push({
-        unstoredSources: this.inventoryFiles.filter((source) => {
-          const state = baseline[source.path];
-          if (state?.hash && state.stored) return false;
-          source.hash = state?.hash;
-          return true;
-        }),
+        unstoredSources: changes.some((change) => !change.before)
+          ? this.inventoryFiles.filter((source) => {
+              const state = baseline[source.path];
+              if (state?.hash && state.stored) return false;
+              source.hash = state?.hash;
+              source.missingAtCapture =
+                !source.hash && !this.protectedStat(source.path);
+              return true;
+            })
+          : undefined,
         inventoryIncomplete: this.inventoryIncomplete,
         protectedPaths: changes.some((change) => !change.before)
           ? Object.keys(baseline)
@@ -836,12 +844,15 @@ export class WorkspaceRewind {
       );
     for (const source of checkpoint.unstoredSources ?? []) {
       const identityMatches = source.identity === `${target.dev}:${target.ino}`;
+      if (identityMatches)
+        throw new Error(
+          `Conflict: ${change.path} aliases pre-existing ${source.path}; later edits preserved`,
+        );
       const hashMatches = source.hash && source.hash === change.after?.hash;
-      // Excluded content is never read. If an excluded source disappeared,
-      // a copy-and-delete move cannot be distinguished from new content.
-      const unknownSourceMissing =
-        !source.hash && !this.protectedStat(source.path);
-      if (identityMatches || hashMatches || unknownSourceMissing)
+      // Excluded content is never read. Disappearance during the capture
+      // window may be a copy-and-delete move; later moves are unrelated.
+      const unknownSourceMissing = source.missingAtCapture;
+      if (hashMatches || unknownSourceMissing)
         throw new Error(
           `INCOMPLETE: ${change.path} may contain unrestorable baseline content from ${source.path}; preserve it and restore manually`,
         );

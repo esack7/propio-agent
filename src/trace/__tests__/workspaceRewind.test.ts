@@ -145,14 +145,15 @@ describe("private workspace rewind", () => {
             path.join(workspace, "secrets"),
           );
       }
-      expect(store.restore(store.preview().id)).toEqual(
+      const resumed = WorkspaceRewind.open(options());
+      expect(resumed.restore(resumed.preview().id)).toEqual(
         expect.arrayContaining(["dirty", "created"]),
       );
       expect(fs.existsSync(path.join(workspace, "created"))).toBe(false);
       expect(fs.readFileSync(path.join(workspace, "dirty"), "utf8")).toBe(
         "original dirty bytes",
       );
-      expect(() => store.preview()).toThrow("No captured workspace changes");
+      expect(() => resumed.preview()).toThrow("No captured workspace changes");
     },
   );
   test("preflight rejects a created-file inode alias before modifying other paths", () => {
