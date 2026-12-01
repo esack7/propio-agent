@@ -1364,6 +1364,29 @@ export class AgentRuntime {
     }
   }
 
+  private canRunToolsTogether(toolCall: ChatToolCall): boolean {
+    const metadata = this.dependencies.tools.getToolMetadata?.(
+      toolCall.function.name,
+    );
+    return metadata?.readOnly === true && metadata.concurrencySafe === true;
+  }
+
+  private processOrderedToolOutcomes(
+    calls: ChatToolCall[],
+    outcomes: ReadonlyMap<string, ArtifactToolResult>,
+  ): void {
+    // Raw outcomes are durable already; charge output budgets in request order.
+    for (const call of calls) {
+      const raw = outcomes.get(call.id!)!;
+      const result =
+        this.dependencies.integrations?.processToolResult?.(raw) ?? raw;
+      if (result !== raw) {
+        this.contextManager.recordToolResults([result]);
+        this.dependencies.integrations?.onToolResultCommitted?.(result);
+      }
+    }
+  }
+
   private async executeToolCalls(
     toolCallsToExecute: ChatToolCall[],
     allowedTools: ReadonlySet<string> | undefined,
@@ -1488,16 +1511,10 @@ export class AgentRuntime {
         }
       }
     };
-    const canRunTogether = (toolCall: ChatToolCall) => {
-      const metadata = this.dependencies.tools.getToolMetadata?.(
-        toolCall.function.name,
-      );
-      return metadata?.readOnly === true && metadata.concurrencySafe === true;
-    };
     const scheduleCall = async (toolCall: ChatToolCall) => {
       if (failure) throw failure;
       this.throwIfAbortCancelled(controller.signal);
-      const parallel = canRunTogether(toolCall);
+      const parallel = this.canRunToolsTogether(toolCall);
       if (!parallel) await drain();
       while (active.size >= MAX_CONCURRENT_TOOL_CALLS)
         await Promise.race(active);
@@ -1516,16 +1533,7 @@ export class AgentRuntime {
     try {
       for (const call of toolCallsToExecute) setState(call.id!, "queued");
       await runScheduled();
-      // Raw outcomes are durable already; charge output budgets in request order.
-      for (const call of toolCallsToExecute) {
-        const raw = outcomes.get(call.id!)!;
-        const result =
-          this.dependencies.integrations?.processToolResult?.(raw) ?? raw;
-        if (result !== raw) {
-          this.contextManager.recordToolResults([result]);
-          this.dependencies.integrations?.onToolResultCommitted?.(result);
-        }
-      }
+      this.processOrderedToolOutcomes(toolCallsToExecute, outcomes);
     } catch (error) {
       stopped = true;
       controller.abort(error);
