@@ -168,6 +168,8 @@ export const mcpContentSchema = z.object({
 });
 export const mcpOutcomeSchema = z.object({
   kind: z.literal("mcp_call"),
+  connectionGeneration: z.number().int().nonnegative().optional(),
+  catalogRevision: z.number().int().nonnegative().optional(),
   classification: z.enum([
     "succeeded",
     "remote_error",
