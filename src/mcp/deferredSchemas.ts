@@ -125,13 +125,11 @@ export class DeferredMcpSchemas {
         .includes(query),
     );
     // Revisions are opaque digests, never full schemas or catalog descriptions.
-    const results = matches
-      .slice(offset, offset + 10)
-      .map((s) => ({
-        name: s.function.name.slice(0, 64),
-        description: (s.function.description ?? "").slice(0, 240),
-        revision: identity(s),
-      }));
+    const results = matches.slice(offset, offset + 10).map((s) => ({
+      name: s.function.name.slice(0, 64),
+      description: (s.function.description ?? "").slice(0, 240),
+      revision: identity(s),
+    }));
     return JSON.stringify({
       status: "success",
       results,
