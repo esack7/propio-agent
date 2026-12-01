@@ -88,22 +88,34 @@ export function projectMcpResult(
     ? errorPrefix +
       (content || "The MCP server reported an error without details.")
     : content || "Tool completed successfully.";
-  if (Buffer.byteLength(content) > projectionLimitBytes) {
-    const marker = "[MCP text truncated]";
-    // Tiny caller-supplied budgets still carry an explicit truncation marker.
-    const suffix =
-      projectionLimitBytes < Buffer.byteLength(marker) ? "[cut]" : marker;
-    const boundedSuffix = suffix.slice(0, projectionLimitBytes);
-    content =
-      new TextDecoder().decode(
-        Buffer.from(content).subarray(
-          0,
-          Math.max(0, projectionLimitBytes - Buffer.byteLength(boundedSuffix)),
-        ),
-        { stream: true },
-      ) + boundedSuffix;
+  const projection = boundMcpText(content, projectionLimitBytes);
+  content = projection.content;
+  if (projection.truncated) {
     mcp.projection.truncated = true;
     mcp.projection.losses.push({ reason: "truncated" });
   }
   return { content, mcp };
+}
+
+/** Bound the complete diagnostic, including prefixes, without splitting UTF-8. */
+export function boundMcpText(
+  content: string,
+  limitBytes: number,
+): { content: string; truncated: boolean } {
+  if (Buffer.byteLength(content) <= limitBytes)
+    return { content, truncated: false };
+  const marker = "[MCP text truncated]";
+  const suffix = limitBytes < Buffer.byteLength(marker) ? "[cut]" : marker;
+  const boundedSuffix = suffix.slice(0, limitBytes);
+  return {
+    content:
+      new TextDecoder().decode(
+        Buffer.from(content).subarray(
+          0,
+          Math.max(0, limitBytes - Buffer.byteLength(boundedSuffix)),
+        ),
+        { stream: true },
+      ) + boundedSuffix,
+    truncated: true,
+  };
 }

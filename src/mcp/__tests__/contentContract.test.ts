@@ -447,3 +447,34 @@ it("forwards the execution context through the Agent MCP dispatch path", async (
   expect(execute).toHaveBeenCalledWith(name, {}, context);
   expect(context.admitted).toHaveBeenCalledTimes(1);
 });
+
+it("bounds oversized protocol errors through runtime artifacts and numbered replay", async () => {
+  const manager = await connect({ projectionLimitBytes: 96 });
+  const recorded = await runTool(registryFor(manager), {
+    fail: true,
+    largeFailure: true,
+  });
+  const artifact = recorded.restored.artifacts[0];
+  expect(Buffer.byteLength(artifact.content)).toBeLessThanOrEqual(96);
+  expect(artifact.content).toContain("[MCP text truncated]");
+  expect(artifact.content).toContain("Error executing");
+  expect(artifact.content).not.toContain("�");
+  expect(artifact).toMatchObject({
+    mcp: {
+      blocks: [],
+      projection: { truncated: true, losses: [{ reason: "truncated" }] },
+    },
+    mcpOutcome: {
+      classification: "remote_error",
+      completion: "unknown",
+      protocolErrorCode: -32603,
+    },
+  });
+  expect(recorded.replayed).toMatchObject({
+    event: {
+      result: artifact.content,
+      mcp: artifact.mcp,
+      mcpOutcome: artifact.mcpOutcome,
+    },
+  });
+});

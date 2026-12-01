@@ -1335,6 +1335,8 @@ try {
   defaults to the typed payload cap (8 MiB), so CLI output storage receives full
   ordinary text results. Explicit smaller limits include a bounded truncation marker
   in the model-facing text, including error prefixes within the byte budget.
+  Protocol-error diagnostics use the same projection cap and marker; truncated
+  failures also retain empty `mcp.blocks` and explicit truncation loss metadata.
   `executeToolWithStatus(name, args, { signal })` supports cancellation: before
   dispatch it records `not_started`; after dispatch completion remains `unknown`.
   Cancellation never replays a request. These additive fields survive executable

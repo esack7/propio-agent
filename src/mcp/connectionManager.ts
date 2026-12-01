@@ -1,4 +1,4 @@
-import { projectMcpResult } from "./content.js";
+import { boundMcpText, projectMcpResult } from "./content.js";
 import {
   ScopedMcpOAuth,
   McpLoginRequiredError,
@@ -655,14 +655,30 @@ export class McpConnectionManager {
           }
         : classifyMcpCallError(error);
       await this.invalidateFailedCall(runtime, connectionId, failure, error);
-      return {
-        status: "error",
-        content: formatToolCallError(
+      const projection = boundMcpText(
+        formatToolCallError(
           toolName,
           failure.classification === "cancelled"
             ? "MCP call cancelled; remote completion is unknown."
             : connectionError(runtime.config, error),
         ),
+        this.projectionLimitBytes,
+      );
+      return {
+        status: "error",
+        content: projection.content,
+        ...(projection.truncated
+          ? {
+              mcp: {
+                blocks: [],
+                isError: true,
+                projection: {
+                  truncated: true,
+                  losses: [{ reason: "truncated" as const }],
+                },
+              },
+            }
+          : {}),
         outcome: {
           kind: "mcp_call",
           ...failure,

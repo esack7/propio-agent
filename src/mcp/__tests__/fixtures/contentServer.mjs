@@ -16,7 +16,10 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
   if (params.arguments?.receiptFile)
     appendFileSync(params.arguments.receiptFile, "call\n");
   if (params.arguments?.hang) return new Promise(() => {});
-  if (params.arguments?.fail) throw new Error("remote failure");
+  if (params.arguments?.fail)
+    throw new Error(
+      params.arguments.largeFailure ? "😀".repeat(500000) : "remote failure",
+    );
   return params.arguments.result;
 });
 await server.connect(new StdioServerTransport());
