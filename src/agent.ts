@@ -3952,7 +3952,6 @@ export class Agent {
     return this.mcpManager.getServerSummaries();
   }
 
-  // fallow-ignore-next-line unused-class-member
   getMcpServerDetail(name: string): McpServerDetail | null {
     return this.mcpManager.getServerDetail(name);
   }
@@ -3978,7 +3977,6 @@ export class Agent {
     this.recordConfigurationChange(`mcp_server_logout:${name}`, "mcp");
   }
 
-  // fallow-ignore-next-line unused-class-member
   async trustMcpServer(
     name: string,
     persist = false,

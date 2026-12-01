@@ -238,6 +238,20 @@ function renderToggleResult(
   else ui.error(formatActionFailure(label, summary));
 }
 
+function renderProjectToggleResult(
+  summary: McpServerSummary,
+  enabling: boolean,
+  ui: McpUi,
+): void {
+  if (enabling && summary.status === "failed") {
+    renderToggleResult(summary, enabling, ui);
+    return;
+  }
+  ui.success(
+    `Saved ${enabling ? "enabled" : "disabled"} preference for ${summary.name}; ${summary.trustRequired ? "inactive pending trust" : "connection trust is separate"}.`,
+  );
+}
+
 async function handleMcpEnableDisable(
   subcommand: "enable" | "disable",
   rest: string,
@@ -252,13 +266,7 @@ async function handleMcpEnableDisable(
   try {
     const summary = await agent.setMcpServerEnabled(rest, enabling);
     if (agent.getMcpServerDetail(rest)?.preferredEnabled !== undefined) {
-      if (enabling && summary.status === "failed") {
-        renderToggleResult(summary, enabling, ui);
-        return;
-      }
-      ui.success(
-        `Saved ${enabling ? "enabled" : "disabled"} preference for ${summary.name}; ${summary.trustRequired ? "inactive pending trust" : "connection trust is separate"}.`,
-      );
+      renderProjectToggleResult(summary, enabling, ui);
       return;
     }
     renderToggleResult(summary, enabling, ui);
