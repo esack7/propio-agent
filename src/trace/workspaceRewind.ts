@@ -83,6 +83,7 @@ export class WorkspaceRewind {
   private baselineScope = "";
   private baselineAliases = new Map<string, string[]>();
   private materialBytes = 0;
+  private cachedMetadataBudget?: number;
   private reclaimedBaseline = false;
   private warnings: string[] = [];
   private activeMaterials = new Set<string>();
@@ -145,6 +146,9 @@ export class WorkspaceRewind {
     }
   }
   private metadataBudget(): number {
+    return (this.cachedMetadataBudget ??= this.measureMetadataBudget());
+  }
+  private measureMetadataBudget(): number {
     // Reserve the largest index written while applying retained restores.
     return (
       Buffer.byteLength(JSON.stringify(this.index)) +
@@ -157,6 +161,7 @@ export class WorkspaceRewind {
     );
   }
   private save(): void {
+    this.cachedMetadataBudget = undefined;
     const tmp = path.join(this.directory, `${randomUUID()}.tmp`);
     this.collect();
     if (this.materialBytes + this.metadataBudget() > this.limits.bytes) {
@@ -200,6 +205,7 @@ export class WorkspaceRewind {
         latest.changes.pop();
         latest.omitted = (latest.omitted ?? 0) + 1;
       } else break;
+      this.cachedMetadataBudget = undefined;
       this.collect(false);
     }
   }
@@ -330,6 +336,7 @@ export class WorkspaceRewind {
     );
     if (index < 0) return false;
     this.index.checkpoints.splice(index, 1);
+    this.cachedMetadataBudget = undefined;
     this.index.retention =
       "Older rewind checkpoints were removed by retention pressure.";
     this.collect(false);
@@ -340,8 +347,9 @@ export class WorkspaceRewind {
     const reserve = Math.min(1024 * 1024, Math.floor(this.limits.bytes / 2));
     if (bytes > this.limits.bytes - reserve) return false;
     const fits = () =>
+      this.materialBytes + bytes <= this.limits.bytes - reserve &&
       this.materialBytes + bytes + Math.max(reserve, this.metadataBudget()) <=
-      this.limits.bytes;
+        this.limits.bytes;
     if (fits()) return true;
     // Reclaim speculative cache material once per baseline. Retained
     // checkpoints (especially the latest editing turn) are never sacrificed
@@ -373,6 +381,7 @@ export class WorkspaceRewind {
       );
       this.index.retention =
         "Older rewind checkpoints were removed by retention pressure.";
+      this.cachedMetadataBudget = undefined;
       this.collect(false);
       return;
     }
@@ -517,6 +526,13 @@ export class WorkspaceRewind {
     delete this.index.failure;
     this.collect();
     this.save();
+  }
+  /** Release speculative source copies, preserving durable restore material. */
+  close(): void {
+    this.baseline = undefined;
+    this.activeMaterials.clear();
+    this.cache.clear();
+    this.collect(false);
   }
   private absenceUnproven(relative: string, baselineScope: string): boolean {
     return (

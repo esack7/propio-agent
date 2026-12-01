@@ -1179,6 +1179,7 @@ export class Agent {
 
   async close(): Promise<void> {
     await this.backgroundJobs.close();
+    this.closeRewindStore();
     this.activeTraceRun?.close?.();
     this.activeTraceRun = undefined;
     try {
@@ -3654,8 +3655,17 @@ export class Agent {
     }
   }
 
-  private adoptImportedSessionId(sessionId: string | undefined): void {
+  private closeRewindStore(): void {
+    try {
+      this.rewindStore?.close();
+    } catch {
+      // Cache reclamation is best effort; retained checkpoints remain usable.
+    }
     this.rewindStore = undefined;
+  }
+
+  private adoptImportedSessionId(sessionId: string | undefined): void {
+    this.closeRewindStore();
     if (sessionId && isSafeSessionId(sessionId)) {
       (this as any).sessionId = sessionId;
       return;

@@ -58,6 +58,54 @@ describe("private workspace rewind", () => {
     expect(fs.readFileSync(path.join(workspace, "dirty"))).toEqual(bytes);
     expect(fs.existsSync(path.join(workspace, "created"))).toBe(false);
   });
+  test("close reclaims speculative copies and preserves checkpoint bytes", () => {
+    write("dirty", Buffer.from([0, 255, 1]));
+    write("unchanged", "speculative");
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    store.finish();
+    const materialNames = () => {
+      const scope = fs.readdirSync(options().directory)[0];
+      return fs
+        .readdirSync(path.join(options().directory, scope))
+        .filter((name) => /^[a-f0-9]{64}$/.test(name));
+    };
+    store.close();
+    expect(materialNames()).toEqual([]);
+    store.begin();
+    write("dirty", "changed");
+    store.finish();
+    store.close();
+    expect(materialNames()).toHaveLength(1);
+    const resumed = WorkspaceRewind.open(options());
+    resumed.restore(resumed.preview().id);
+    expect(fs.readFileSync(path.join(workspace, "dirty"))).toEqual(
+      Buffer.from([0, 255, 1]),
+    );
+  });
+  test("metadata serialization stays bounded for over-budget and reopened baselines", () => {
+    write("a", "before");
+    const config = {
+      ...options(),
+      limits: { bytes: 10000, file: 5000, turns: 10 },
+    };
+    const store = WorkspaceRewind.open(config);
+    store.begin();
+    write("a", "after");
+    write("created", "new");
+    store.finish();
+    for (let index = 0; index < 100; index++)
+      write(`z${index}`, String(index).padEnd(4000, "x"));
+    for (const current of [store, WorkspaceRewind.open(config)]) {
+      const measure = jest.spyOn(
+        current as unknown as { measureMetadataBudget(): number },
+        "measureMetadataBudget",
+      );
+      current.begin();
+      expect(measure.mock.calls.length).toBeLessThanOrEqual(2);
+      current.finish();
+    }
+  });
   test.each([
     ["Foo", "foo", false],
     ["Foo", "foo", true],
@@ -685,7 +733,11 @@ describe("private workspace rewind", () => {
     );
     try {
       expect(() => resumed.previewRewind()).toThrow("No captured");
+      const outgoing = (resumed as unknown as { rewindStore: WorkspaceRewind })
+        .rewindStore;
+      const close = jest.spyOn(outgoing, "close");
       resumed.importSession(agent.exportSession());
+      expect(close).toHaveBeenCalledTimes(1);
       await resumed.restoreRewind(resumed.previewRewind().id);
       expect(fs.readFileSync(path.join(workspace, "dirty"), "utf8")).toBe(
         "original dirty bytes",

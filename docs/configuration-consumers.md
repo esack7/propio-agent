@@ -143,3 +143,11 @@ turn startup through final capture: another editor's changes in that interval
 may be included. Digest and symlink checks detect intervening changes, but there
 is still a race between the last check and replacement with external writers.
 Mode-only changes are not captured. Pause external writers while rewinding. Rewind affects workspace files only.
+
+Rewind also caches eligible source bytes between turns for reuse. Orderly close
+and session switching reclaim cache-only copies while retaining checkpoint and
+unfinished-restore material. Cleanup is best effort. A crash can leave up to the
+per-session storage bound of private copies, including unchanged files. Automatic
+age-based session pruning currently does not remove rewind stores. To reclaim
+these copies, resume and close the session, or remove its private rewind directory
+when no process is using it (removal also discards its rewind checkpoints).
