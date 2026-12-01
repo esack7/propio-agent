@@ -2977,6 +2977,7 @@ export class Agent {
     this.summaryDirty = false;
     this.lastPromptPlanSnapshot = null;
     this.contextManager.clear();
+    this.taskList.restore(undefined);
     this.pendingGuidance = [];
     this.checkpointCoverageWarning = undefined;
     if (hadInvokedSkills) {

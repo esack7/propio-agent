@@ -2,7 +2,7 @@ import type { ChatStreamEvent, LLMProvider } from "@propio-ai/providers";
 import { createDefaultToolRegistry } from "../../tools/factory.js";
 import { SessionTaskList } from "../taskList.js";
 import { createTestAgent } from "../../__tests__/testHelpers.js";
-import { parseSession } from "../../context/persistence.js";
+import { parseSession, SessionParseError } from "../../context/persistence.js";
 
 function registry(taskList = new SessionTaskList()) {
   return createDefaultToolRegistry({
@@ -121,7 +121,9 @@ it("persists stable IDs through the production Agent and clears tasks on legacy 
     expect(parseSession(first.exportSession()).metadata.tasks).toEqual(tasks);
     const invalid = JSON.parse(snapshot);
     invalid.metadata.tasks[0].status = "invalid";
-    expect(() => first.importSession(JSON.stringify(invalid))).toThrow();
+    expect(() => first.importSession(JSON.stringify(invalid))).toThrow(
+      SessionParseError,
+    );
     expect(parseSession(first.exportSession()).metadata.tasks).toEqual(tasks);
   } finally {
     await first.close();
@@ -138,3 +140,73 @@ it("detaches snapshots and rejects malformed task restores atomically", () => {
   expect(() => tasks.restore([task, task])).toThrow();
   expect(tasks.list()).toEqual([task]);
 });
+
+it.each(["clear", "new account", "transfer"])(
+  "scopes Agent tasks when choosing %s",
+  async (choice) => {
+    const agent = createTestAgent(taskProvider("Private task"), {
+      mcpConfig: { mcpServers: {} },
+      providersConfig: {
+        default: "first",
+        providers: ["first", "second"].map((name) => ({
+          name,
+          type: "openai" as const,
+          auth: { mode: "chatgpt" as const, accountId: name },
+          models: [
+            { name: "Fixture", key: "fixture", contextWindowTokens: 32000 },
+          ],
+          defaultModel: "fixture",
+        })),
+      },
+    });
+    try {
+      await agent.streamChat({ text: "Create a task" }, () => {});
+      const before = parseSession(agent.exportSession()).metadata.tasks;
+      expect(before).toHaveLength(1);
+      if (choice === "clear") agent.clearContext();
+      else
+        agent.switchProvider("second", undefined, {
+          transferTranscript: choice === "transfer",
+        });
+      const expected = choice === "transfer" ? before : [];
+      expect(parseSession(agent.exportSession()).metadata.tasks).toEqual(
+        expected,
+      );
+      // Drive task_list through the same Agent after resetting or transferring.
+      const tools = agent as unknown as {
+        provider: LLMProvider;
+      };
+      tools.provider = {
+        name: "list-fixture",
+        getCapabilities: () => ({ contextWindowTokens: 32000 }),
+        async *streamChat(request): AsyncIterable<ChatStreamEvent> {
+          if (
+            request.messages.some((message) =>
+              message.toolResults?.some(
+                (result) => result.toolCallId === "list-after-switch",
+              ),
+            )
+          ) {
+            const result = request.messages
+              .flatMap((message) => message.toolResults ?? [])
+              .find((result) => result.toolCallId === "list-after-switch");
+            expect(JSON.parse(result!.content).tasks).toEqual(expected);
+            yield { delta: "Listed" };
+          } else
+            yield {
+              type: "tool_calls",
+              toolCalls: [
+                {
+                  id: "list-after-switch",
+                  function: { name: "task_list", arguments: {} },
+                },
+              ],
+            };
+        },
+      };
+      await agent.streamChat({ text: "List tasks" }, () => {});
+    } finally {
+      await agent.close();
+    }
+  },
+);

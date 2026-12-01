@@ -346,7 +346,13 @@ function validateMetadata(metadata: unknown): void {
       "metadata.recoveryCheckpoint must be a boolean",
     );
   }
-  parseSessionTasks(meta.tasks);
+  try {
+    parseSessionTasks(meta.tasks);
+  } catch (error) {
+    throw new SessionParseError(
+      error instanceof Error ? error.message : "Invalid session tasks.",
+    );
+  }
   validateAgentModeMetadata(meta);
   validateStringArrayField(meta, "sessionGrants", "metadata");
   validatePlanMetadata(meta);

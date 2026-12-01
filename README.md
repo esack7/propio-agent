@@ -574,6 +574,7 @@ in `ask`:
 | `write`, `edit`                                          | asks     |
 | `bash`                                                   | asks     |
 | `web_fetch`                                              | asks     |
+| `task_create`, `task_list`, `task_update`                | asks     |
 | any MCP tool, and any tool that declares no capabilities | asks     |
 
 The workspace is the directory the agent was started in. Paths are checked
@@ -982,7 +983,8 @@ Conversation tasks are available through `task_create` (`{"title":"Review tests"
 `task_list` (`{}`), and `task_update` (`{"id":"<task ID>","status":"in_progress"}`).
 Statuses are `pending`, `in_progress` and `completed`. IDs survive session save and
 resume. Each conversation has its own list; loading an older snapshot without tasks
-starts with an empty list. Task changes run in order and do not launch child agents.
+starts with an empty list. `/clear` empties the task list too. Switching accounts
+with a new conversation clears tasks; transferring the transcript keeps them. Task changes run in order and do not launch child agents.
 These tools are enabled by default and follow normal tool permissions.
 
 ### Built-in tools
