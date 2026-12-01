@@ -2347,7 +2347,9 @@ for storage, retention, exclusions, conflicts and external-writer races.
 Tracked `.propio/settings.json` may declare servers using the same entry schema:
 
 ```json
-{ "mcp": { "mcpServers": { "docs": { "command": "docs-server", "cwd": ".." } } } }
+{
+  "mcp": { "mcpServers": { "docs": { "command": "docs-server", "cwd": ".." } } }
+}
 ```
 
 Every source is validated, including shadowed and disabled definitions. Relative
