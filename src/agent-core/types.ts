@@ -179,6 +179,11 @@ export interface AgentContextStore {
     toolCalls?: ChatToolCall[],
     options?: { reasoningContent?: string },
   ): void;
+  /**
+   * Upsert by toolCallId, retaining exactly one result per call. Results arrive in
+   * completion order and may be replaced after request-ordered output processing.
+   * Render model-facing results in the originating request's call order.
+   */
   recordToolResults(results: ArtifactToolResult[]): void;
   /** Add an operator message to the turn in progress, reopening it if it had ended. */
   appendOperatorGuidance(text: string): void;

@@ -139,7 +139,13 @@ it("overlaps at most four reads, keeps barriers exclusive and returns request or
 });
 
 it("retains a later completed result when active and queued calls are interrupted", async () => {
-  const f = fixture(["read", "read", "write"]);
+  const processed: string[] = [];
+  const f = fixture(["read", "read", "write"], undefined, {
+    processToolResult(result) {
+      processed.push(result.toolCallId);
+      return { ...result, rawContent: "persisted output path=/output/1" };
+    },
+  });
   const controller = new AbortController();
   const events: AgentVisibilityEvent[] = [];
   const run = f.runtime.streamChat({ text: "go" }, () => {}, {
@@ -154,7 +160,15 @@ it("retains a later completed result when active and queued calls are interrupte
   controller.abort("interrupt");
   await rejected;
   expect(f.started).toEqual(["read", "read"]);
-  expect(f.committed).toEqual(["1", "0", "2"]);
+  expect(f.committed).toEqual(["1", "0", "2", "1"]);
+  expect(processed).toEqual(["1"]);
+  await f.runtime.streamChat({ text: "continue" }, () => {});
+  const results = f.requests[1]!.messages.flatMap(
+    (message) => message.toolResults ?? [],
+  );
+  expect(results.map((result) => result.toolCallId)).toEqual(["0", "1", "2"]);
+  expect(results[1]!.content).toContain("persisted output path=/output/1");
+  expect(processed).toEqual(["1"]);
   expect(
     events.filter(
       (event) => event.type === "tool_state" && event.state === "completed",
@@ -295,4 +309,22 @@ it("settles active siblings after an observer fails and ignores late results", a
       (event) => event.type === "tool_state" && event.state === "completed",
     ),
   ).toHaveLength(3);
+});
+
+it("does not charge results again after processing fails and still processes siblings", async () => {
+  const processed: string[] = [];
+  const f = fixture(["read", "read", "read"], undefined, {
+    processToolResult(result) {
+      processed.push(result.toolCallId);
+      if (result.toolCallId !== "2") throw new Error("processing failed");
+      return { ...result, rawContent: "processed" };
+    },
+  });
+  const run = f.runtime.streamChat({ text: "go" }, () => {});
+  const rejected = expect(run).rejects.toThrow("processing failed");
+  await f.starts[2]!.promise;
+  for (const wait of f.waits) wait.release();
+  await rejected;
+  expect(processed).toEqual(["0", "1", "2"]);
+  expect(f.committed).toEqual(["0", "1", "2", "2"]);
 });

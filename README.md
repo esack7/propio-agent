@@ -2204,3 +2204,9 @@ MCP file before provider authentication, first-run setup, model requests or MCP
 startup. Help, version and offline trace commands remain independent of settings,
 including through the sandbox launcher. No repository-supplied MCP command is
 activated: project MCP definitions, trust and activation belong to Phase 12.
+
+Agent-core migration: custom `AgentContextStore.recordToolResults` implementations
+must upsert by `toolCallId`, keeping exactly one result per call, and render results
+in the originating request's call order. Concurrent batches record raw outcomes in
+completion order, then may replace the same call's result after output processing.
+Completed outcomes are processed in request order even when the batch is interrupted.

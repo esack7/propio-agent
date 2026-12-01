@@ -1374,15 +1374,25 @@ export class AgentRuntime {
   private processOrderedToolOutcomes(
     calls: ChatToolCall[],
     outcomes: ReadonlyMap<string, ArtifactToolResult>,
+    processed: Set<string>,
+    preserveFailure = false,
   ): void {
     // Raw outcomes are durable already; charge output budgets in request order.
     for (const call of calls) {
-      const raw = outcomes.get(call.id!)!;
-      const result =
-        this.dependencies.integrations?.processToolResult?.(raw) ?? raw;
-      if (result !== raw) {
-        this.contextManager.recordToolResults([result]);
-        this.dependencies.integrations?.onToolResultCommitted?.(result);
+      const raw = outcomes.get(call.id!);
+      if (!raw || processed.has(call.id!)) continue;
+      // Mark before invoking hooks: a throwing hook may already have charged a budget.
+      processed.add(call.id!);
+      try {
+        const result =
+          this.dependencies.integrations?.processToolResult?.(raw) ?? raw;
+        if (result !== raw) {
+          this.contextManager.recordToolResults([result]);
+          this.dependencies.integrations?.onToolResultCommitted?.(result);
+        }
+      } catch (error) {
+        if (!preserveFailure) throw error;
+        // Cleanup must process siblings without replacing the original failure.
       }
     }
   }
@@ -1404,6 +1414,7 @@ export class AgentRuntime {
     const batchOptions = { ...options, abortSignal: controller.signal };
     const completed = new Set<string>();
     const outcomes = new Map<string, ArtifactToolResult>();
+    const processed = new Set<string>();
     const active = new Set<Promise<void>>();
     const states = new Map<
       string,
@@ -1533,7 +1544,7 @@ export class AgentRuntime {
     try {
       for (const call of toolCallsToExecute) setState(call.id!, "queued");
       await runScheduled();
-      this.processOrderedToolOutcomes(toolCallsToExecute, outcomes);
+      this.processOrderedToolOutcomes(toolCallsToExecute, outcomes, processed);
     } catch (error) {
       stopped = true;
       controller.abort(error);
@@ -1544,6 +1555,12 @@ export class AgentRuntime {
       } catch {
         /* Preserve the original failure. */
       }
+      this.processOrderedToolOutcomes(
+        toolCallsToExecute,
+        outcomes,
+        processed,
+        true,
+      );
       throw failure ?? error;
     } finally {
       options?.abortSignal?.removeEventListener("abort", abort);
