@@ -34,6 +34,16 @@ const result = {
 // shape. Keep this map exhaustive when the core/session event unions change.
 const fixtures: { [K in CoreEvent["type"]]: Extract<CoreEvent, { type: K }> } =
   {
+    question_requested: {
+      type: "question_requested",
+      request: { id: "q", question: "Which?" },
+    },
+    question_resolved: {
+      type: "question_resolved",
+      requestId: "q",
+      resolution: "answered",
+      answer: "staging",
+    },
     mode_changed: {
       type: "mode_changed",
       mode: "plan",

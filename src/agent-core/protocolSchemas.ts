@@ -139,6 +139,16 @@ export const bodySchema = z.discriminatedUnion("type", [
     undelivered: z.array(guidance),
   }),
   z.strictObject({ type: z.literal("guidance_queued"), ...guidance.shape }),
+  z.strictObject({
+    type: z.literal("question_requested"),
+    request: z.strictObject({ id: text, question: text }),
+  }),
+  z.strictObject({
+    type: z.literal("question_resolved"),
+    requestId: text,
+    resolution: z.enum(["answered", "withdrawn"]),
+    answer: optionalText,
+  }),
   z.strictObject({ type: z.literal("approval_requested"), request: approval }),
   z.strictObject({
     type: z.literal("approval_resolved"),

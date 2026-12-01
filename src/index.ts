@@ -436,6 +436,14 @@ export function createTerminalReplay(
       },
       {
         onEvent: ({ event }) => {
+          if (event.type === "question_requested")
+            ui.subtle(
+              `Recorded question: ${visibleText(event.request.question)}`,
+            );
+          if (event.type === "question_resolved")
+            ui.subtle(
+              `Recorded answer: ${visibleText(event.answer ?? "withdrawn")}`,
+            );
           if (event.type === "approval_requested")
             for (const line of formatApprovalRequest(event.request))
               ui.subtle(line);
@@ -1221,6 +1229,7 @@ export async function runInteractiveSession(
     visibilityState.getSnapshot(),
   );
   agent.setApprovalChannel(turnSession.session.approvalChannel, "application");
+  agent.setQuestionChannel(turnSession.session.questionChannel);
   const approvalPrompt = createApprovalPromptChannel(
     createTerminalApprovalIo(ui, inputStream),
     {
@@ -1231,6 +1240,41 @@ export async function runInteractiveSession(
   );
   let activeTurnInput: TurnInput | null = null;
   let restoredInput = "";
+  const questionIo = createTerminalApprovalIo(ui, inputStream);
+  const openQuestions = new Map<string, AbortController>();
+  turnSession.session.subscribeProtocol(({ event }) => {
+    if (event.type === "question_resolved") {
+      openQuestions.get(event.requestId)?.abort();
+      openQuestions.delete(event.requestId);
+    }
+    if (event.type !== "question_requested") return;
+    const { id, question } = event.request;
+    const controller = new AbortController();
+    openQuestions.set(id, controller);
+    const typing = activeTurnInput;
+    typing?.suspend();
+    questionIo.show([`Question ${visibleText(id)}: ${visibleText(question)}`]);
+    void questionIo
+      .readLine("Answer: ", controller.signal)
+      .then((answer) => {
+        if (answer === null) {
+          turnSession.session.stop("question_closed");
+          return;
+        }
+        turnSession.session.dispatch({
+          type: "answer_question",
+          commandId: randomUUID(),
+          requestId: id,
+          answer,
+        });
+      })
+      .catch(() => {
+        turnSession.session.stop("question_failed");
+      })
+      .finally(() => {
+        typing?.resume();
+      });
+  });
   answerApprovalsThrough(
     turnSession.session,
     borrowingKeyboard(approvalPrompt, () => activeTurnInput),

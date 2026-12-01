@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   createProtocolEvent,
   type SessionEventBody,
@@ -51,6 +52,16 @@ export type SessionOwnEvent =
       readonly id: string;
       readonly text: string;
     }
+  | {
+      readonly type: "question_requested";
+      readonly request: { readonly id: string; readonly question: string };
+    }
+  | {
+      readonly type: "question_resolved";
+      readonly requestId: string;
+      readonly answer?: string;
+      readonly resolution: "answered" | "withdrawn";
+    }
   | { readonly type: "approval_requested"; readonly request: ApprovalRequest }
   | {
       readonly type: "approval_resolved";
@@ -91,6 +102,13 @@ export class AgentSession<TEvent = never> {
   private readonly runTurn: SessionTurnRunner<TEvent>;
   private readonly listeners = new Set<(event: SessionEvent<TEvent>) => void>();
   private readonly pendingApprovals = new Map<string, PendingApproval>();
+  private pendingQuestion?: { id: string; finish(answer?: string): void };
+  readonly questionChannel = {
+    request: (
+      question: string,
+      signal?: AbortSignal,
+    ): Promise<string | undefined> => this.requestQuestion(question, signal),
+  };
   private nextSequence: number;
   private eventLog?: SessionEventLog;
   private readonly onProtocolError?: (error: unknown) => void;
@@ -174,6 +192,17 @@ export class AgentSession<TEvent = never> {
         return this.guide(command);
       case "interrupt":
         return this.interrupt(command.commandId);
+      case "answer_question": {
+        const pending = this.pendingQuestion;
+        if (!pending || pending.id !== command.requestId)
+          return this.reject(
+            command.commandId,
+            "unknown_question",
+            "No such question is waiting",
+          );
+        pending.finish(command.answer);
+        return { commandId: command.commandId, accepted: true };
+      }
       case "answer_approval":
         return this.answerApproval(command.commandId, command.answer);
     }
@@ -421,7 +450,43 @@ export class AgentSession<TEvent = never> {
     });
   }
 
+  private requestQuestion(
+    question: string,
+    signal?: AbortSignal,
+  ): Promise<string | undefined> {
+    const turnSignal = this.turn?.controller.signal;
+    if (
+      !turnSignal ||
+      turnSignal.aborted ||
+      signal?.aborted ||
+      this.pendingQuestion
+    )
+      return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      const id = randomUUID();
+      const onAbort = () => finish();
+      const finish = (answer?: string) => {
+        if (this.pendingQuestion?.id !== id) return;
+        this.pendingQuestion = undefined;
+        signal?.removeEventListener("abort", onAbort);
+        turnSignal.removeEventListener("abort", onAbort);
+        this.emit({
+          type: "question_resolved",
+          requestId: id,
+          resolution: answer === undefined ? "withdrawn" : "answered",
+          ...(answer === undefined ? {} : { answer }),
+        });
+        resolve(answer);
+      };
+      this.pendingQuestion = { id, finish };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      turnSignal.addEventListener("abort", onAbort, { once: true });
+      this.emit({ type: "question_requested", request: { id, question } });
+    });
+  }
+
   private withdrawApprovals(reason: string): void {
+    this.pendingQuestion?.finish();
     for (const [requestId, pending] of [...this.pendingApprovals]) {
       this.pendingApprovals.delete(requestId);
       pending.reject(new Error(`Approval request cancelled: ${reason}`));
