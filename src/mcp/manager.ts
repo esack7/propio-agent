@@ -218,31 +218,26 @@ export class McpManager extends McpConnectionManager {
 
   override getServerDetail(name: string) {
     const detail = super.getServerDetail(name);
-    return detail
-      ? {
-          ...detail,
-          url:
-            this.sourceRecords[name]?.scope === "project" &&
-            this.sourceRecords[name]?.definition.transport === "streamable-http"
-              ? (
-                  this.sourceRecords[name]
-                    .definition as import("./types.js").McpHttpConfigEntry
-                ).url
-              : detail.url,
-          filters: this.sourceRecords[name]?.definition.tools,
-          trusted: this.trusted.has(name),
-          workspace: this.sourceRecords[name]?.workspace,
-          cwd:
-            this.sourceRecords[name]?.definition.transport !== "streamable-http"
-              ? (
-                  this.sourceRecords[name]?.definition as
-                    import("./types.js").McpStdioConfigEntry | undefined
-                )?.cwd
-              : undefined,
-          origins: this.sourceRecords[name]?.origins,
-          preferredEnabled: this.sourceRecords[name]?.preferredEnabled,
-        }
-      : detail;
+    if (!detail) return detail;
+    const record = this.sourceRecords[name];
+    const definition = record?.definition;
+    return {
+      ...detail,
+      url:
+        record?.scope === "project" &&
+        definition?.transport === "streamable-http"
+          ? definition.url
+          : detail.url,
+      filters: definition?.tools,
+      trusted: this.trusted.has(name),
+      workspace: record?.workspace,
+      cwd:
+        definition?.transport !== "streamable-http"
+          ? definition?.cwd
+          : undefined,
+      origins: record?.origins,
+      preferredEnabled: record?.preferredEnabled,
+    };
   }
 
   override async loginServer(

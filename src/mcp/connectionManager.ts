@@ -529,6 +529,24 @@ export class McpConnectionManager {
     return this.getServerSummaries().find((server) => server.name === name)!;
   }
 
+  private async validateConnectionActivation(
+    name: string,
+    runtime: McpServerRuntime,
+    config: McpServerConfigEntry,
+    connectionId: number,
+  ): Promise<boolean> {
+    try {
+      await this.beforeConnect(name);
+    } catch (error) {
+      if (runtime.connectionId === connectionId) {
+        runtime.status = "failed";
+        runtime.lastError = connectionError(config, error);
+      }
+      return false;
+    }
+    return runtime.connectionId === connectionId && !this.closed;
+  }
+
   private async connectServer(name: string): Promise<void> {
     await this.clearingCredentials.get(name);
     const runtime = this.getRuntime(name);
@@ -549,16 +567,15 @@ export class McpConnectionManager {
       return;
     }
 
-    try {
-      await this.beforeConnect(name);
-    } catch (error) {
-      if (runtime.connectionId === connectionId) {
-        runtime.status = "failed";
-        runtime.lastError = connectionError(config, error);
-      }
+    if (
+      !(await this.validateConnectionActivation(
+        name,
+        runtime,
+        config,
+        connectionId,
+      ))
+    )
       return;
-    }
-    if (runtime.connectionId !== connectionId || this.closed) return;
     runtime.status = "pending";
 
     const { client, transport } = this.createConnection(

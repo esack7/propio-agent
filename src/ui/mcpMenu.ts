@@ -307,6 +307,27 @@ async function handleMcpAuthorization(
   }
 }
 
+async function activateReviewedProject(
+  name: string,
+  choice: string | undefined,
+  agent: McpAgent,
+  ui: McpUi,
+): Promise<void> {
+  handleMcpGet(name, agent, ui);
+  if (choice !== "--once" && choice !== "--persist") {
+    ui.command(
+      "Review the effective operation above, then /mcp trust <server> --once or --persist",
+    );
+    return;
+  }
+  const summary = await agent.trustMcpServer(name, choice === "--persist");
+  if (summary.status === "failed") {
+    ui.error(summary.lastError ?? "Project MCP connection failed");
+    return;
+  }
+  ui.success("Project MCP connection trusted; tool permissions still apply");
+}
+
 async function handleMcpTrust(
   subcommand: string,
   rest: string,
@@ -322,24 +343,7 @@ async function handleMcpTrust(
       await agent.untrustMcpServer(name);
       ui.success("Project MCP trust revoked");
     } else {
-      handleMcpGet(name, agent, ui);
-      if (choice !== "--once" && choice !== "--persist") {
-        ui.command(
-          "Review the effective operation above, then /mcp trust <server> --once or --persist",
-        );
-      } else {
-        const summary = await agent.trustMcpServer(
-          name,
-          choice === "--persist",
-        );
-        if (summary.status === "failed") {
-          ui.error(summary.lastError ?? "Project MCP connection failed");
-          return;
-        }
-        ui.success(
-          "Project MCP connection trusted; tool permissions still apply",
-        );
-      }
+      await activateReviewedProject(name, choice, agent, ui);
     }
   } catch (error) {
     ui.error(error instanceof Error ? error.message : "MCP trust failed");
