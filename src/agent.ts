@@ -952,12 +952,7 @@ export class Agent {
     json = content;
     if (incoming === this.sessionId) {
       json = this.newestRecoveryCheckpoint(json);
-      this.assertProtocolCheckpoint(parseSession(json), this.durableEvents);
-      this.assertSessionAccount(parseSession(json).metadata.accountId);
-      restoreConversationState(parseSession(json));
-      await this.confirmBackgroundShutdown(confirm);
-      this.importSession(json);
-      this.reconcileCheckpointEvents(parseSession(json), this.durableEvents);
+      await this.restoreValidatedSession(json, this.durableEvents, confirm);
       return;
     }
     const release = await this.openSessionWriter(incoming);
@@ -966,12 +961,7 @@ export class Agent {
         path.join(sessionsDir, `events-${incoming}.jsonl`),
       );
       json = this.newestRecoveryCheckpoint(json);
-      this.assertProtocolCheckpoint(parseSession(json), events);
-      this.assertSessionAccount(parseSession(json).metadata.accountId);
-      restoreConversationState(parseSession(json));
-      await this.confirmBackgroundShutdown(confirm);
-      this.importSession(json);
-      this.reconcileCheckpointEvents(parseSession(json), events);
+      await this.restoreValidatedSession(json, events, confirm);
       await this.releaseSessionWriter?.();
       this.releaseSessionWriter = release;
       this.durableEvents = events;
@@ -979,6 +969,20 @@ export class Agent {
       await release();
       throw error;
     }
+  }
+
+  private async restoreValidatedSession(
+    json: string,
+    events: DurableEventLog | undefined,
+    confirm?: (message: string) => Promise<boolean>,
+  ): Promise<void> {
+    const saved = parseSession(json);
+    this.assertProtocolCheckpoint(saved, events);
+    this.assertSessionAccount(saved.metadata.accountId);
+    restoreConversationState(saved);
+    await this.confirmBackgroundShutdown(confirm);
+    this.importSession(json);
+    this.reconcileCheckpointEvents(saved, events);
   }
 
   private reconcileCheckpointEvents(

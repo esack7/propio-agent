@@ -31,20 +31,7 @@ export class BackgroundJobs {
     signal?: AbortSignal,
   ): string {
     signal?.throwIfAborted();
-    if (this.closed) throw new Error("Background job owner is closed");
-    if (
-      options.timeout !== undefined &&
-      (!Number.isFinite(options.timeout) ||
-        options.timeout <= 0 ||
-        options.timeout > 2147483647)
-    )
-      throw new Error(
-        "Background timeout must be positive and at most 2147483647 ms",
-      );
-    if (this.runningCount >= 4)
-      throw new Error(
-        "At most four background jobs may run per session; stop a job first",
-      );
+    this.validateStart(options.timeout);
     const child = spawn("/bin/sh", ["-c", options.command], {
       cwd: options.cwd,
       env: { ...process.env, ...options.env },
@@ -67,6 +54,41 @@ export class BackgroundJobs {
       }),
     };
     this.jobs.set(id, job);
+    this.observeJob(job, child, options.timeout, finish);
+    // No asynchronous gap between launch and returning the addressable handle.
+    if (signal?.aborted) {
+      job.state = "stopped";
+      group.terminate();
+      signal.throwIfAborted();
+    }
+    return id;
+  }
+
+  private validateStart(timeout: number | undefined): void {
+    if (this.closed) throw new Error("Background job owner is closed");
+    if (
+      timeout !== undefined &&
+      (!Number.isFinite(timeout) || timeout <= 0 || timeout > 2147483647)
+    )
+      throw new Error(
+        "Background timeout must be positive and at most 2147483647 ms",
+      );
+    if (this.runningCount >= 4)
+      throw new Error(
+        "At most four background jobs may run per session; stop a job first",
+      );
+  }
+
+  private observeJob(
+    job: Job,
+    child: ReturnType<typeof spawn> & {
+      stdout: NonNullable<ReturnType<typeof spawn>["stdout"]>;
+      stderr: NonNullable<ReturnType<typeof spawn>["stderr"]>;
+    },
+    timeout: number | undefined,
+    finish: () => void,
+  ): void {
+    const group = job.group;
     const append = (chunk: Buffer) => {
       const combined = Buffer.concat([job.output, chunk]);
       const excess = Math.max(0, combined.length - 1024 * 1024);
@@ -76,12 +98,12 @@ export class BackgroundJobs {
     child.stdout.on("data", append);
     child.stderr.on("data", append);
     const timer =
-      options.timeout === undefined
+      timeout === undefined
         ? undefined
         : setTimeout(() => {
             job.state = "timed_out";
             group.terminate();
-          }, options.timeout);
+          }, timeout);
     const ended = async (code: number | null) => {
       clearTimeout(timer);
       job.exitCode = code;
@@ -99,13 +121,6 @@ export class BackgroundJobs {
       append(Buffer.from(error.message));
       void ended(null);
     });
-    // No asynchronous gap between launch and returning the addressable handle.
-    if (signal?.aborted) {
-      job.state = "stopped";
-      group.terminate();
-      signal.throwIfAborted();
-    }
-    return id;
   }
 
   get runningCount(): number {

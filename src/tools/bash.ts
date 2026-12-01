@@ -196,40 +196,9 @@ export class BashTool implements PresentedTool {
     context: ToolExecutionContext = {},
   ): Promise<ToolExecutionResult> {
     context.signal?.throwIfAborted();
-    const jobs = this.config.backgroundJobs?.();
-    if (args.job_id !== undefined) {
-      if (!jobs)
-        throw new Error(
-          "Background jobs are unavailable; configure a session job owner",
-        );
-      return {
-        status: "success",
-        content:
-          args.action === "stop"
-            ? await jobs.stop(String(args.job_id))
-            : jobs.inspect(String(args.job_id)),
-      };
-    }
+    if (args.job_id !== undefined || args.background === true)
+      return this.executeBackground(args, context);
     const command = args.command as string;
-    if (args.background === true) {
-      if (!jobs)
-        throw new Error(
-          "Background jobs are unavailable; configure a session job owner",
-        );
-      const id = jobs.start(
-        {
-          command,
-          cwd: this.config.resolvePath(args.cwd ?? this.config.workspaceRoot),
-          env: args.env as Record<string, string> | undefined,
-          timeout: args.timeout as number | undefined,
-        },
-        context.signal,
-      );
-      return {
-        status: "success",
-        content: JSON.stringify({ job_id: id, state: "running" }),
-      };
-    }
     const executionOptions = this.resolveExecutionOptions(args);
 
     context.signal?.throwIfAborted();
@@ -265,6 +234,39 @@ export class BashTool implements PresentedTool {
         outputDiscarded: result.maxBufferExceeded === true,
         sideEffect: "unknown",
       },
+    };
+  }
+
+  private async executeBackground(
+    args: Record<string, unknown>,
+    context: ToolExecutionContext,
+  ): Promise<ToolExecutionResult> {
+    const jobs = this.config.backgroundJobs?.();
+    if (!jobs)
+      throw new Error(
+        "Background jobs are unavailable; configure a session job owner",
+      );
+    if (args.job_id !== undefined) {
+      return {
+        status: "success",
+        content:
+          args.action === "stop"
+            ? await jobs.stop(String(args.job_id))
+            : jobs.inspect(String(args.job_id)),
+      };
+    }
+    const id = jobs.start(
+      {
+        command: args.command as string,
+        cwd: this.config.resolvePath(args.cwd ?? this.config.workspaceRoot),
+        env: args.env as Record<string, string> | undefined,
+        timeout: args.timeout as number | undefined,
+      },
+      context.signal,
+    );
+    return {
+      status: "success",
+      content: JSON.stringify({ job_id: id, state: "running" }),
     };
   }
 
