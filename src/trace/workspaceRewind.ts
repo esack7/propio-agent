@@ -967,6 +967,30 @@ export class WorkspaceRewind {
         `Rewind partial. Completed paths: ${JSON.stringify(completed)}. Skipped paths: ${skipped.map((change) => change.path).join(", ")}; incomplete capture cannot be restored (${checkpoint.omitted ?? 0} additional paths omitted).`,
       );
   }
+  private preflightRestore(checkpoint: Checkpoint): Change[] {
+    const pending = checkpoint.changes.filter(pendingChange);
+    for (const change of pending) {
+      this.validate(change);
+      if (change.before) continue;
+      try {
+        this.validateRemoval(change, checkpoint);
+      } catch (error) {
+        if (!String(error).includes("INCOMPLETE:")) throw error;
+        change.removalReason = String(error);
+      }
+    }
+    return pending;
+  }
+  private removeCheckpoint(checkpoint: Checkpoint): void {
+    const checkpoints = this.index.checkpoints;
+    this.index.checkpoints = checkpoints.filter((item) => item !== checkpoint);
+    try {
+      this.save();
+    } catch (error) {
+      this.index.checkpoints = checkpoints;
+      throw error;
+    }
+  }
   restore(id: string, beforeMutation?: () => void): string[] {
     const checkpoint = this.index.checkpoints.find((item) => item.id === id);
     if (!checkpoint) throw new Error("Stale rewind preview; preview again");
@@ -982,18 +1006,7 @@ export class WorkspaceRewind {
           .filter((change) => change.done)
           .map((change) => change.path),
       );
-      const pending = checkpoint.changes.filter(pendingChange);
-      for (const change of pending) {
-        this.validate(change);
-        if (!change.before) {
-          try {
-            this.validateRemoval(change, checkpoint);
-          } catch (error) {
-            if (!String(error).includes("INCOMPLETE:")) throw error;
-            change.removalReason = String(error);
-          }
-        }
-      }
+      const pending = this.preflightRestore(checkpoint);
       checkpoint.restoring = true;
       this.save();
       beforeMutation?.();
@@ -1003,16 +1016,7 @@ export class WorkspaceRewind {
         completed.push(change.path);
         this.save();
       }
-      const checkpoints = this.index.checkpoints;
-      this.index.checkpoints = checkpoints.filter(
-        (item) => item !== checkpoint,
-      );
-      try {
-        this.save();
-      } catch (error) {
-        this.index.checkpoints = checkpoints;
-        throw error;
-      }
+      this.removeCheckpoint(checkpoint);
     } catch (error) {
       throw new Error(
         `Rewind stopped: ${String(error)}. Completed paths: ${JSON.stringify(completed)}. Retry /rewind after resolving the conflict.`,
