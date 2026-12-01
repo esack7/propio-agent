@@ -1,3 +1,5 @@
+import { SessionTaskList } from "../sessions/taskList.js";
+import { createTaskTools } from "./tasks.js";
 import { createLocalToolDefinitions } from "./localTools.js";
 import type { LocalToolOptions } from "./localTools.js";
 import { SkillTool, type SkillToolInvoker } from "./skill.js";
@@ -10,6 +12,7 @@ export interface BuiltinToolDefinition {
 
 export interface BuiltinToolManifestOptions extends LocalToolOptions {
   readonly skillToolInvoker: SkillToolInvoker;
+  readonly taskList?: SessionTaskList;
 }
 
 export function createBuiltinToolManifest(
@@ -17,6 +20,9 @@ export function createBuiltinToolManifest(
 ): ReadonlyArray<BuiltinToolDefinition> {
   return [
     ...createLocalToolDefinitions(options),
+    ...createTaskTools(options.taskList ?? new SessionTaskList()).map(
+      (tool) => ({ tool, enabledByDefault: true }),
+    ),
     { tool: new SkillTool(options.skillToolInvoker), enabledByDefault: true },
   ];
 }

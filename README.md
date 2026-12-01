@@ -574,6 +574,8 @@ in `ask`:
 | `write`, `edit`                                          | asks     |
 | `bash`                                                   | asks     |
 | `web_fetch`                                              | asks     |
+| `task_list`                                              | runs     |
+| `task_create`, `task_update`                             | asks     |
 | any MCP tool, and any tool that declares no capabilities | asks     |
 
 The workspace is the directory the agent was started in. Paths are checked
@@ -978,18 +980,29 @@ provide `authorizeRedirect`; redirects without that callback are denied.
 
 Only whole-tool `web_fetch` and `capability:network` permission rules apply; URL patterns are not supported. Session grants cover all destinations. In `ask` mode each destination needs approval.
 
+Conversation tasks are available through `task_create` (`{"title":"Review tests"}`),
+`task_list` (`{}`), and `task_update` (`{"id":"<task ID>","status":"in_progress"}`).
+Statuses are `pending`, `in_progress` and `completed`. IDs survive session save and
+resume. Each conversation has its own list; loading an older snapshot without tasks
+starts with an empty list. `/clear` empties the task list too. Switching accounts
+with a new conversation clears tasks; transferring the transcript keeps them. Task changes run in order and do not launch child agents.
+These tools are enabled by default and follow normal tool permissions.
+
 ### Built-in tools
 
-| Tool        | Category   | Default  | Description                          |
-| ----------- | ---------- | -------- | ------------------------------------ |
-| `web_fetch` | Network    | enabled  | GET bounded HTTP(S) external content |
-| `read`      | Filesystem | enabled  | Read file contents                   |
-| `write`     | Filesystem | enabled  | Write content to a file              |
-| `edit`      | Filesystem | enabled  | Replace exact strings in a file      |
-| `bash`      | Execution  | enabled  | Execute shell commands ⚠️            |
-| `grep`      | Search     | disabled | Search file contents                 |
-| `find`      | Search     | disabled | Find files by glob pattern           |
-| `ls`        | Filesystem | disabled | List directory contents              |
+| Tool          | Category   | Default  | Description                          |
+| ------------- | ---------- | -------- | ------------------------------------ |
+| `task_create` | Session    | enabled  | Create a pending conversation task   |
+| `task_list`   | Session    | enabled  | List conversation tasks              |
+| `task_update` | Session    | enabled  | Update task status by stable ID      |
+| `web_fetch`   | Network    | enabled  | GET bounded HTTP(S) external content |
+| `read`        | Filesystem | enabled  | Read file contents                   |
+| `write`       | Filesystem | enabled  | Write content to a file              |
+| `edit`        | Filesystem | enabled  | Replace exact strings in a file      |
+| `bash`        | Execution  | enabled  | Execute shell commands ⚠️            |
+| `grep`        | Search     | disabled | Search file contents                 |
+| `find`        | Search     | disabled | Find files by glob pattern           |
+| `ls`          | Filesystem | disabled | List directory contents              |
 
 `grep`, `find`, and `ls` are **disabled by default**. `bash` is enabled by default because it is part of the core tool surface, but it can execute arbitrary commands, so use it carefully. Enable or disable tools at runtime with `/tools`, or programmatically:
 

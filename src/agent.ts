@@ -1,3 +1,4 @@
+import { SessionTaskList } from "./sessions/taskList.js";
 import { settingsProvenance } from "./config/settingsProvenance.js";
 import {
   ProjectPermissionStore,
@@ -527,6 +528,7 @@ export class Agent {
     readonly roots?: ConfigurationSnapshot["skillRoots"];
   };
   private readonly sessionId: string;
+  private readonly taskList = new SessionTaskList();
   private readonly appliedConfigurationSnapshot?: ConfigurationSnapshot;
   private readonly runtimeConfig: RuntimeConfig;
   private readonly runtimeConfigOrigins: RuntimeConfigOrigins;
@@ -664,6 +666,7 @@ export class Agent {
         this.runtimeConfig.pinnedMemoryMaxContentLength,
     });
     this.toolRegistry = createDefaultToolRegistry({
+      taskList: this.taskList,
       webFetch: {
         authorizeRedirect: async (url, context) => {
           const decision = await this.toolPermissions.authorize({
@@ -2974,6 +2977,7 @@ export class Agent {
     this.summaryDirty = false;
     this.lastPromptPlanSnapshot = null;
     this.contextManager.clear();
+    this.taskList.restore(undefined);
     this.pendingGuidance = [];
     this.checkpointCoverageWarning = undefined;
     if (hadInvokedSkills) {
@@ -3336,6 +3340,7 @@ export class Agent {
       summaryPolicy: this.summaryPolicy,
       contextWindowTokens: this.resolveContextWindowTokens(),
       sessionId: this.sessionId,
+      tasks: this.taskList.list(),
       pendingGuidance: this.pendingGuidance,
       protocolSequence: this.checkpointProtocolSequence(),
       protocolStartTurnIndex: this.protocolStartTurnIndex,
@@ -3485,6 +3490,7 @@ export class Agent {
     this.summaryDirty = false;
     this.lastPromptPlanSnapshot = null;
 
+    this.taskList.restore(persisted.metadata.tasks);
     this.adoptImportedSessionId(persisted.metadata.sessionId);
 
     this.lastKnownProtocolSequence = persisted.metadata.protocolSequence;
