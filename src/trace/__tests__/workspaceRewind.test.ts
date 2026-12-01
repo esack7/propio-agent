@@ -364,6 +364,58 @@ describe("private workspace rewind", () => {
       "sensitive path excluded",
     );
   });
+  test.each(["edited", "deleted"])(
+    "reclaims %s between-turn cache material before full-budget admission",
+    (variant) => {
+      write("a", Buffer.alloc(4000, "a"));
+      write("b", Buffer.alloc(4000, "b"));
+      const store = WorkspaceRewind.open({
+        ...options(),
+        limits: { bytes: 16000, file: 5000, turns: 10 },
+      });
+      store.begin();
+      store.finish();
+      const target = variant === "edited" ? "a" : "c";
+      if (variant === "deleted") fs.unlinkSync(path.join(workspace, "a"));
+      const dirty = Buffer.alloc(4000, "d");
+      write(target, dirty);
+      store.begin();
+      write(target, "agent edit");
+      store.finish();
+      expect(store.preview().lines.join("\n")).not.toContain(
+        "budget exhausted",
+      );
+      store.restore(store.preview().id);
+      expect(fs.readFileSync(path.join(workspace, target))).toEqual(dirty);
+    },
+  );
+  test("stale cache reclamation preserves older checkpoints", () => {
+    write("a", Buffer.alloc(4000, "a"));
+    write("b", Buffer.alloc(4000, "b"));
+    write("history", "first");
+    const store = WorkspaceRewind.open({
+      ...options(),
+      limits: { bytes: 20000, file: 5000, turns: 10 },
+    });
+    store.begin();
+    write("history", "second");
+    store.finish();
+    const oldest = store.preview().id;
+    store.begin();
+    write("history", "third");
+    store.finish();
+    write("a", Buffer.alloc(4000, "dirty"));
+    store.begin();
+    write("a", "agent edit");
+    store.finish();
+    store.restore(store.preview().id);
+    store.restore(store.preview().id);
+    expect(store.preview().id).toBe(oldest);
+    store.restore(oldest);
+    expect(fs.readFileSync(path.join(workspace, "history"), "utf8")).toBe(
+      "first",
+    );
+  });
   test("baseline pressure evicts older turns without rereading unvisited cached files", () => {
     for (const name of "abcdefghij") write(name, Buffer.alloc(4000, name));
     const store = WorkspaceRewind.open({
@@ -534,6 +586,26 @@ describe("private workspace rewind", () => {
     const resumed = WorkspaceRewind.open(options());
     resumed.restore(id);
     expect(fs.readFileSync(path.join(workspace, "a"), "utf8")).toBe("before");
+  });
+  test("finalization persistence failure reports completed paths and retries the same checkpoint", () => {
+    write("a", "before");
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    write("a", "after");
+    store.finish();
+    const id = store.preview().id;
+    const target = store as unknown as { save(): void };
+    const original = target.save.bind(store);
+    let calls = 0;
+    jest.spyOn(target, "save").mockImplementation(() => {
+      if (++calls === 3) throw new Error("final index failure");
+      original();
+    });
+    expect(() => store.restore(id)).toThrow('Completed paths: ["a"]');
+    expect(store.preview().id).toBe(id);
+    expect(fs.readFileSync(path.join(workspace, "a"), "utf8")).toBe("before");
+    expect(store.restore(id)).toEqual(["a"]);
+    expect(() => store.restore(id)).toThrow("Stale rewind preview");
   });
   test("a symlink introduced after preflight is refused at mutation", () => {
     fs.mkdirSync(path.join(workspace, "sub"));

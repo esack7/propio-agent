@@ -511,11 +511,29 @@ export class WorkspaceRewind {
         absolute === directory || absolute.startsWith(directory + path.sep),
     );
   }
-  private snapshot(): Snapshot {
-    const snapshot: Snapshot = Object.create(null) as Snapshot;
-    const listed = listWorkspaceFiles(this.root, (filename) =>
+  private pruneCache(paths: string[]): void {
+    const listed = new Set(paths);
+    for (const [relative, cached] of this.cache) {
+      try {
+        if (!listed.has(relative)) {
+          this.cache.delete(relative);
+          continue;
+        }
+        const stat = fs.lstatSync(this.safe(relative), { bigint: true });
+        const stamp = `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+        if (!stat.isFile() || cached.stamp !== stamp)
+          this.cache.delete(relative);
+      } catch {
+        this.cache.delete(relative);
+      }
+    }
+  }
+  private snapshot(
+    listed = listWorkspaceFiles(this.root, (filename) =>
       this.excluded(filename),
-    );
+    ),
+  ): Snapshot {
+    const snapshot: Snapshot = Object.create(null) as Snapshot;
     this.scope = listed.scope;
     for (const relative of listed.paths) {
       const state = this.captureFile(relative);
@@ -539,6 +557,10 @@ export class WorkspaceRewind {
     this.evictionOptions = undefined;
     this.activeMaterials.clear();
     this.baseline = undefined;
+    const listed = listWorkspaceFiles(this.root, (filename) =>
+      this.excluded(filename),
+    );
+    this.pruneCache(listed.paths);
     this.collect();
     this.save();
     this.started = new Date().toISOString();
@@ -556,7 +578,7 @@ export class WorkspaceRewind {
       }
     };
     visit(this.root);
-    this.baseline = this.snapshot();
+    this.baseline = this.snapshot(listed);
     this.baselineScope = this.scope;
     this.baselineAliases = aliasesFor(this.baseline);
   }
@@ -873,16 +895,26 @@ export class WorkspaceRewind {
         completed.push(change.path);
         this.save();
       }
+      const checkpoints = this.index.checkpoints;
+      this.index.checkpoints = checkpoints.filter(
+        (item) => item !== checkpoint,
+      );
+      try {
+        this.save();
+      } catch (error) {
+        this.index.checkpoints = checkpoints;
+        throw error;
+      }
     } catch (error) {
       throw new Error(
         `Rewind stopped: ${String(error)}. Completed paths: ${JSON.stringify(completed)}. Retry /rewind after resolving the conflict.`,
       );
     }
-    this.index.checkpoints = this.index.checkpoints.filter(
-      (item) => item !== checkpoint,
-    );
-    this.save();
-    this.collect();
+    try {
+      this.collect();
+    } catch {
+      // The checkpoint removal is durable; leftover material can be reclaimed later.
+    }
     this.assertCompleteRestore(checkpoint, completed);
     return completed;
   }
