@@ -356,19 +356,7 @@ export class WorkspaceRewind {
     const removed = new Set<Checkpoint>();
     for (const candidate of candidates) {
       removed.add(candidate);
-      const live = new Set(this.activeMaterials);
-      const retain = (state?: FileState) => {
-        if (state?.hash) live.add(state.hash);
-      };
-      for (const state of Object.values(this.baseline ?? {})) retain(state);
-      for (const checkpoint of this.index.checkpoints)
-        if (!removed.has(checkpoint)) this.retainCheckpoint(checkpoint, retain);
-      let retainedBytes = 0;
-      for (const hash of live) {
-        const filename = this.material(hash);
-        if (fs.existsSync(filename))
-          retainedBytes += fs.lstatSync(filename).size;
-      }
+      const retainedBytes = this.retainedBytesWithout(removed);
       if (
         retainedBytes + bytes + Math.max(reserve, this.metadataBudget()) >
         this.limits.bytes
@@ -382,6 +370,22 @@ export class WorkspaceRewind {
       this.collect(false);
       return;
     }
+  }
+
+  private retainedBytesWithout(removed: Set<Checkpoint>): number {
+    const live = new Set(this.activeMaterials);
+    const retain = (state?: FileState) => {
+      if (state?.hash) live.add(state.hash);
+    };
+    for (const state of Object.values(this.baseline ?? {})) retain(state);
+    for (const checkpoint of this.index.checkpoints)
+      if (!removed.has(checkpoint)) this.retainCheckpoint(checkpoint, retain);
+    let bytes = 0;
+    for (const hash of live) {
+      const filename = this.material(hash);
+      if (fs.existsSync(filename)) bytes += fs.lstatSync(filename).size;
+    }
+    return bytes;
   }
 
   private storeFile(
