@@ -3,6 +3,7 @@ import { createDefaultToolRegistry } from "../../tools/factory.js";
 import { SessionTaskList } from "../taskList.js";
 import { createTestAgent } from "../../__tests__/testHelpers.js";
 import { parseSession, SessionParseError } from "../../context/persistence.js";
+import { InMemoryPermissionStore, PolicyEngine } from "../../policy/index.js";
 
 function registry(taskList = new SessionTaskList()) {
   return createDefaultToolRegistry({
@@ -13,6 +14,29 @@ function registry(taskList = new SessionTaskList()) {
     taskList,
   });
 }
+
+it("allows task reads and asks for task mutations in default ask mode", async () => {
+  const tools = registry();
+  const policy = await PolicyEngine.create({
+    store: new InMemoryPermissionStore(),
+    owner: "task-session",
+    workspaceRoot: "/fixture",
+  });
+  expect(policy.mode).toBe("ask");
+  for (const [name, outcome] of [
+    ["task_list", "allow"],
+    ["task_create", "ask"],
+    ["task_update", "ask"],
+  ]) {
+    expect(
+      policy.evaluate({
+        toolName: name,
+        args: {},
+        metadata: tools.getToolMetadata(name),
+      }).outcome,
+    ).toBe(outcome);
+  }
+});
 
 it("exposes enabled task tools and keeps rejected updates intact", async () => {
   const tools = registry();
