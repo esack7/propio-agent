@@ -62,6 +62,49 @@ function formatToolCallError(toolName: string, message: string): string {
   return `Error executing ${toolName}: ${message}`;
 }
 
+function isCatalogCallable(runtime: McpServerRuntime): boolean {
+  return (
+    runtime.enabled && runtime.status === "connected" && !runtime.catalogStale
+  );
+}
+
+function validateCatalogSchemas(
+  tools: McpToolDescriptor[],
+): ToolArgumentValidator {
+  const validator = new ToolArgumentValidator({ draft07Fallback: false });
+  for (const tool of tools) {
+    // Missing required arguments are expected; unusable schemas reject the
+    // entire candidate revision before it becomes visible.
+    if (validator.check(tool.name, tool.inputSchema, {})?.status === "error") {
+      throw new Error("MCP catalog contains an unusable schema");
+    }
+  }
+  return validator;
+}
+
+function projectCallFailure(
+  message: string,
+  limitBytes: number,
+): Pick<McpToolResult, "status" | "content" | "mcp"> {
+  const projection = boundMcpText(message, limitBytes);
+  return {
+    status: "error",
+    content: projection.content,
+    ...(projection.truncated
+      ? {
+          mcp: {
+            blocks: [],
+            isError: true,
+            projection: {
+              truncated: true,
+              losses: [{ reason: "truncated" as const }],
+            },
+          },
+        }
+      : {}),
+  };
+}
+
 function createTimeoutError(message: string): Error {
   const error = new Error(message);
   error.name = "TimeoutError";
@@ -386,18 +429,7 @@ export class McpConnectionManager {
         try {
           const remoteTools = await this.listAllTools(client);
           const tools = this.createManagedTools(runtime.name, remoteTools);
-          const validator = new ToolArgumentValidator({
-            draft07Fallback: false,
-          });
-          for (const tool of tools) {
-            // Missing required arguments are expected here; unusable schemas
-            // reject the entire candidate revision before it becomes visible.
-            if (
-              validator.check(tool.name, tool.inputSchema, {})?.status ===
-              "error"
-            )
-              throw new Error("MCP catalog contains an unusable schema");
-          }
+          const validator = validateCatalogSchemas(tools);
           if (!current()) return;
           runtime.remoteTools = remoteTools;
           runtime.tools = tools;
@@ -749,12 +781,7 @@ export class McpConnectionManager {
   ): Promise<McpToolResult> {
     const runtime = this.getRuntime(serverName);
     const toolName = this.getRemoteToolName(runtime, remoteToolName);
-    if (
-      !runtime.enabled ||
-      runtime.status !== "connected" ||
-      runtime.catalogStale ||
-      !runtime.client
-    ) {
+    if (!isCatalogCallable(runtime) || !runtime.client) {
       return {
         status: "tool_disabled",
         content: `Tool not available: ${toolName}`,
@@ -802,30 +829,16 @@ export class McpConnectionManager {
           }
         : classifyMcpCallError(error);
       await this.invalidateFailedCall(runtime, connectionId, failure, error);
-      const projection = boundMcpText(
-        formatToolCallError(
-          toolName,
-          failure.classification === "cancelled"
-            ? "MCP call cancelled; remote completion is unknown."
-            : connectionError(runtime.config, error),
-        ),
-        this.projectionLimitBytes,
-      );
       return {
-        status: "error",
-        content: projection.content,
-        ...(projection.truncated
-          ? {
-              mcp: {
-                blocks: [],
-                isError: true,
-                projection: {
-                  truncated: true,
-                  losses: [{ reason: "truncated" as const }],
-                },
-              },
-            }
-          : {}),
+        ...projectCallFailure(
+          formatToolCallError(
+            toolName,
+            failure.classification === "cancelled"
+              ? "MCP call cancelled; remote completion is unknown."
+              : connectionError(runtime.config, error),
+          ),
+          this.projectionLimitBytes,
+        ),
         outcome: {
           kind: "mcp_call",
           ...failure,
