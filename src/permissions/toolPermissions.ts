@@ -344,6 +344,14 @@ export class ToolPermissions {
     return decision.outcome === "allow";
   }
 
+  /** Recheck current deny constraints after a call has already been authorized. */
+  async hasNoDeny(input: ToolAuthorizationInput): Promise<boolean> {
+    const engine = await this.loadEngine();
+    const decision = engine.evaluate(this.policyRequest(input));
+    if (decision.outcome === "ask") engine.abandon(decision.request.id);
+    return decision.outcome !== "deny";
+  }
+
   async authorize(
     input: ToolAuthorizationInput,
   ): Promise<AgentToolPolicyDecision> {

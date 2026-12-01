@@ -117,11 +117,12 @@ export interface McpExecutionContext {
 }
 
 export interface McpConnectionOptions {
-  /** Absolute cwd and complete environment per stdio server; defaults to / and empty env. */
+  /** Explicit resource authorization; absent callbacks deny every operation. */
   authorizeResource?: (
     request: import("./resources.js").McpResourceRequest,
     signal: AbortSignal,
   ) => boolean | Promise<boolean>;
+  /** Absolute cwd and complete environment per stdio server; defaults to / and empty env. */
   executionContexts?: Readonly<Record<string, McpExecutionContext>>;
   oauth?: import("./oauth.js").McpOAuthOptions;
   config: McpConfigFile;

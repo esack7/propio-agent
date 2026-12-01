@@ -1,3 +1,4 @@
+import { visibleText } from "./visibleText.js";
 import {
   parseProtocolEvent,
   type ProtocolEvent,
@@ -30,7 +31,9 @@ export function replaySession(
       }
       options.onEvent?.(envelope);
       if (options.skipTransient && event.type === "tool_output") continue;
-      renderer.accept(event);
+      if (event.type === "resource_context_inserted")
+        ui.info(visibleText(event.content));
+      else renderer.accept(event);
       if (event.type === "session_turn_ended") renderer.finish();
     }
   } finally {

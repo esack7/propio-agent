@@ -518,19 +518,24 @@ excluded from diagnostics because it may contain credentials.
 
 ### MCP commands
 
-| Command               | Description                                     |
-| --------------------- | ----------------------------------------------- |
-| `/mcp`                | Show MCP server status                          |
-| `/mcp list`           | List configured MCP servers                     |
-| `/mcp get <name>`     | Show one MCP server, including discovered tools |
-| `/mcp tools`          | List discovered MCP tools                       |
-| `/mcp trust <name>`   | Review project connection trust                 |
-| `/mcp untrust <name>` | Revoke project connection trust                 |
-| `/mcp login <name>`   | Sign in to a protected HTTP server              |
-| `/mcp logout <name>`  | Clear the configured endpoint authorization     |
-| `/mcp reconnect`      | Reconnect one MCP server                        |
-| `/mcp enable`         | Enable one MCP server                           |
-| `/mcp disable`        | Disable one MCP server                          |
+| Command                          | Description                                     |
+| -------------------------------- | ----------------------------------------------- |
+| `/mcp`                           | Show MCP server status                          |
+| `/mcp list`                      | List configured MCP servers                     |
+| `/mcp get <name>`                | Show one MCP server, including discovered tools |
+| `/mcp tools`                     | List discovered MCP tools                       |
+| `/mcp resources <server>`        | List resources                                  |
+| `/mcp templates <server>`        | List resource templates                         |
+| `/mcp read <server> <uri>`       | Preview a concrete resource                     |
+| `/mcp insert`                    | Add the retained preview as user context        |
+| `/mcp select-resources <server>` | Select model resource tools                     |
+| `/mcp trust <name>`              | Review project connection trust                 |
+| `/mcp untrust <name>`            | Revoke project connection trust                 |
+| `/mcp login <name>`              | Sign in to a protected HTTP server              |
+| `/mcp logout <name>`             | Clear the configured endpoint authorization     |
+| `/mcp reconnect`                 | Reconnect one MCP server                        |
+| `/mcp enable`                    | Enable one MCP server                           |
+| `/mcp disable`                   | Disable one MCP server                          |
 
 `/tools` continues to manage only built-in tools. MCP tools are discovered and shown through `/mcp`, but they are still exposed to the model as normal tools during a turn when the server is connected.
 
@@ -2415,7 +2420,11 @@ explicitly before reading. The host never opens a resource URI from disk or HTTP
 Unsupported servers and denied operations make no resource request.
 
 Reads show an escaped preview (16,000 characters). `/mcp insert` explicitly adds
-the last successful read as attributed external context; it does not read again.
+the last successful read as a completed user-attributed external-context turn; it does not read again.
+The model receives up to 16,000 characters of its text projection in that user
+message, subject to ordinary conversation budgeting. Longer projections carry a
+truncation notice for both operator and model and retained projection loss metadata.
+The original typed payload remains available in the session artifact.
 Typed resource text/blob bytes, MIME types, URIs and projection losses survive
 session saving and replay. Listing notifications invalidate in-flight metadata;
 list again for current metadata. They never update previously inserted content.
@@ -2423,6 +2432,8 @@ Resource subscriptions and automatic content refresh are not supported.
 
 `/mcp select-resources <server>` explicitly exposes resource listing/read tools to
 the model for that activated server. Selection grants no execution permission.
+Use `/mcp select-resources <server> --off` to deselect, including while disconnected.
+Disconnecting, disabling or revoking a server clears its selection.
 Resource operations have distinct permission identities `mcp__<server>__resource_list`,
 `mcp__<server>__resource_templates` and `mcp__<server>__resource_read` (using ordinary
 MCP name normalization). Server and capability deny constraints still apply.

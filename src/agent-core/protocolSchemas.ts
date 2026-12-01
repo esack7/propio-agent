@@ -132,6 +132,11 @@ const result = {
     .optional(),
 };
 export const bodySchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("resource_context_inserted"),
+    content: text,
+    mcp: mcpContentSchema.optional(),
+  }),
   z.strictObject({ type: z.literal("session_turn_started"), commandId: text }),
   z.strictObject({
     type: z.literal("session_turn_ended"),

@@ -397,7 +397,7 @@ async function handleResources(
   if (command === "insert") {
     ui.info(
       agent.insertMcpResource()
-        ? "Added retained external resource context."
+        ? "Added retained external resource context (up to 16,000 characters; longer text is explicitly truncated)."
         : "Read a resource before inserting context.",
     );
     return;
@@ -411,9 +411,12 @@ async function handleResources(
   }
   try {
     if (command === "select-resources") {
-      agent.selectMcpResourceServer(server);
+      const selected = parts[0] !== "--off";
+      agent.selectMcpResourceServer(server, selected);
       ui.info(
-        "Resource tools selected; each operation still requires permission.",
+        selected
+          ? "Resource tools selected; each operation still requires permission."
+          : "Resource tools deselected.",
       );
       return;
     }

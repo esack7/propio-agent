@@ -327,6 +327,7 @@ function validateContextValues(
 
 export class McpConnectionManager {
   private readonly resourceSelections = new Set<string>();
+  private readonly resourceRequests = new Map<string, AbortController>();
   private readonly authorizeResource: McpConnectionOptions["authorizeResource"];
   private readonly oauth?: McpConnectionOptions["oauth"];
   private config: McpConfigFile;
@@ -464,6 +465,9 @@ export class McpConnectionManager {
   private async disposeRuntimeConnection(
     runtime: McpServerRuntime,
   ): Promise<void> {
+    this.resourceRequests.get(runtime.name)?.abort();
+    this.resourceRequests.delete(runtime.name);
+    this.resourceSelections.delete(runtime.name);
     const activeClient = runtime.client;
     const activeTransport = runtime.transport;
     runtime.client = undefined;
@@ -1183,8 +1187,7 @@ export class McpConnectionManager {
     args: Record<string, unknown>,
     context: { signal?: AbortSignal },
   ): Promise<McpToolResult> {
-    const operation =
-      tool.remoteToolName === "resources_read" ? "read" : "list";
+    const operation = tool.remoteToolName === "resource_read" ? "read" : "list";
     const result = await this.resourceOperation(
       tool.serverName,
       operation,
@@ -1224,6 +1227,10 @@ export class McpConnectionManager {
 
   /** Explicitly expose resource tools for an activated server; selection grants no permission. */
   selectResourceServer(serverName: string, selected = true): void {
+    if (!selected) {
+      this.resourceSelections.delete(serverName);
+      return;
+    }
     const runtime = this.runtimes.get(serverName);
     if (
       !runtime?.enabled ||
@@ -1231,7 +1238,7 @@ export class McpConnectionManager {
       !runtime.client?.getServerCapabilities()?.resources
     )
       throw new Error("MCP resources unavailable for selected server");
-    for (const operation of ["resources_list", "resources_read"]) {
+    for (const operation of ["resource_list", "resource_read"]) {
       if (
         runtime.tools.some(
           (tool) => tool.name === buildMcpToolName(serverName, operation),
@@ -1254,28 +1261,28 @@ export class McpConnectionManager {
       )
         return [];
       if (
-        ["resources_list", "resources_read"].some((operation) =>
+        ["resource_list", "resource_read"].some((operation) =>
           runtime.tools.some(
             (tool) => tool.name === buildMcpToolName(serverName, operation),
           ),
         )
       )
         return [];
-      return ["resources_list", "resources_read"].map((operation) => ({
+      return ["resource_list", "resource_read"].map((operation) => ({
         name: buildMcpToolName(serverName, operation),
         serverName,
         remoteToolName: operation,
         description:
-          operation === "resources_read"
+          operation === "resource_read"
             ? "Read a concrete URI from the selected MCP server as external content"
             : "List resources from the selected MCP server",
         inputSchema: {
           type: "object" as const,
           properties:
-            operation === "resources_read"
+            operation === "resource_read"
               ? { uri: { type: "string", minLength: 1 } }
               : {},
-          required: operation === "resources_read" ? ["uri"] : [],
+          required: operation === "resource_read" ? ["uri"] : [],
           additionalProperties: false,
         },
       }));
@@ -1330,10 +1337,22 @@ export class McpConnectionManager {
       uri,
       actor: context.actor ?? "model",
     } as const);
+    let lifetime = this.resourceRequests.get(serverName);
+    if (!lifetime) {
+      lifetime = new AbortController();
+      this.resourceRequests.set(serverName, lifetime);
+    }
     return runResourceRequest(
-      context,
+      {
+        ...context,
+        signal: AbortSignal.any([
+          lifetime.signal,
+          this.oauthAbort.signal,
+          ...(context.signal ? [context.signal] : []),
+        ]),
+      },
       this.catalogLimits.timeoutMs,
-      async (signal) => {
+      async (signal, startDeadline) => {
         const initialState = resourceRequestState(
           runtime,
           client,
@@ -1353,10 +1372,19 @@ export class McpConnectionManager {
           signal,
         );
         if (authorizedState) return authorizedState;
+        startDeadline();
         const result = await requestResources(client, request, signal, {
           ...this.catalogLimits,
           result: this.resultLimitBytes,
           projection: this.projectionLimitBytes,
+        }).catch(async (error: unknown) => {
+          await this.invalidateFailedCall(
+            runtime,
+            generation!,
+            callFailure(error, signal),
+            error,
+          );
+          throw error;
         });
         const completedState = resourceRequestState(
           runtime,

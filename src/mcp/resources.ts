@@ -91,11 +91,14 @@ export async function requestResources(
   };
 }
 
-/** Deadline includes host approval; late results never become caller-visible. */
+/** The remote deadline starts after approval; caller cancellation remains active throughout. */
 export async function runResourceRequest(
   context: McpResourceContext,
   timeoutMs: number,
-  invoke: (signal: AbortSignal) => Promise<McpResourceResult>,
+  invoke: (
+    signal: AbortSignal,
+    startDeadline: () => void,
+  ) => Promise<McpResourceResult>,
 ): Promise<McpResourceResult> {
   const controller = new AbortController();
   const signal = context.signal
@@ -105,7 +108,9 @@ export async function runResourceRequest(
   let onAbort: (() => void) | undefined;
   try {
     return await Promise.race([
-      invoke(signal),
+      invoke(signal, () => {
+        timer = setTimeout(() => controller.abort(), timeoutMs);
+      }),
       new Promise<McpResourceResult>((resolve) => {
         onAbort = () =>
           resolve({
@@ -114,7 +119,6 @@ export async function runResourceRequest(
           });
         signal.addEventListener("abort", onAbort, { once: true });
         if (signal.aborted) onAbort();
-        timer = setTimeout(() => controller.abort(), timeoutMs);
       }),
     ]);
   } catch {
