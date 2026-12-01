@@ -2489,3 +2489,12 @@ Deferred MCP selections compete for the schema byte budget at the next request
 boundary. Selecting several schemas in one batch can evict earlier selections
 before exposure. A transient catalog refresh drops affected selections; rediscover
 and select them after the catalog becomes available again.
+
+The integrated MCP acceptance fixture is
+`src/mcp/__tests__/maturityWorkflow.test.ts`. It uses a 500-tool stdio server and a
+clean tarball installation, without provider credentials. The shipped
+`examples/mcp-workflow-consumer.mjs` illustrates explicit resource/prompt policy
+and two independent owners. After building, run it with
+`npm run example:mcp-workflow -- /absolute/path/to/maturity.mjs`, using the
+fixture in `src/mcp/__tests__/fixtures/`. See [catalog inspection and execution](docs/configuration-consumers.md#mcp-catalog-inspection-and-execution)
+for inspection scope and local discovery permission behavior.

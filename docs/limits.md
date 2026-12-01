@@ -68,7 +68,8 @@ until the configured budget permits them.
 | --- | --- | --- |
 | `DEFAULT_CONNECT_TIMEOUT_MS` | `10_000` | Time to wait for an MCP server to start (line 26). |
 | `CLEANUP_TIMEOUT_MS` | `500` | Graceful shutdown window (line 27). |
-| `MAX_STDERR_TAIL_CHARS` | `4000` | Buffer cap on captured stderr from MCP child processes (line 28). |
+
+Child stderr is drained and excluded from diagnostics because it may contain credentials.
 
 ## UI / file search
 
