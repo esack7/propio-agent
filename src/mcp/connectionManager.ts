@@ -64,6 +64,15 @@ function resourceClient(
   return client?.getServerCapabilities()?.resources ? client : undefined;
 }
 
+function validateResourceUri(
+  operation: McpResourceOperation,
+  uri: string | undefined,
+): McpResourceResult | undefined {
+  if (operation === "read" && (typeof uri !== "string" || !uri.trim()))
+    return { status: "error", content: "A concrete resource URI is required" };
+  return undefined;
+}
+
 function resourceRequestState(
   runtime: McpServerRuntime,
   client: Client,
@@ -1232,11 +1241,7 @@ export class McpConnectionManager {
       return;
     }
     const runtime = this.runtimes.get(serverName);
-    if (
-      !runtime?.enabled ||
-      runtime.status !== "connected" ||
-      !runtime.client?.getServerCapabilities()?.resources
-    )
+    if (!resourceClient(runtime))
       throw new Error("MCP resources unavailable for selected server");
     for (const operation of ["resource_list", "resource_read"]) {
       if (
@@ -1246,8 +1251,7 @@ export class McpConnectionManager {
       )
         throw new Error("MCP resource tool name conflicts with remote tool");
     }
-    if (selected) this.resourceSelections.add(serverName);
-    else this.resourceSelections.delete(serverName);
+    this.resourceSelections.add(serverName);
   }
 
   private resourceTools(): McpToolDescriptor[] {
@@ -1311,6 +1315,15 @@ export class McpConnectionManager {
     return this.resourceOperation(serverName, "read", uri, context);
   }
 
+  private resourceLifetime(serverName: string): AbortController {
+    let lifetime = this.resourceRequests.get(serverName);
+    if (!lifetime) {
+      lifetime = new AbortController();
+      this.resourceRequests.set(serverName, lifetime);
+    }
+    return lifetime;
+  }
+
   private async resourceOperation(
     serverName: string,
     operation: McpResourceOperation,
@@ -1326,22 +1339,15 @@ export class McpConnectionManager {
         status: "unavailable",
         content: "MCP resources unavailable for selected server",
       };
-    if (operation === "read" && (typeof uri !== "string" || !uri.trim()))
-      return {
-        status: "error",
-        content: "A concrete resource URI is required",
-      };
+    const invalid = validateResourceUri(operation, uri);
+    if (invalid) return invalid;
     const request = Object.freeze({
       serverName,
       operation,
       uri,
       actor: context.actor ?? "model",
     } as const);
-    let lifetime = this.resourceRequests.get(serverName);
-    if (!lifetime) {
-      lifetime = new AbortController();
-      this.resourceRequests.set(serverName, lifetime);
-    }
+    const lifetime = this.resourceLifetime(serverName);
     return runResourceRequest(
       {
         ...context,

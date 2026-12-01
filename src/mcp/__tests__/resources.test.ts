@@ -417,18 +417,62 @@ test("Agent inserts completed user context beyond summary size and retains typed
   }
 });
 
+const resourcePolicyModes = {
+  ask: {
+    allow: false,
+    deny: false,
+    owner: "owner",
+    interactive: true,
+    prompts: 1,
+    reads: true,
+  },
+  allow: {
+    allow: true,
+    deny: false,
+    owner: "owner",
+    interactive: true,
+    prompts: 0,
+    reads: true,
+  },
+  deny: {
+    allow: false,
+    deny: true,
+    owner: "owner",
+    interactive: true,
+    prompts: 0,
+    reads: false,
+  },
+  noninteractive: {
+    allow: false,
+    deny: false,
+    owner: "owner",
+    interactive: false,
+    prompts: 0,
+    reads: false,
+  },
+  "foreign-owner": {
+    allow: true,
+    deny: false,
+    owner: "other-owner",
+    interactive: false,
+    prompts: 0,
+    reads: false,
+  },
+};
+
 test.each(["ask", "allow", "deny", "noninteractive", "foreign-owner"] as const)(
   "Agent model read uses one policy identity: %s",
   async (mode) => {
     const { createTestAgent } = await import("../../__tests__/testHelpers.js");
     const { InMemoryPermissionStore } = await import("../../policy/index.js");
+    const policy = resourcePolicyModes[mode];
     const receipt = path.join(root, `agent-policy-${sequence++}`);
     const name = "mcp__selected__resource_read";
     const store = new InMemoryPermissionStore({
       owner: {
-        allow: mode === "allow" || mode === "foreign-owner" ? [name] : [],
+        allow: policy.allow ? [name] : [],
         ask: [],
-        deny: mode === "deny" ? [name] : [],
+        deny: policy.deny ? [name] : [],
       },
     });
     let prompts = 0;
@@ -452,10 +496,10 @@ test.each(["ask", "allow", "deny", "noninteractive", "foreign-owner"] as const)(
       },
       {
         permissions: {
-          owner: mode === "foreign-owner" ? "other-owner" : "owner",
+          owner: policy.owner,
           store,
           preset: "ask",
-          ...(mode === "noninteractive" || mode === "foreign-owner"
+          ...(!policy.interactive
             ? {}
             : {
                 approvalChannel: {
@@ -488,9 +532,9 @@ test.each(["ask", "allow", "deny", "noninteractive", "foreign-owner"] as const)(
       await agent.initialize();
       agent.selectMcpResourceServer("selected");
       await agent.streamChat({ text: "read selected resource" }, () => {});
-      expect(prompts).toBe(mode === "ask" ? 1 : 0);
+      expect(prompts).toBe(policy.prompts);
       expect(existsSync(receipt) ? readFileSync(receipt, "utf8") : "").toBe(
-        mode === "ask" || mode === "allow" ? "read:private://chosen\n" : "",
+        policy.reads ? "read:private://chosen\n" : "",
       );
       await store.update("owner", (current) => ({
         ...current,

@@ -20,8 +20,7 @@ const receipt = (method) => appendFileSync(process.env.RECEIPT, method + "\n");
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [] }));
 let notified = false;
 let releaseListing;
-server.setRequestHandler(ListResourcesRequestSchema, async ({ params }) => {
-  receipt("list");
+async function prepareListing() {
   if (process.env.LATCH && !notified)
     await new Promise((resolve) => {
       releaseListing = resolve;
@@ -32,6 +31,10 @@ server.setRequestHandler(ListResourcesRequestSchema, async ({ params }) => {
       method: "notifications/resources/list_changed",
     });
   }
+}
+server.setRequestHandler(ListResourcesRequestSchema, async ({ params }) => {
+  receipt("list");
+  await prepareListing();
   return {
     resources: [
       {

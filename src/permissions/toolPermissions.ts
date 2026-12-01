@@ -338,18 +338,21 @@ export class ToolPermissions {
    * the operator and nothing is recorded as the last decision.
    */
   async allowsWithoutAsking(input: ToolAuthorizationInput): Promise<boolean> {
-    const engine = await this.loadEngine();
-    const decision = engine.evaluate(this.policyRequest(input));
-    if (decision.outcome === "ask") engine.abandon(decision.request.id);
-    return decision.outcome === "allow";
+    return (await this.evaluateWithoutAsking(input)).outcome === "allow";
   }
 
   /** Recheck current deny constraints after a call has already been authorized. */
   async hasNoDeny(input: ToolAuthorizationInput): Promise<boolean> {
+    return (await this.evaluateWithoutAsking(input)).outcome !== "deny";
+  }
+
+  private async evaluateWithoutAsking(
+    input: ToolAuthorizationInput,
+  ): Promise<PolicyDecision> {
     const engine = await this.loadEngine();
     const decision = engine.evaluate(this.policyRequest(input));
     if (decision.outcome === "ask") engine.abandon(decision.request.id);
-    return decision.outcome !== "deny";
+    return decision;
   }
 
   async authorize(
