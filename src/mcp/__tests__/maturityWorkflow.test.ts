@@ -78,7 +78,8 @@ test("compiled CLI wiring and clean installed consumer complete the MCP workflow
     "npm",
     [
       "install",
-      "--offline",
+      // npm ci warms tarballs but may leave registry metadata uncached.
+      "--prefer-offline",
       // The CLI requires os-lock's native addon for session persistence. Build
       // optional dependencies as a normal supported CLI installation does.
       "--ignore-scripts=false",

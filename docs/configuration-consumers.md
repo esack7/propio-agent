@@ -194,10 +194,10 @@ rediscover after refresh. Oversize individual schemas return an explicit result
 rather than a weakened schema. Inspection never changes selection or eviction.
 
 The credential-free `maturityWorkflow.test.ts` acceptance fixture builds and packs
-the package, installs the tarball into a disposable consumer with offline npm,
+the package, installs the tarball into a disposable consumer with npm,
 and runs `examples/mcp-workflow-consumer.mjs` against a local stdio server. The
-offline install requires a warm npm cache (run `npm ci` first), plus cached Node
-headers and a native build toolchain if `os-lock` needs to build locally. The
+install prefers cached packages but needs registry access when metadata or
+packages are missing. A native build toolchain may be needed for `os-lock`. The
 consumer demonstrates explicit cwd/environment, two independent owners, typed
 prompt media, and authorized resource/prompt operations. Its authorization
 callbacks are fixture policy; applications must supply their own owner policy.
@@ -206,7 +206,7 @@ primitive, which connects only definitions explicitly supplied by its caller.
 
 The workflow suite compiles into a temporary package directory, leaving the
 worktree's `dist/` untouched. It drives the compiled Agent and slash-command
-handlers with a real loopback Ollama provider, then repeats from an offline
+handlers with a real loopback Ollama provider, then repeats from a clean
 installed tarball. The built and installed executables exercise untrusted startup,
 persisted activation, deferred selection and real stdio dispatch. The command
 handler driver covers resource/prompt insertion, typed-media session restore and
