@@ -5,6 +5,7 @@
  * Environment variable naming convention: PROPIO_* (e.g., PROPIO_MAX_ITERATIONS).
  */
 export interface RuntimeConfig {
+  readonly mcpSchemaBudgetBytes: number;
   readonly rewind: boolean;
   readonly traceCaptureLevel: "standard" | "full";
 
@@ -66,6 +67,7 @@ export interface ResolvedRuntimeConfig {
  * Default configuration values.
  */
 export const DEFAULTS: RuntimeConfig = {
+  mcpSchemaBudgetBytes: 32768,
   rewind: true,
   traceCaptureLevel: "standard",
   maxIterations: 50,
@@ -98,6 +100,7 @@ export const DEFAULTS: RuntimeConfig = {
 };
 
 export const RUNTIME_CONFIG_KEYS = [
+  "mcpSchemaBudgetBytes",
   "rewind",
   "traceCaptureLevel",
   "maxIterations",

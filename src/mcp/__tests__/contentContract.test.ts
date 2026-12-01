@@ -1,3 +1,4 @@
+import { DeferredMcpSchemas } from "../deferredSchemas.js";
 import { Agent } from "../../agent.js";
 import { DurableEventLog } from "../../sessions/durableEventLog.js";
 import {
@@ -524,9 +525,26 @@ it("forwards the execution context through the Agent MCP dispatch path", async (
     status: "success" as const,
     content: "done",
   }));
+  const deferredMcpSchemas = new DeferredMcpSchemas();
+  const schemas = [
+    {
+      type: "function" as const,
+      function: {
+        name,
+        description: "Fixture",
+        parameters: { type: "object" },
+      },
+    },
+  ];
+  deferredMcpSchemas.expose(schemas, 32768);
   const executor = Object.assign(Object.create(Agent.prototype), {
+    deferredMcpSchemas,
     toolRegistry: { hasTool: () => false },
-    mcpManager: { hasTool: () => true, executeToolWithStatus: execute },
+    mcpManager: {
+      hasTool: () => true,
+      getConnectedToolSchemas: () => schemas,
+      executeToolWithStatus: execute,
+    },
   }) as {
     executeToolWithStatus(
       name: string,

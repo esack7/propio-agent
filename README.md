@@ -2466,3 +2466,26 @@ required argument validation lists the catalog. Either denial prevents all reque
 Prompt operation identities share the ordinary tool namespace: a remote tool named
 `prompt_get` or `prompt_list` shares that identity's permission rules. Use server
 or capability constraints when that distinction matters.
+
+### Deferred MCP schemas
+
+MCP schemas load eagerly when their serialized UTF-8 JSON array fits the 32,768-byte
+budget. Larger catalogs expose `mcp_discover_tools`: search by `query` with optional
+`offset` (ten bounded results per page), then select a returned `name` and `revision`.
+The exact current schema becomes callable on the next model request. Discovery
+never grants execution permission; current tool filters, trust, mode restrictions
+and permission rules still apply. Built-in tools are outside this MCP budget.
+
+Set user `runtime.mcpSchemaBudgetBytes` to a positive integer to change the limit.
+Project settings cannot set it. A single schema exceeding the limit returns
+`oversize` without weakening its required arguments. Selection belongs to the
+conversation, resets on clear/load, and uses deterministic least-recently-used
+eviction at request boundaries. Current batches retain their selection; changed,
+removed, stale or revoked tools become unavailable immediately. Search revisions
+are opaque schema digests; stale selections return `refresh_needed`. No existing
+configuration or saved session migration is required.
+
+Deferred MCP selections compete for the schema byte budget at the next request
+boundary. Selecting several schemas in one batch can evict earlier selections
+before exposure. A transient catalog refresh drops affected selections; rediscover
+and select them after the catalog becomes available again.

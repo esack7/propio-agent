@@ -111,17 +111,26 @@ async function connect(
   const calls = () =>
     existsSync(receipt) ? readFileSync(receipt, "utf8") : "";
   const waitForCall = (text: string) =>
-    new Promise<void>((resolve) => {
-      const watcher = watch(root, () => {
+    new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        watcher.close();
+        clearInterval(poll);
+        clearTimeout(deadline);
+      };
+      const check = () => {
         if (calls().includes(text)) {
-          watcher.close();
+          cleanup();
           resolve();
         }
-      });
-      if (calls().includes(text)) {
-        watcher.close();
-        resolve();
-      }
+      };
+      const watcher = watch(root, check);
+      // Directory notifications can be coalesced or dropped under suite load.
+      const poll = setInterval(check, 25);
+      const deadline = setTimeout(() => {
+        cleanup();
+        reject(new Error(`Timed out waiting for prompt fixture call: ${text}`));
+      }, 4000);
+      check();
     });
   return { mcp, calls, waitForCall, config };
 }

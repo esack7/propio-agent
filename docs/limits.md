@@ -56,6 +56,14 @@ Outputs exceeding `toolOutputPersistThreshold` are persisted to a per-session ar
 
 ## MCP (`src/mcp/manager.ts`)
 
+`runtime.mcpSchemaBudgetBytes` defaults to 32768 and accepts positive integers
+from user settings, application overrides, or `PROPIO_MCP_SCHEMA_BUDGET_BYTES`.
+Project settings cannot change it. It bounds the UTF-8 serialized array of active
+MCP schemas; built-in tools and the bounded local discovery schema are separate.
+Discovery returns at most ten names, schema revision digests and 240-character
+description previews per page. Oversize individual schemas remain unavailable
+until the configured budget permits them.
+
 | Constant | Value | Purpose |
 | --- | --- | --- |
 | `DEFAULT_CONNECT_TIMEOUT_MS` | `10_000` | Time to wait for an MCP server to start (line 26). |

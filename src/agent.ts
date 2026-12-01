@@ -1,3 +1,4 @@
+import { DeferredMcpSchemas, MCP_DISCOVERY } from "./mcp/deferredSchemas.js";
 import { createProtocolEvent } from "./agent-core/protocol.js";
 import { buildMcpToolName } from "./mcp/toolName.js";
 import { WorkspaceRewind } from "./trace/workspaceRewind.js";
@@ -514,6 +515,7 @@ export class Agent {
     AgentConfigurationValueSource
   >();
   private mcpManager: McpManager;
+  private readonly deferredMcpSchemas = new DeferredMcpSchemas();
   private providersConfig: ProvidersConfig;
   private diagnosticsEnabled: boolean;
   private diagnosticsListener?: (event: AgentDiagnosticEvent) => void;
@@ -1313,25 +1315,43 @@ export class Agent {
     return this.toolRegistry.describeResult(name, args, result, before);
   }
 
-  private getMergedToolSchemas(allowedTools?: ReadonlySet<string>): ChatTool[] {
+  private mcpRequestScope?: ReadonlySet<string>;
+
+  private eligibleMcpSchemas(): ChatTool[] {
+    return this.mcpManager
+      .getConnectedToolSchemas()
+      .filter(
+        (schema) =>
+          !this.mcpRequestScope ||
+          this.mcpRequestScope.has(schema.function.name),
+      );
+  }
+
+  private getMergedToolSchemas(
+    allowedTools?: ReadonlySet<string>,
+    inspect = false,
+  ): ChatTool[] {
+    const eligible = (schema: ChatTool) =>
+      !allowedTools || allowedTools.has(schema.function.name);
+    const catalog = inspect
+      ? this.mcpManager.getConnectedToolSchemas().filter(eligible)
+      : this.eligibleMcpSchemas();
+    const exposure = inspect
+      ? this.deferredMcpSchemas.preview(
+          catalog,
+          this.runtimeConfig.mcpSchemaBudgetBytes,
+        )
+      : this.deferredMcpSchemas.read(catalog);
     const schemas = new Map<string, ChatTool>();
-
-    for (const schema of this.toolRegistry.getEnabledSchemas()) {
-      if (allowedTools && !allowedTools.has(schema.function.name)) {
-        continue;
-      }
-      schemas.set(schema.function.name, schema);
-    }
-
-    for (const schema of this.mcpManager.getConnectedToolSchemas()) {
-      if (allowedTools && !allowedTools.has(schema.function.name)) {
-        continue;
-      }
+    // Local tools take precedence over remote schemas with the same name.
+    for (const schema of [
+      ...this.toolRegistry.getEnabledSchemas(),
+      ...exposure,
+    ].filter(eligible)) {
       if (!schemas.has(schema.function.name)) {
         schemas.set(schema.function.name, schema);
       }
     }
-
     return Array.from(schemas.values());
   }
 
@@ -1344,7 +1364,25 @@ export class Agent {
       return await this.toolRegistry.executeWithStatus(name, args, context);
     }
 
-    if (this.mcpManager.hasTool(name)) {
+    if (name === MCP_DISCOVERY) {
+      context?.admitted?.();
+      return {
+        status: "success",
+        content: this.deferredMcpSchemas.discover(
+          args,
+          this.eligibleMcpSchemas(),
+          this.runtimeConfig.mcpSchemaBudgetBytes,
+        ),
+      };
+    }
+
+    if (
+      this.mcpManager.hasTool(name) &&
+      this.deferredMcpSchemas.permits(
+        name,
+        this.mcpManager.getConnectedToolSchemas(),
+      )
+    ) {
       context?.admitted?.();
       return await this.mcpManager.executeToolWithStatus(name, args, context);
     }
@@ -1378,6 +1416,33 @@ export class Agent {
     }
   }
 
+  private checkMcpSchemaSelection(
+    name: string,
+  ): AgentToolPolicyDecision | undefined {
+    if (this.toolRegistry.hasTool(name)) return undefined;
+    if (name === MCP_DISCOVERY)
+      return {
+        allowed: true,
+        actor: "application",
+        rule: "local_discovery",
+        reason: "Inspect eligible schemas only",
+      };
+    if (
+      this.mcpManager.hasTool(name) &&
+      !this.deferredMcpSchemas.permits(
+        name,
+        this.mcpManager.getConnectedToolSchemas(),
+      )
+    )
+      return {
+        allowed: false,
+        actor: "application",
+        rule: "inactive_schema",
+        reason: "Discover and select a current schema first",
+      };
+    return undefined;
+  }
+
   private async authorizeToolExecution(
     name: string,
     args: Readonly<Record<string, unknown>>,
@@ -1387,6 +1452,8 @@ export class Agent {
     display?: ToolDisplay,
     beforeApproval?: () => Promise<void>,
   ): Promise<AgentToolPolicyDecision> {
+    const selectionDecision = this.checkMcpSchemaSelection(name);
+    if (selectionDecision) return selectionDecision;
     if (name === "bash" && typeof args.job_id === "string") {
       return this.authorizeBackgroundOperation(
         args.job_id,
@@ -1405,7 +1472,7 @@ export class Agent {
     }
     // Registry tools have their own validation and admission, including public
     // MCP adapters registered by an embedding host.
-    if (this.toolRegistry.hasTool(name))
+    if (this.toolRegistry.hasTool(name) || !this.mcpManager.hasTool(name))
       return this.authorizeCommandExecution(
         name,
         args,
@@ -1456,7 +1523,11 @@ export class Agent {
     identity: ReturnType<McpManager["getToolIdentity"]>,
   ): AgentToolPolicyDecision | undefined {
     const reason =
-      name.startsWith("mcp__") && identity === undefined
+      !this.deferredMcpSchemas.permits(
+        name,
+        this.mcpManager.getConnectedToolSchemas(),
+      ) ||
+      (name.startsWith("mcp__") && identity === undefined)
         ? `Tool not available: ${name}`
         : this.mcpManager.validateToolArguments(name, args)?.content;
     if (reason === undefined) return undefined;
@@ -2002,13 +2073,17 @@ export class Agent {
 
   private buildRedactedConfigurationSnapshot(): Record<string, unknown> {
     const provider = this.resolvedProviderConfig;
-    const tools = this.getMergedToolSchemas()
+    const tools = this.getTools()
       .map((tool) => ({
         name: tool.function.name,
         schemaRevisionId: createTraceRevisionId(tool),
-        source: this.toolRegistry.hasTool(tool.function.name)
-          ? (this.toolConfigurationOrigins.get(tool.function.name) ?? "default")
-          : "mcp",
+        source:
+          tool.function.name === MCP_DISCOVERY
+            ? "local"
+            : this.toolRegistry.hasTool(tool.function.name)
+              ? (this.toolConfigurationOrigins.get(tool.function.name) ??
+                "default")
+              : "mcp",
       }))
       .sort((left, right) => left.name.localeCompare(right.name));
     const mcpServerSummaries =
@@ -2327,7 +2402,7 @@ export class Agent {
   private collectEnabledToolNames(
     allowedTools?: ReadonlySet<string>,
   ): string[] {
-    return this.getMergedToolSchemas(allowedTools).map(
+    return this.getMergedToolSchemas(allowedTools, true).map(
       (schema) => schema.function.name,
     );
   }
@@ -2443,7 +2518,10 @@ export class Agent {
     const invokedSkills =
       this.contextManager.getConversationState().invokedSkills ?? [];
     const skillScopes = invokedSkills.map((record) => record.scope);
-    const allowedTools = this.resolveAllowedTools(skillScopes);
+    const resolved = this.resolveAllowedTools(skillScopes);
+    const allowedTools = resolved
+      ? new Set([...resolved, MCP_DISCOVERY])
+      : undefined;
     const activeSkills = this.getActiveSkillTraceSummaries();
     const allowedToolNames = allowedTools
       ? [...allowedTools].sort()
@@ -3082,7 +3160,15 @@ export class Agent {
         outputTokenRecoveryLimit: this.runtimeConfig.outputTokenRecoveryLimit,
         discardInterruptedTurn: (signal) =>
           signal.reason === "escape" || signal.reason === "interrupt",
-        resolveToolScope: () => this.resolveRuntimeToolScope(),
+        resolveToolScope: () => {
+          const scope = this.resolveRuntimeToolScope();
+          this.mcpRequestScope = scope.allowedTools;
+          this.deferredMcpSchemas.expose(
+            this.eligibleMcpSchemas(),
+            this.runtimeConfig.mcpSchemaBudgetBytes,
+          );
+          return scope;
+        },
       },
       tools: {
         managesExecutionAdmission: true,
@@ -3091,7 +3177,19 @@ export class Agent {
         validateArguments: (name, args) =>
           this.toolRegistry.hasTool(name)
             ? this.toolRegistry.validateArguments(name, args)
-            : this.mcpManager.validateToolArguments(name, args),
+            : name === MCP_DISCOVERY
+              ? this.deferredMcpSchemas.validate(args)
+              : !this.deferredMcpSchemas.permits(
+                    name,
+                    this.eligibleMcpSchemas(),
+                  )
+                ? {
+                    status: "tool_not_found",
+                    content: name.startsWith("mcp__")
+                      ? "MCP schema unavailable; discover and select it first."
+                      : `Tool not found: ${name}`,
+                  }
+                : this.mcpManager.validateToolArguments(name, args),
         executeWithStatus: (name, args, context) =>
           this.executeToolWithStatus(name, args, context),
       },
@@ -3313,6 +3411,7 @@ export class Agent {
     this.summaryGeneration++;
     this.summaryDirty = false;
     this.lastPromptPlanSnapshot = null;
+    this.deferredMcpSchemas.reset();
     this.contextManager.clear();
     this.taskList.restore(undefined);
     this.pendingGuidance = [];
@@ -3830,6 +3929,7 @@ export class Agent {
     // A resumed session keeps its approvals; any other session starts with
     // none. Checked before anything is replaced, so a bad grant changes nothing.
     this.toolPermissions.restoreSessionGrants(persisted.metadata.sessionGrants);
+    this.deferredMcpSchemas.reset();
     this.backgroundJobs = new BackgroundJobs(trackHostShellProcessGroup);
     const previousSkillInvocationIds = this.getActiveSkillTraceSummaries().map(
       (skill) => skill.invocationId,
@@ -3984,7 +4084,14 @@ export class Agent {
   }
 
   getTools(): ChatTool[] {
-    return this.getMergedToolSchemas();
+    return this.getMergedToolSchemas(
+      this.resolveAllowedTools(
+        (this.contextManager.getConversationState().invokedSkills ?? []).map(
+          (record) => record.scope,
+        ),
+      ),
+      true,
+    );
   }
 
   getToolSummaries(): ReadonlyArray<ToolSummary> {
