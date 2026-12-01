@@ -40,6 +40,21 @@ function incomplete(change: Change): string | undefined {
 function pendingChange(change: Change): boolean {
   return !change.done && !incomplete(change);
 }
+function sameCapturedState(before?: FileState, after?: FileState): boolean {
+  return (
+    before?.hash === after?.hash &&
+    before?.stamp === after?.stamp &&
+    before?.reason === after?.reason
+  );
+}
+function availableBeforeImage(state?: FileState): FileState | undefined {
+  if (state?.hash && state.stored === false)
+    return {
+      ...state,
+      reason: "session storage budget exhausted; before-image unavailable",
+    };
+  return state;
+}
 function changeLabel(change: Change): string {
   if (change.done) return "completed";
   if (!change.before) return "created (remove)";
@@ -400,18 +415,12 @@ export class WorkspaceRewind {
       before = {
         reason: "baseline absence unproven; listing coverage changed",
       };
-    if (
-      before?.hash === final?.hash &&
-      before?.stamp === final?.stamp &&
-      before?.reason === final?.reason
-    )
-      return undefined;
-    if (before?.hash && before.stored === false)
-      before = {
-        ...before,
-        reason: "session storage budget exhausted; before-image unavailable",
-      };
-    return { path: relative, before, after: final };
+    if (sameCapturedState(before, final)) return undefined;
+    return {
+      path: relative,
+      before: availableBeforeImage(before),
+      after: final,
+    };
   }
   preview(): { id: string; lines: string[]; paths: string[] } {
     const checkpoint = [...this.index.checkpoints]
