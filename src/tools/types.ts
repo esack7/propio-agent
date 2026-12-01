@@ -74,7 +74,7 @@ export type ToolExecutionOutcome =
 export interface ToolExecutionResult {
   status: ToolExecutionStatus;
   content: string;
-  mcp?: import("../mcp/types.js").McpContentPayload;
+  mcp?: import("./contentTypes.js").McpContentPayload;
   externalStorage?: {
     externalPath: string;
     externalSizeBytes: number;

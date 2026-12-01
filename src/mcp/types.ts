@@ -82,36 +82,12 @@ export interface McpCallOutcome {
   readonly protocolErrorCode?: number;
 }
 
-export type McpJson =
-  null | boolean | number | string | McpJson[] | { [key: string]: McpJson };
-export type McpContentBlock =
-  | { type: "text"; text: string }
-  | { type: "image" | "audio"; mimeType: string; data: string }
-  | {
-      type: "resource";
-      resource: { uri: string; mimeType?: string } & (
-        { text: string } | { blob: string }
-      );
-    }
-  | { type: "resource_link"; uri: string; name?: string; mimeType?: string };
-export interface McpContentPayload {
-  blocks: McpContentBlock[];
-  structuredContent?: { [key: string]: McpJson };
-  isError: boolean;
-  oversize?: { bytes: number; limitBytes: number };
-  projection: {
-    losses: Array<{
-      blockIndex?: number;
-      reason:
-        | "media_description"
-        | "resource_reference"
-        | "normalized_text"
-        | "oversize"
-        | "truncated";
-    }>;
-    truncated: boolean;
-  };
-}
+export type {
+  McpJson,
+  McpContentBlock,
+  McpContentPayload,
+} from "../tools/contentTypes.js";
+import type { McpContentPayload } from "../tools/contentTypes.js";
 
 /** Text projection plus bounded typed MCP payload. */
 export interface McpToolResult {

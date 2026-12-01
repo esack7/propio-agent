@@ -1,4 +1,4 @@
-import { mcpContentSchema, mcpOutcomeSchema } from "../mcp/contentSchema.js";
+import { mcpContentSchema, mcpOutcomeSchema } from "./protocolJson.js";
 import { z } from "zod";
 const text = z.string();
 const count = z.number().int().nonnegative().safe();

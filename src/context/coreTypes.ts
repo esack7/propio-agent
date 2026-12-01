@@ -188,8 +188,8 @@ export interface ToolInvocationRecord {
  * live in memory for the duration of the session.
  */
 export interface ArtifactRecord {
-  readonly mcp?: import("../mcp/types.js").McpContentPayload;
-  readonly mcpOutcome?: import("../mcp/types.js").McpCallOutcome;
+  readonly mcp?: import("../tools/contentTypes.js").McpContentPayload;
+  readonly mcpOutcome?: import("../tools/contentTypes.js").McpCallOutcome;
   readonly id: string;
   readonly type:
     | "tool_result"
@@ -225,8 +225,8 @@ export interface ArtifactRecord {
  * in `rawContent` and the full content lives on disk.
  */
 export interface ArtifactToolResult {
-  readonly mcp?: import("../mcp/types.js").McpContentPayload;
-  readonly mcpOutcome?: import("../mcp/types.js").McpCallOutcome;
+  readonly mcp?: import("../tools/contentTypes.js").McpContentPayload;
+  readonly mcpOutcome?: import("../tools/contentTypes.js").McpCallOutcome;
   readonly toolCallId: string;
   readonly toolName: string;
   readonly rawContent: string | Uint8Array;

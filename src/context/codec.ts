@@ -1,4 +1,7 @@
-import { mcpContentSchema, mcpOutcomeSchema } from "../mcp/contentSchema.js";
+import {
+  mcpContentSchema,
+  mcpOutcomeSchema,
+} from "../agent-core/protocolJson.js";
 import { Buffer } from "buffer";
 import type {
   ChatMessage,
@@ -61,8 +64,8 @@ export interface PersistedTurnRecord {
 }
 
 export interface PersistedArtifactRecord {
-  readonly mcp?: import("../mcp/types.js").McpContentPayload;
-  readonly mcpOutcome?: import("../mcp/types.js").McpCallOutcome;
+  readonly mcp?: import("../tools/contentTypes.js").McpContentPayload;
+  readonly mcpOutcome?: import("../tools/contentTypes.js").McpCallOutcome;
   readonly id: string;
   readonly type:
     | "tool_result"
