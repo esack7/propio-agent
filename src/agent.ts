@@ -1412,16 +1412,11 @@ export class Agent {
     }
   }
 
-  private async authorizeToolExecution(
+  private checkMcpSchemaSelection(
     name: string,
-    args: Readonly<Record<string, unknown>>,
-    scope: AgentToolScope,
-    toolCallId?: string,
-    signal?: AbortSignal,
-    display?: ToolDisplay,
-    beforeApproval?: () => Promise<void>,
-  ): Promise<AgentToolPolicyDecision> {
-    if (name === MCP_DISCOVERY && !this.toolRegistry.hasTool(name))
+  ): AgentToolPolicyDecision | undefined {
+    if (this.toolRegistry.hasTool(name)) return undefined;
+    if (name === MCP_DISCOVERY)
       return {
         allowed: true,
         actor: "application",
@@ -1429,7 +1424,6 @@ export class Agent {
         reason: "Inspect eligible schemas only",
       };
     if (
-      !this.toolRegistry.hasTool(name) &&
       this.mcpManager.hasTool(name) &&
       !this.deferredMcpSchemas.permits(
         name,
@@ -1442,6 +1436,20 @@ export class Agent {
         rule: "inactive_schema",
         reason: "Discover and select a current schema first",
       };
+    return undefined;
+  }
+
+  private async authorizeToolExecution(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    scope: AgentToolScope,
+    toolCallId?: string,
+    signal?: AbortSignal,
+    display?: ToolDisplay,
+    beforeApproval?: () => Promise<void>,
+  ): Promise<AgentToolPolicyDecision> {
+    const selectionDecision = this.checkMcpSchemaSelection(name);
+    if (selectionDecision) return selectionDecision;
     if (name === "bash" && typeof args.job_id === "string") {
       return this.authorizeBackgroundOperation(
         args.job_id,
