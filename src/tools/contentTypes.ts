@@ -1,4 +1,9 @@
 /** JSON-serializable external MCP content retained by tool results. */
+export type McpCallOutcome = Extract<
+  import("./types.js").ToolExecutionOutcome,
+  { readonly kind: "mcp_call" }
+>;
+
 export type McpJson =
   null | boolean | number | string | McpJson[] | { [key: string]: McpJson };
 export type McpContentBlock =
