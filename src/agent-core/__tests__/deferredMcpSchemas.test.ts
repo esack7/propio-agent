@@ -1,3 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { jest } from "@jest/globals";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { McpManager } from "../../mcp/manager.js";
 import type {
   ChatTool,
   ChatRequest,
@@ -13,6 +19,13 @@ import {
   userSubmission,
 } from "../../__tests__/testHelpers.js";
 
+let sessionsDir: string;
+beforeEach(() => {
+  sessionsDir = mkdtempSync(join(tmpdir(), "deferred-schemas-"));
+});
+afterEach(() => {
+  rmSync(sessionsDir, { recursive: true, force: true });
+});
 const budget = 32768;
 function catalog(count = 500): ChatTool[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -100,7 +113,10 @@ test.each(["bypass", "ask"] as const)(
         } else yield { delta: "done" };
       },
     };
-    const agent = createTestAgent(provider, { permissions: { preset } });
+    const agent = createTestAgent(provider, {
+      sessionsDir,
+      permissions: { preset },
+    });
     const internals = agent as unknown as { mcpManager: unknown };
     internals.mcpManager = {
       getConnectedToolSchemas: () => tools,
@@ -227,7 +243,7 @@ test.each(["plan", "discover", "skill"] as const)(
         yield { delta: "done" };
       },
     };
-    const agent = createTestAgent(provider);
+    const agent = createTestAgent(provider, { sessionsDir });
     const internals = agent as unknown as {
       mcpManager: unknown;
       resolveAllowedTools: () => Set<string>;
@@ -239,6 +255,7 @@ test.each(["plan", "discover", "skill"] as const)(
     internals.mcpManager = {
       getConnectedToolSchemas: () => tools,
       listTools: () => [],
+      clearResourceSelections: () => {},
     };
     if (mode === "skill") {
       // Supply the result of intersecting a skill's allowedTools with mode policy.
@@ -257,5 +274,226 @@ test.each(["plan", "discover", "skill"] as const)(
     // Public inspection must not advance pending selection.
     agent.getTools();
     expect(requests).toHaveLength(1);
+  },
+);
+
+test.each(["guess", "same_batch", "changed", "removed"] as const)(
+  "real manager blocks %s deferred dispatch under bypass",
+  async (scenario) => {
+    jest.spyOn(Client.prototype, "connect").mockResolvedValue();
+    jest.spyOn(Client.prototype, "close").mockResolvedValue();
+    jest
+      .spyOn(Client.prototype, "getServerCapabilities")
+      .mockReturnValue({ tools: {} });
+    const tools = catalog();
+    const list = jest.spyOn(Client.prototype, "request").mockResolvedValue({
+      tools: [
+        ...tools.map((s, i) => ({
+          name: `tool_${String(i).padStart(3, "0")}`,
+          description: s.function.description,
+          inputSchema: s.function.parameters,
+        })),
+        { name: "hidden", inputSchema: { type: "object" } },
+      ],
+    });
+    const call = jest
+      .spyOn(Client.prototype, "callTool")
+      .mockResolvedValue({ content: [] });
+    let manager!: McpManager;
+    let step = 0;
+    const requests: ChatRequest[] = [];
+    const name = tools[0].function.name;
+    const invoke = {
+      id: "invoke",
+      function: { name, arguments: { value: "ok" } },
+    };
+    const provider: LLMProvider = {
+      name: "dispatch-fixture",
+      getCapabilities: () => ({ contextWindowTokens: 128000 }),
+      async *streamChat(request): AsyncIterable<ChatChunk> {
+        requests.push(request);
+        step++;
+        if (step === 1) {
+          yield {
+            delta: "",
+            toolCalls:
+              scenario === "guess"
+                ? [
+                    invoke,
+                    {
+                      id: "hidden",
+                      function: { name: "mcp__fixture__hidden", arguments: {} },
+                    },
+                    {
+                      id: "disabled",
+                      function: {
+                        name: "mcp__disabled__tool_000",
+                        arguments: { value: "ok" },
+                      },
+                    },
+                  ]
+                : [
+                    {
+                      id: "search",
+                      function: {
+                        name: MCP_DISCOVERY,
+                        arguments: { query: name },
+                      },
+                    },
+                  ],
+          };
+        } else if (step === 2 && scenario !== "guess") {
+          const result = request.messages
+            .flatMap((m) => m.toolResults ?? [])
+            .find((r) => r.toolCallId === "search");
+          const revision = String(result?.content).match(
+            /"revision":"([a-f0-9]+)"/,
+          )?.[1];
+          expect(revision).toBeDefined();
+          yield {
+            delta: "",
+            toolCalls: [
+              {
+                id: "select",
+                function: {
+                  name: MCP_DISCOVERY,
+                  arguments: { name, revision },
+                },
+              },
+              ...(scenario === "same_batch" ? [invoke] : []),
+            ],
+          };
+        } else if (
+          step === 3 &&
+          (scenario === "changed" || scenario === "removed")
+        ) {
+          expect(request.tools?.some((t) => t.function.name === name)).toBe(
+            true,
+          );
+          list.mockResolvedValue({
+            tools:
+              scenario === "removed"
+                ? []
+                : [
+                    {
+                      name: "tool_000",
+                      inputSchema: {
+                        type: "object",
+                        properties: { value: { type: "string" } },
+                        required: ["value"],
+                        description: "changed",
+                      },
+                    },
+                  ],
+          });
+          await manager.reconnectServer("fixture");
+          yield { delta: "", toolCalls: [invoke] };
+        } else yield { delta: "done" };
+      },
+    };
+    const agent = createTestAgent(provider, {
+      sessionsDir,
+      permissions: { preset: "bypass" },
+      mcpConfig: {
+        mcpServers: {
+          fixture: { command: "unused", tools: { deny: ["hidden"] } },
+          disabled: { command: "unused", enabled: false },
+        },
+      },
+    });
+    manager = (agent as unknown as { mcpManager: McpManager }).mcpManager;
+    try {
+      await manager.initialize();
+      await agent.streamChat(
+        userSubmission("Exercise deferred gates"),
+        () => {},
+      );
+      expect(call).not.toHaveBeenCalled();
+      const state = new DeferredMcpSchemas();
+      const eligible = manager.getConnectedToolSchemas();
+      const found = JSON.parse(state.discover({}, eligible, budget)).results;
+      expect(
+        found.some(
+          (r: { name: string }) =>
+            r.name.includes("hidden") || r.name.includes("disabled"),
+        ),
+      ).toBe(false);
+      for (const query of ["hidden", "disabled"]) {
+        const discovery = await (
+          agent as unknown as {
+            executeToolWithStatus: (
+              name: string,
+              args: Record<string, unknown>,
+            ) => Promise<{ content: string }>;
+          }
+        ).executeToolWithStatus(MCP_DISCOVERY, { query });
+        expect(JSON.parse(discovery.content).results).toEqual([]);
+      }
+      expect(requests.length).toBeGreaterThan(1);
+    } finally {
+      await agent.close();
+      jest.restoreAllMocks();
+    }
+  },
+);
+
+test.each(["clear", "import"] as const)(
+  "Agent %s resets deferred selections with a custom budget",
+  async (operation) => {
+    const tools = catalog(2);
+    const requests: ChatRequest[] = [];
+    const provider: LLMProvider = {
+      name: "session-fixture",
+      getCapabilities: () => ({ contextWindowTokens: 128000 }),
+      async *streamChat(request) {
+        requests.push(request);
+        yield { delta: "done" };
+      },
+    };
+    const agent = createTestAgent(provider, { sessionsDir });
+    const internals = agent as unknown as {
+      mcpManager: unknown;
+      deferredMcpSchemas: DeferredMcpSchemas;
+      runtimeConfig: { mcpSchemaBudgetBytes: number };
+      buildRedactedConfigurationSnapshot: () => { tools: { name: string }[] };
+    };
+    internals.mcpManager = {
+      getConnectedToolSchemas: () => tools,
+      listTools: () => [],
+      clearResourceSelections: () => {},
+    };
+    // Small catalogs must be visible even before the first model boundary.
+    expect(agent.getTools()).toEqual(expect.arrayContaining(tools));
+    expect(
+      JSON.stringify(internals.buildRedactedConfigurationSnapshot()),
+    ).toContain(tools[0].function.name);
+    const customBudget = Buffer.byteLength(JSON.stringify([tools[0]]));
+    internals.runtimeConfig = {
+      ...internals.runtimeConfig,
+      mcpSchemaBudgetBytes: customBudget,
+    };
+    await agent.streamChat(userSubmission("first"), () => {});
+    expect(
+      requests[0].tools?.filter((t) => t.function.name.startsWith("mcp__")),
+    ).toEqual([]);
+    select(internals.deferredMcpSchemas, tools);
+    await agent.streamChat(userSubmission("selected"), () => {});
+    expect(requests[1].tools).toContainEqual(tools[0]);
+    const snapshot = agent.exportSession();
+    if (operation === "clear") agent.clearContext();
+    else agent.importSession(snapshot);
+    await agent.streamChat(userSubmission("reset"), () => {});
+    expect(
+      requests[2].tools?.filter((t) => t.function.name.startsWith("mcp__")),
+    ).toEqual([]);
+    for (const request of requests)
+      expect(
+        Buffer.byteLength(
+          JSON.stringify(
+            request.tools?.filter((t) => t.function.name.startsWith("mcp__")) ??
+              [],
+          ),
+        ),
+      ).toBeLessThanOrEqual(customBudget);
   },
 );

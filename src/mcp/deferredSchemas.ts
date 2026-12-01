@@ -81,6 +81,17 @@ export class DeferredMcpSchemas {
     return this.read(catalog);
   }
 
+  /** Preview the next boundary without changing selection, recency or batch pins. */
+  preview(catalog: ChatTool[], budget: number): ChatTool[] {
+    const copy = new DeferredMcpSchemas();
+    copy.active = new Map(
+      [...this.active].map(([name, entry]) => [name, { ...entry }]),
+    );
+    copy.pending = new Map(this.pending);
+    copy.clock = this.clock;
+    return copy.expose(catalog, budget);
+  }
+
   /** Pure inspection; never promotes selections or evicts a dispatched schema. */
   read(catalog: ChatTool[]): ChatTool[] {
     const current = new Map(

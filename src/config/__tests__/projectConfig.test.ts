@@ -113,3 +113,37 @@ it("rewind is user-controlled, validates booleans and rejects project overrides"
     }),
   ).toThrow("boolean");
 });
+
+it("MCP schema budget is a positive user-owned integer", () => {
+  const base = { workspace: "/workspace", home: "/home" };
+  expect(resolveProjectConfig(base).runtime.mcpSchemaBudgetBytes).toBe(32768);
+  expect(
+    resolveProjectConfig({
+      ...base,
+      user: {
+        source: "user.json",
+        data: { runtime: { mcpSchemaBudgetBytes: 1024 } },
+      },
+    }).runtime.mcpSchemaBudgetBytes,
+  ).toBe(1024);
+  for (const value of [0, -1, 1.5]) {
+    expect(() =>
+      resolveProjectConfig({
+        ...base,
+        user: {
+          source: "user.json",
+          data: { runtime: { mcpSchemaBudgetBytes: value } },
+        },
+      }),
+    ).toThrow();
+  }
+  expect(() =>
+    resolveProjectConfig({
+      ...base,
+      project: {
+        source: "project.json",
+        data: { runtime: { mcpSchemaBudgetBytes: 1024 } },
+      },
+    }),
+  ).toThrow("user settings");
+});

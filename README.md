@@ -2484,3 +2484,8 @@ eviction at request boundaries. Current batches retain their selection; changed,
 removed, stale or revoked tools become unavailable immediately. Search revisions
 are opaque schema digests; stale selections return `refresh_needed`. No existing
 configuration or saved session migration is required.
+
+Deferred MCP selections compete for the schema byte budget at the next request
+boundary. Selecting several schemas in one batch can evict earlier selections
+before exposure. A transient catalog refresh drops affected selections; rediscover
+and select them after the catalog becomes available again.

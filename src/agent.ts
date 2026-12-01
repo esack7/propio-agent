@@ -1327,7 +1327,10 @@ export class Agent {
       );
   }
 
-  private getMergedToolSchemas(allowedTools?: ReadonlySet<string>): ChatTool[] {
+  private getMergedToolSchemas(
+    allowedTools?: ReadonlySet<string>,
+    inspect = false,
+  ): ChatTool[] {
     const schemas = new Map<string, ChatTool>();
 
     for (const schema of this.toolRegistry.getEnabledSchemas()) {
@@ -1337,9 +1340,20 @@ export class Agent {
       schemas.set(schema.function.name, schema);
     }
 
-    for (const schema of this.deferredMcpSchemas.read(
-      this.eligibleMcpSchemas(),
-    )) {
+    const catalog = inspect
+      ? this.mcpManager
+          .getConnectedToolSchemas()
+          .filter(
+            (schema) => !allowedTools || allowedTools.has(schema.function.name),
+          )
+      : this.eligibleMcpSchemas();
+    const exposure = inspect
+      ? this.deferredMcpSchemas.preview(
+          catalog,
+          this.runtimeConfig.mcpSchemaBudgetBytes,
+        )
+      : this.deferredMcpSchemas.read(catalog);
+    for (const schema of exposure) {
       if (allowedTools && !allowedTools.has(schema.function.name)) {
         continue;
       }
@@ -2069,13 +2083,17 @@ export class Agent {
 
   private buildRedactedConfigurationSnapshot(): Record<string, unknown> {
     const provider = this.resolvedProviderConfig;
-    const tools = this.getMergedToolSchemas()
+    const tools = this.getTools()
       .map((tool) => ({
         name: tool.function.name,
         schemaRevisionId: createTraceRevisionId(tool),
-        source: this.toolRegistry.hasTool(tool.function.name)
-          ? (this.toolConfigurationOrigins.get(tool.function.name) ?? "default")
-          : "mcp",
+        source:
+          tool.function.name === MCP_DISCOVERY
+            ? "local"
+            : this.toolRegistry.hasTool(tool.function.name)
+              ? (this.toolConfigurationOrigins.get(tool.function.name) ??
+                "default")
+              : "mcp",
       }))
       .sort((left, right) => left.name.localeCompare(right.name));
     const mcpServerSummaries =
@@ -2394,7 +2412,7 @@ export class Agent {
   private collectEnabledToolNames(
     allowedTools?: ReadonlySet<string>,
   ): string[] {
-    return this.getMergedToolSchemas(allowedTools).map(
+    return this.getMergedToolSchemas(allowedTools, true).map(
       (schema) => schema.function.name,
     );
   }
@@ -4076,7 +4094,14 @@ export class Agent {
   }
 
   getTools(): ChatTool[] {
-    return this.getMergedToolSchemas();
+    return this.getMergedToolSchemas(
+      this.resolveAllowedTools(
+        (this.contextManager.getConversationState().invokedSkills ?? []).map(
+          (record) => record.scope,
+        ),
+      ),
+      true,
+    );
   }
 
   getToolSummaries(): ReadonlyArray<ToolSummary> {
