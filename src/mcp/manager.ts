@@ -184,13 +184,6 @@ export class McpManager extends McpConnectionManager {
                     .definition as import("./types.js").McpHttpConfigEntry
                 ).url
               : detail.url,
-          url:
-            this.sourceRecords[name]?.definition.transport === "streamable-http"
-              ? (
-                  this.sourceRecords[name]
-                    .definition as import("./types.js").McpHttpConfigEntry
-                ).url
-              : detail.url,
           filters: this.sourceRecords[name]?.definition.tools,
           trusted: this.trusted.has(name),
           workspace: this.sourceRecords[name]?.workspace,
