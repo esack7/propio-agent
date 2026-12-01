@@ -274,7 +274,12 @@ it("returns prompt pre-dispatch and in-flight cancellation without replay", asyn
       during,
     );
     const deadline = Date.now() + 5000;
-    while (!existsSync(receiptFile) && Date.now() < deadline) await delay(10);
+    while (
+      (!existsSync(receiptFile) ||
+        readFileSync(receiptFile, "utf8") !== "call\n") &&
+      Date.now() < deadline
+    )
+      await delay(10);
     expect(readFileSync(receiptFile, "utf8")).toBe("call\n");
     during.abort();
     expect(await pending).toMatchObject({
