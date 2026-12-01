@@ -1127,6 +1127,7 @@ export class Agent {
     }
 
     if (this.mcpManager.hasTool(name)) {
+      context?.admitted?.();
       return await this.mcpManager.executeToolWithStatus(name, args);
     }
 
@@ -2737,6 +2738,7 @@ export class Agent {
         resolveToolScope: () => this.resolveRuntimeToolScope(),
       },
       tools: {
+        managesExecutionAdmission: true,
         getToolMetadata: (name) => this.toolRegistry.getToolMetadata(name),
         getEnabledSchemas: () => this.getMergedToolSchemas(),
         validateArguments: (name, args) =>
