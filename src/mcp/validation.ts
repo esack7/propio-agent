@@ -99,14 +99,16 @@ function validateMcpServerTransport(
   rawEntry: Record<string, unknown>,
 ): void {
   if (rawEntry.transport !== undefined && rawEntry.transport !== "stdio") {
-    throw new Error(`MCP server "${serverName}" has an unsupported transport`);
+    throw new Error(
+      `MCP server "${serverName}" field "transport" has an unsupported transport`,
+    );
   }
   const unsupportedFields = ["url", "http", "sse", "ws"].filter(
     (field) => field in rawEntry,
   );
   if (unsupportedFields.length > 0) {
     throw new Error(
-      `MCP server "${serverName}" uses ${unsupportedFields.join(", ")}, which requires an explicit supported transport; URLs require transport "streamable-http".`,
+      `MCP server "${serverName}" uses field "${unsupportedFields[0]}", which requires an explicit supported transport; URLs require transport "streamable-http".`,
     );
   }
 }
@@ -179,12 +181,13 @@ function validateHttpEntry(
     new Error(
       `MCP server "${serverName}" field "${field}" requires a credential-free HTTPS URL (HTTP is allowed on loopback) and no stdio fields`,
     );
-  if (
-    Object.keys(entry).some(
-      (key) => !["transport", "url", "enabled", "tools"].includes(key),
-    )
-  )
-    throw invalid();
+  const unsupportedField = Object.keys(entry).find(
+    (key) => !["transport", "url", "enabled", "tools"].includes(key),
+  );
+  if (unsupportedField)
+    throw new Error(
+      `MCP server "${serverName}" field "${unsupportedField}" is unsupported for HTTP`,
+    );
   if (typeof entry.url !== "string") throw invalid();
   let url: URL;
   try {

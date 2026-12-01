@@ -1,3 +1,4 @@
+import { Agent } from "../../agent.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -110,6 +111,117 @@ describe("project MCP sources", () => {
       await mcp.close();
     }
   });
+  function realAgent(
+    snapshot: ReturnType<typeof load>,
+    overrides: Partial<ConstructorParameters<typeof Agent>[0]> = {},
+  ) {
+    return new Agent({
+      providersConfig: {
+        default: "test",
+        providers: [
+          {
+            name: "test",
+            type: "ollama",
+            models: [
+              { name: "Test", key: "test", contextWindowTokens: 128000 },
+            ],
+            defaultModel: "test",
+          },
+        ],
+      },
+      configurationSnapshot: snapshot,
+      ...overrides,
+    });
+  }
+  it("routes real Agent CLI preferences to private project overrides", async () => {
+    const snapshot = load({
+      mcp: { mcpServers: { local: { command: "unused" } } },
+    });
+    const files = [
+      path.join(root, ".propio/settings.json"),
+      path.join(root, "mcp.json"),
+    ];
+    const bytes = files.map((file) => fs.readFileSync(file));
+    const agent = realAgent(snapshot);
+    const messages: string[] = [];
+    const emit = (text: string) => {
+      messages.push(text);
+    };
+    const ui = {
+      info: emit,
+      command: emit,
+      section: emit,
+      success: emit,
+      error: emit,
+    };
+    try {
+      for (const action of ["enable", "disable", "get"])
+        await handleMcpCommand(`/mcp ${action} local`, agent, ui);
+      expect(messages.join("\n")).toContain("Sources: project settings");
+      expect(agent.getMcpServerDetail("local")).toMatchObject({
+        enabled: false,
+        preferredEnabled: false,
+      });
+      files.forEach((file, index) =>
+        expect(fs.readFileSync(file)).toEqual(bytes[index]),
+      );
+      const override = snapshot.mcp!.records.local.overridePath!;
+      expect(JSON.parse(fs.readFileSync(override, "utf8"))).toEqual({
+        enabled: false,
+      });
+      expect(fs.statSync(override).mode & 0o777).toBe(0o600);
+    } finally {
+      await agent.close();
+    }
+  });
+  it.each(["config", "path"])(
+    "ignores snapshot source records for explicit %s",
+    async (kind) => {
+      const snapshot = load({
+        mcp: { mcpServers: { local: { command: "project" } } },
+      });
+      const config = {
+        mcpServers: { local: { command: "user", enabled: false } },
+      };
+      const configPath = path.join(root, "explicit-mcp.json");
+      fs.writeFileSync(configPath, JSON.stringify(config));
+      fs.writeFileSync(path.join(root, "mcp.json"), JSON.stringify(config));
+      const agent = realAgent(
+        snapshot,
+        kind === "config"
+          ? { mcpConfig: config }
+          : { mcpConfigPath: configPath },
+      );
+      try {
+        expect(agent.getMcpServerDetail("local")).toMatchObject({
+          command: "user",
+        });
+        expect(agent.getMcpServerDetail("local")?.origins).toBeUndefined();
+        await agent.setMcpServerEnabled("local", false);
+        expect(fs.existsSync(snapshot.mcp!.records.local.overridePath!)).toBe(
+          false,
+        );
+      } finally {
+        await agent.close();
+      }
+    },
+  );
+  it("does not misattribute unsupported user HTTP fields to URL", () => {
+    expect(() =>
+      load(
+        {},
+        {
+          mcpServers: {
+            local: {
+              transport: "streamable-http",
+              url: "https://example.com/mcp",
+              headers: { TOKEN: "SECRET" },
+            },
+          },
+        },
+      ),
+    ).toThrow(/mcpServers\/local(?!\/url)/);
+  });
   it("persists only user definitions including whole-entry shadows", async () => {
     const snapshot = load(
       {
@@ -187,6 +299,23 @@ describe("project MCP sources", () => {
     );
   });
   it.each([
+    [
+      { transport: "streamable-http", url: "https://example.com", env: {} },
+      "/mcp/mcpServers/a~1b~0c/env",
+    ],
+    [
+      {
+        transport: "streamable-http",
+        url: "https://example.com",
+        command: "SECRET",
+      },
+      "/mcp/mcpServers/a~1b~0c/command",
+    ],
+    [
+      { transport: "sse", command: "SECRET" },
+      "/mcp/mcpServers/a~1b~0c/transport",
+    ],
+    [{ url: "https://example.com" }, "/mcp/mcpServers/a~1b~0c/url"],
     [null, "/mcp/mcpServers/a~1b~0c"],
     [{ command: "ok", cwd: "missing" }, "/mcp/mcpServers/a~1b~0c/cwd"],
     [
