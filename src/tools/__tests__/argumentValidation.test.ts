@@ -553,14 +553,25 @@ describe("built-in tools", () => {
     for (const { tool } of definitions) {
       const { required = [], properties = {} } =
         tool.getSchema().function.parameters;
-      // Every built-in declares required arguments; a tool without any would
-      // need its own invalid case here.
-      expect(required.length).toBeGreaterThan(0);
+      // Bash requires either a command or a job handle/action through anyOf.
+      // Other local tools require their arguments at the top level.
+      if (tool.name === "bash") {
+        expect(tool.getSchema().function.parameters.anyOf).toEqual([
+          { required: ["command"] },
+          { required: ["job_id", "action"] },
+        ]);
+      } else {
+        expect(required.length).toBeGreaterThan(0);
+      }
       const wrongTypes = Object.fromEntries(
         Object.keys(properties).map((key) => [key, { not: "a scalar" }]),
       );
 
-      for (const args of [{}, wrongTypes]) {
+      const invalidArgs: Record<string, unknown>[] = [{}, wrongTypes];
+      if (tool.name === "bash") {
+        invalidArgs.push({ job_id: "missing-action" }, { action: "status" });
+      }
+      for (const args of invalidArgs) {
         const result = await registry.executeWithStatus(tool.name, args);
         expect({ tool: tool.name, status: result.status }).toEqual({
           tool: tool.name,
