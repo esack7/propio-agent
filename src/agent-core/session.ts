@@ -144,10 +144,10 @@ export class AgentSession<TEvent = never> {
   }
 
   /** Change the host-owned recording when switching an idle logical session. */
-  setEventLog(eventLog: SessionEventLog): void {
+  setEventLog(eventLog: SessionEventLog | undefined): void {
     if (this.turn) throw new Error("Cannot switch recording during a turn");
     this.eventLog = eventLog;
-    this.nextSequence = (eventLog.lastSequence ?? 0) + 1;
+    if (eventLog) this.nextSequence = (eventLog.lastSequence ?? 0) + 1;
   }
 
   get running(): boolean {

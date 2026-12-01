@@ -316,106 +316,129 @@ test("approval time does not consume the remote deadline and close cancels waiti
   expect(calls()).toBe("");
 });
 
-test("Agent inserts completed user context beyond summary size and retains typed content through recovery and replay", async () => {
-  const { createTestAgent } = await import("../../__tests__/testHelpers.js");
-  const { parseSession } = await import("../../context/persistence.js");
-  const { readRecoveryJournal } =
-    await import("../../sessions/recoveryJournal.js");
-  const directory = mkdtempSync(path.join(root, "agent-"));
-  const receipt = path.join(directory, "calls");
-  const requests: import("@propio-ai/providers").ChatRequest[] = [];
-  const agent = createTestAgent(
-    {
-      name: "fixture",
-      getCapabilities: () => ({ contextWindowTokens: 128000 }),
-      async *streamChat(request) {
-        requests.push(request);
-        yield { delta: "done" };
+test.each([false, true])(
+  "Agent retains inserted resource context with recording failure=%s",
+  async (failRecording) => {
+    const { createTestAgent } = await import("../../__tests__/testHelpers.js");
+    const { parseSession } = await import("../../context/persistence.js");
+    const { readRecoveryJournal } =
+      await import("../../sessions/recoveryJournal.js");
+    const directory = mkdtempSync(path.join(root, "agent-"));
+    const receipt = path.join(directory, "calls");
+    const requests: import("@propio-ai/providers").ChatRequest[] = [];
+    const agent = createTestAgent(
+      {
+        name: "fixture",
+        getCapabilities: () => ({ contextWindowTokens: 128000 }),
+        async *streamChat(request) {
+          requests.push(request);
+          yield { delta: "done" };
+        },
       },
-    },
-    {
-      sessionsDir: directory,
-      mcpConfig: {
-        mcpServers: {
-          selected: {
-            command: process.execPath,
-            args: [
-              fileURLToPath(
-                new URL("./fixtures/resources.mjs", import.meta.url),
-              ),
-            ],
-            env: { RECEIPT: receipt, NOTIFY: "1" },
+      {
+        sessionsDir: directory,
+        mcpConfig: {
+          mcpServers: {
+            selected: {
+              command: process.execPath,
+              args: [
+                fileURLToPath(
+                  new URL("./fixtures/resources.mjs", import.meta.url),
+                ),
+              ],
+              env: { RECEIPT: receipt, NOTIFY: "1" },
+            },
           },
         },
       },
-    },
-  );
-  try {
-    await agent.initialize();
-    expect(
-      (await agent.readMcpResource("selected", "private://long")).status,
-    ).toBe("success");
-    expect(agent.insertMcpResource()).toBe(true);
-    const saved = agent.exportSession();
-    const state = parseSession(saved);
-    expect(state.context.turns[0].completedAt).toBeDefined();
-    expect(state.context.turns[0].entries).toEqual([]);
-    expect(saved).toContain("AAEC/w==");
-    expect(saved).toContain("truncated");
-    const inserted = agent.getContext();
-    expect((await agent.listMcpResources("selected")).status).toBe(
-      "unavailable",
     );
-    expect((await agent.listMcpResources("selected")).resources).toHaveLength(
-      2,
-    );
-    expect(agent.getContext()).toEqual(inserted);
-    const before = readFileSync(receipt, "utf8");
-    const events = agent.getSessionEventLog()!.after(0);
-    expect(
-      events.find((event) => event.event.type === "resource_context_inserted"),
-    ).toBeDefined();
-    expect(JSON.stringify(events)).toContain("AAEC/w==");
-    const { replaySession } = await import("../../ui/replaySession.js");
-    const { TerminalUi } = await import("../../ui/terminal.js");
-    const { createTtyTestStream } =
-      await import("../../ui/__tests__/ttyTestStream.js");
-    const stdout = createTtyTestStream(false, 80);
-    const ui = new TerminalUi({
-      interactive: false,
-      plain: true,
-      json: false,
-      stdout,
-      stderr: stdout,
-    });
-    replaySession(events, ui, {
-      showToolCalls: true,
-      showThinking: false,
-      showStatus: false,
-      showReasoningSummary: false,
-      showContextStats: false,
-      showPromptPlan: false,
-    });
-    expect(stdout.chunks.join("")).toContain("resource-body-");
-    expect(
-      readRecoveryJournal(directory, state.metadata.sessionId!)?.json,
-    ).toContain("AAEC/w==");
-    agent.importSession(saved);
-    await agent.streamChat({ text: "Explain the inserted context" }, () => {});
-    const user = requests[0].messages.find((message) =>
-      message.content.includes("resource-body-"),
-    );
-    expect(user?.role).toBe("user");
-    expect(user?.content).toContain("resource-body-".repeat(500));
-    expect(user?.content).toContain(
-      "Resource context truncated to 16000 characters",
-    );
-    expect(JSON.stringify(requests[0])).not.toContain("mcp_resource_context");
-    expect(readFileSync(receipt, "utf8")).toBe(before);
-  } finally {
-    await agent.close();
-  }
-});
+    try {
+      await agent.initialize();
+      expect(
+        (await agent.readMcpResource("selected", "private://long")).status,
+      ).toBe("success");
+      const log = agent.getSessionEventLog()!;
+      const append = failRecording
+        ? jest.spyOn(log, "append").mockImplementationOnce(() => {
+            throw new Error("recording unavailable");
+          })
+        : undefined;
+      expect(agent.insertMcpResource()).toBe(true);
+      expect(agent.insertMcpResource()).toBe(false);
+      if (failRecording)
+        expect(agent.getReplayCoverageWarning()).toContain(
+          "replay coverage is partial",
+        );
+      append?.mockRestore();
+      const saved = agent.exportSession();
+      const state = parseSession(saved);
+      expect(state.context.turns[0].completedAt).toBeDefined();
+      expect(state.context.turns[0].entries).toEqual([]);
+      expect(saved).toContain("AAEC/w==");
+      expect(saved).toContain("truncated");
+      const inserted = agent.getContext();
+      expect((await agent.listMcpResources("selected")).status).toBe(
+        "unavailable",
+      );
+      expect((await agent.listMcpResources("selected")).resources).toHaveLength(
+        2,
+      );
+      expect(agent.getContext()).toEqual(inserted);
+      const before = readFileSync(receipt, "utf8");
+      const events = agent.getSessionEventLog()!.after(0);
+      expect(
+        Boolean(
+          events.find(
+            (event) => event.event.type === "resource_context_inserted",
+          ),
+        ),
+      ).toBe(!failRecording);
+      if (!failRecording) expect(JSON.stringify(events)).toContain("AAEC/w==");
+      const { replaySession } = await import("../../ui/replaySession.js");
+      const { TerminalUi } = await import("../../ui/terminal.js");
+      const { createTtyTestStream } =
+        await import("../../ui/__tests__/ttyTestStream.js");
+      const stdout = createTtyTestStream(false, 80);
+      const ui = new TerminalUi({
+        interactive: false,
+        plain: true,
+        json: false,
+        stdout,
+        stderr: stdout,
+      });
+      replaySession(events, ui, {
+        showToolCalls: true,
+        showThinking: false,
+        showStatus: false,
+        showReasoningSummary: false,
+        showContextStats: false,
+        showPromptPlan: false,
+      });
+      if (!failRecording)
+        expect(stdout.chunks.join("")).toContain("resource-body-");
+      expect(
+        readRecoveryJournal(directory, state.metadata.sessionId!)?.json,
+      ).toContain("AAEC/w==");
+      agent.importSession(saved);
+      await agent.streamChat(
+        { text: "Explain the inserted context" },
+        () => {},
+      );
+      const user = requests[0].messages.find((message) =>
+        message.content.includes("resource-body-"),
+      );
+      expect(user?.role).toBe("user");
+      expect(user?.content).toContain("resource-body-".repeat(500));
+      expect(user?.content).toContain(
+        "Resource context truncated to 16000 characters",
+      );
+      expect(JSON.stringify(requests[0])).not.toContain("mcp_resource_context");
+      expect(readFileSync(receipt, "utf8")).toBe(before);
+    } finally {
+      await agent.close();
+    }
+  },
+);
 
 const resourcePolicyModes = {
   ask: {

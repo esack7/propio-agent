@@ -675,3 +675,45 @@ it("reports observer failures between turns immediately and clears them before t
   await pending;
   expect(warn).toHaveBeenCalledTimes(2);
 });
+
+it("binds idle approvals to the current durable history after insertion and session switch", async () => {
+  const { DurableEventLog } = await import("../../sessions/durableEventLog.js");
+  const { createProtocolEvent } = await import("../../agent-core/protocol.js");
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "idle-approval-"));
+  try {
+    const first = new DurableEventLog(path.join(directory, "a.jsonl"));
+    const second = new DurableEventLog(path.join(directory, "b.jsonl"));
+    let current = first;
+    const { agent } = heldAgent();
+    agent.getSessionEventLog = () => current;
+    const turns = createCliTurnSession(agent, createUi(), visibility);
+    const stop = answerApprovalsThrough(turns.session, {
+      request: async (approval) => ({
+        requestId: approval.id,
+        decision: "allow_once",
+      }),
+    });
+    await turns.approvalChannel.request(request("first"));
+    first.append(
+      createProtocolEvent(first.lastSequence! + 1, {
+        type: "resource_context_inserted",
+        content: "retained external context",
+      }),
+    );
+    await turns.approvalChannel.request(request("after-insert"));
+    expect(first.after(0).map((event) => event.seq)).toEqual([1, 2, 3, 4, 5]);
+    const retained = fs.readFileSync(path.join(directory, "a.jsonl"), "utf8");
+    current = second;
+    await turns.approvalChannel.request(request("after-load"));
+    expect(fs.readFileSync(path.join(directory, "a.jsonl"), "utf8")).toBe(
+      retained,
+    );
+    expect(second.after(0).map((record) => record.event.type)).toEqual([
+      "approval_requested",
+      "approval_resolved",
+    ]);
+    stop();
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

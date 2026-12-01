@@ -25,6 +25,7 @@ import type { TerminalUi } from "../ui/terminal.js";
  * way another frontend would over a transport.
  */
 export interface CliTurnSession {
+  readonly approvalChannel: ApprovalChannel;
   readonly session: AgentSession<
     SessionEventBody | AgentVisibilityEvent | CliVisibilityEvent
   >;
@@ -122,6 +123,15 @@ export function createCliTurnSession(
 
   return {
     session,
+    approvalChannel: {
+      request(request, signal) {
+        if (!session.running) {
+          const eventLog = agent.getSessionEventLog?.();
+          session.setEventLog(eventLog);
+        }
+        return session.approvalChannel.request(request, signal);
+      },
+    },
     takeUndelivered() {
       const recovered = agent.takeRecoveredGuidance?.() ?? [];
       const taken = undelivered.length ? undelivered : recovered;
@@ -131,7 +141,7 @@ export function createCliTurnSession(
     async runTurn(submission, abortSignal) {
       if (abortSignal.aborted) throw new Error("Request cancelled");
       const eventLog = agent.getSessionEventLog?.();
-      if (eventLog) session.setEventLog(eventLog);
+      session.setEventLog(eventLog);
       const commandId = randomUUID();
       const ended = new Promise<"completed" | "cancelled" | "failed">(
         (resolve) => {

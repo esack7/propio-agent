@@ -395,17 +395,21 @@ async function handleResources(
   ui: McpUi,
 ): Promise<void> {
   if (command === "insert") {
-    ui.info(
-      agent.insertMcpResource()
-        ? "Added retained external resource context (up to 16,000 characters; longer text is explicitly truncated)."
-        : "Read a resource before inserting context.",
-    );
+    try {
+      ui.info(
+        agent.insertMcpResource()
+          ? "Added retained external resource context (up to 16,000 characters; longer text is explicitly truncated)."
+          : "Read a resource before inserting context.",
+      );
+    } catch {
+      ui.error("MCP resource insertion unavailable.");
+    }
     return;
   }
   const [server, ...parts] = rest.trim().split(/\s+/);
   if (!server || (command === "read" && !parts.length)) {
     ui.error(
-      "Usage: /mcp resources|templates|select-resources <server>, /mcp read <server> <uri>, /mcp insert",
+      "Usage: /mcp resources|templates|select-resources <server> [--off], /mcp read <server> <uri>, /mcp insert",
     );
     return;
   }

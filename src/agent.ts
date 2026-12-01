@@ -4063,13 +4063,19 @@ export class Agent {
       throw new Error("Wait for the active turn before inserting context");
     const { content, mcp } = this.resourceContext(preview);
     this.contextManager.insertExternalContext(content, mcp);
-    this.durableEvents?.append(
-      createProtocolEvent((this.durableEvents.lastSequence ?? 0) + 1, {
-        type: "resource_context_inserted",
-        content,
-        mcp,
-      }),
-    );
+    try {
+      this.durableEvents?.append(
+        createProtocolEvent((this.durableEvents.lastSequence ?? 0) + 1, {
+          type: "resource_context_inserted",
+          content,
+          mcp,
+        }),
+      );
+    } catch {
+      this.checkpointCoverageWarning =
+        "Protocol recording failed; conversation recovery remains available, but replay coverage is partial.";
+    }
+    this.resourcePreview = undefined;
     this.sessionsDir ??= this.configuredSessionsDir ?? null;
     if (this.sessionsDir) {
       this.recoveryCheckpointRequested = true;

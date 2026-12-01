@@ -2424,7 +2424,7 @@ the last successful read as a completed user-attributed external-context turn; i
 The model receives up to 16,000 characters of its text projection in that user
 message, subject to ordinary conversation budgeting. Longer projections carry a
 truncation notice for both operator and model and retained projection loss metadata.
-The original typed payload remains available in the session artifact.
+Only the typed `mcp` blocks retain the uncapped payload in the session artifact; its text `content` uses the capped projection.
 Typed resource text/blob bytes, MIME types, URIs and projection losses survive
 session saving and replay. Listing notifications invalidate in-flight metadata;
 list again for current metadata. They never update previously inserted content.
@@ -2436,7 +2436,7 @@ Use `/mcp select-resources <server> --off` to deselect, including while disconne
 Disconnecting, disabling or revoking a server clears its selection.
 Resource operations have distinct permission identities `mcp__<server>__resource_list`,
 `mcp__<server>__resource_templates` and `mcp__<server>__resource_read` (using ordinary
-MCP name normalization). Server and capability deny constraints still apply.
+MCP name normalization). Template listing is available to operators and API consumers only. Server and capability deny constraints still apply.
 Tool filters do not authorize resources.
 
 Public consumers use `listResources(server, context?)`,
