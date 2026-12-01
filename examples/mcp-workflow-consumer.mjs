@@ -1,11 +1,6 @@
 // Credential-free integration consumer. Pass the maturity stdio fixture path.
 import assert from "node:assert/strict";
 import { McpConnectionManager } from "@propio-ai/agent/mcp";
-import {
-  ConversationManager,
-  serializeContext,
-  parseContext,
-} from "@propio-ai/agent/context";
 const [fixture] = process.argv.slice(2);
 assert.ok(fixture, "Supply a stdio fixture path");
 const managers = ["alice", "bob"].map(
@@ -41,24 +36,33 @@ try {
     });
     assert.equal(prompt.status, "success");
     assert.match(JSON.stringify(prompt.mcp), /AQID/);
-    // Retain the chosen typed payload as external data; decoding makes no requests.
-    const retained = JSON.parse(JSON.stringify(prompt));
-    assert.deepEqual(retained.mcp, JSON.parse(JSON.stringify(prompt.mcp)));
-    const context = new ConversationManager();
-    context.beginUserTurn(`External prompt preview: ${prompt.content}`);
-    context.recordToolResults([
-      {
-        toolCallId: "selected-prompt",
-        toolName: "external_prompt",
-        rawContent: prompt.content,
-        status: "success",
-        mcp: prompt.mcp,
-      },
-    ]);
-    const restored = parseContext(
-      serializeContext(context.getConversationState()),
+    assert.ok(prompt.mcp.projection.losses.length > 0);
+    // The notification precedes this reply. Removed calls must never be sent.
+    await manager.executeToolWithStatus("mcp__fixture__tool_0", {
+      value: "refresh",
+    });
+    assert.notEqual(
+      (
+        await manager.executeToolWithStatus("mcp__fixture__tool_0", {
+          value: "removed",
+        })
+      ).status,
+      "success",
     );
-    assert.match(JSON.stringify(restored), /AQID/);
+    let observations = 0;
+    while (
+      !manager.listTools().some((tool) => tool.remoteToolName === "added_tool")
+    ) {
+      assert.ok(++observations <= 1000, "Live catalog did not publish");
+      await new Promise(setImmediate);
+    }
+    assert.equal(manager.listTools().length, 499);
+    assert.ok(
+      manager
+        .listTools()
+        .find((tool) => tool.remoteToolName === "tool_2")
+        .description.startsWith("Changed schema"),
+    );
   }
 } finally {
   await Promise.all(managers.map((m) => m.close()));

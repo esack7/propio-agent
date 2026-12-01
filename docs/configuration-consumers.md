@@ -199,3 +199,14 @@ prompt media, and authorized resource/prompt operations. Its authorization
 callbacks are fixture policy; applications must supply their own owner policy.
 Project trust remains CLI host policy, separate from the public connection
 primitive, which connects only definitions explicitly supplied by its caller.
+
+The workflow suite compiles into a temporary package directory, leaving the
+worktree's `dist/` untouched. It drives the compiled Agent and slash-command
+handlers with a real loopback Ollama provider, then repeats from an offline
+installed tarball. The built and installed executables exercise untrusted startup,
+persisted activation, deferred selection and real stdio dispatch. The command
+handler driver covers resource/prompt insertion, typed-media session restore and
+protocol replay. Fixture receipts check rejected calls and restore without remote
+requests; invalid project startup has a valid provider and a launchable user
+server as a positive control. This verifies CLI wiring without claiming a TTY
+keyboard or Docker end-to-end test.
