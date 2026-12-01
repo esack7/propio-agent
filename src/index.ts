@@ -28,6 +28,7 @@ import { parseCliArgs } from "./cli/args.js";
 import { getPackageVersion } from "./packageVersion.js";
 import { maybeRunSandboxDelegation } from "./sandboxDelegation.js";
 import {
+  rewindCaptureEnabled,
   type RuntimeConfig,
   type RuntimeConfigOrigins,
 } from "./config/runtimeConfig.js";
@@ -1098,6 +1099,34 @@ export async function handleInteractiveSubmission(
   }
 
   const handlers: InteractiveInputHandler[] = [
+    async (text, context) => {
+      if (text !== "/rewind") return undefined;
+      try {
+        const preview = context.agent.previewRewind();
+        for (const line of preview.lines) context.ui.info(visibleText(line));
+        if (
+          await context.composer.confirm({
+            promptText: context.ui.prompt(
+              "Restore these workspace changes? [y/N] ",
+            ),
+            defaultValue: false,
+          })
+        ) {
+          const paths = await context.agent.restoreRewind(preview.id, {
+            request: async (request) => ({
+              requestId: request.id,
+              decision: "allow_once",
+            }),
+          });
+          context.ui.success(
+            `Rewound ${paths.length} paths. Conversation history retained.`,
+          );
+        } else context.ui.info("Rewind cancelled; workspace unchanged.");
+      } catch (error) {
+        context.ui.error(visibleText(String(error)));
+      }
+      return null;
+    },
     handleExpandSubmission,
     handleExitSubmission,
     handleHelpSubmission,
@@ -1533,6 +1562,14 @@ async function createInitializedAgent(
   });
   const agent = new agentModule.Agent({
     sessionsDir,
+    rewindDirectory: rewindCaptureEnabled(
+      runtimeConfig.rewind,
+      shouldUseInteractiveMode(parsedArgs, Boolean(process.env.CI)),
+      configurationSnapshot.origins.rewind.scope,
+    )
+      ? path.join(sessionsDir, "rewind")
+      : undefined,
+    rewindWorkspace: configurationSnapshot.workspace,
     configurationSnapshot,
     providersConfig,
     providerRuntimeOptions,

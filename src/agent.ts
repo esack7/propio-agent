@@ -1,3 +1,4 @@
+import { WorkspaceRewind } from "./trace/workspaceRewind.js";
 import { parseRule } from "./policy/rules.js";
 import { trackHostShellProcessGroup } from "./cli/shellLifecycle.js";
 import { BackgroundJobs } from "./tools/backgroundJobs.js";
@@ -531,6 +532,9 @@ export class Agent {
     readonly homeDir: string;
     readonly roots?: ConfigurationSnapshot["skillRoots"];
   };
+  private rewindStore?: WorkspaceRewind;
+  private readonly rewindDirectory?: string;
+  private readonly rewindWorkspace?: string;
   private backgroundJobs = new BackgroundJobs(trackHostShellProcessGroup);
   private readonly sessionId: string;
   private questionChannel?: QuestionChannel;
@@ -593,6 +597,8 @@ export class Agent {
       cwd?: string;
       homeDir?: string;
       /** Override ~/.propio/sessions/<hash> (tests). */
+      rewindDirectory?: string;
+      rewindWorkspace?: string;
       sessionsDir?: string;
       diagnosticsEnabled?: boolean;
       onDiagnosticEvent?: (event: AgentDiagnosticEvent) => void;
@@ -637,6 +643,8 @@ export class Agent {
     this.diagnosticsEnabled = options.diagnosticsEnabled ?? false;
     this.diagnosticsListener = options.onDiagnosticEvent;
     this.skillContext = Agent.resolveSkillContext(options);
+    this.rewindDirectory = options.rewindDirectory;
+    this.rewindWorkspace = options.rewindWorkspace;
     this.configuredSessionsDir = options.sessionsDir;
     this.createTraceRun = options.createTraceRun;
     this.onRecoveryCheckpointFailure = options.onRecoveryCheckpointFailure;
@@ -1068,6 +1076,93 @@ export class Agent {
     }
   }
 
+  private openRewind(): WorkspaceRewind | undefined {
+    if (!this.rewindDirectory || !this.rewindWorkspace) return undefined;
+    return (this.rewindStore ??= WorkspaceRewind.open({
+      workspace: this.rewindWorkspace,
+      directory: this.rewindDirectory,
+      excludedDirectories: [
+        this.configuredSessionsDir ?? getDefaultSessionsDir(),
+      ],
+      owner: "local",
+      session: this.sessionId,
+    }));
+  }
+
+  previewRewind(): { id: string; lines: string[]; paths: string[] } {
+    const store = this.openRewind();
+    if (!store)
+      throw new Error(
+        "Rewind capture is disabled. Enable runtime.rewind before starting a session.",
+      );
+    return store.preview();
+  }
+
+  async restoreRewind(
+    id: string,
+    confirmation?: ApprovalChannel,
+  ): Promise<string[]> {
+    if (this.activeTurn)
+      throw new Error("Wait for the active turn before rewinding");
+    if (this.backgroundJobs.runningCount)
+      throw new Error("Stop tracked background jobs before /rewind");
+    if (this.getAgentMode() !== "execute")
+      throw new Error("Switch to execute mode before /rewind");
+    const store = this.openRewind();
+    if (!store) throw new Error("Rewind is disabled");
+    const preview = store.preview();
+    if (preview.id !== id)
+      throw new Error("Stale rewind preview; preview again");
+    await this.authorizeRewind(preview.paths, confirmation);
+    if (this.activeTurn)
+      throw new Error("Wait for the active turn before rewinding");
+    if (this.backgroundJobs.runningCount)
+      throw new Error("Stop tracked background jobs before /rewind");
+    let paths: string[];
+    try {
+      paths = store.restore(id);
+    } catch (error) {
+      this.contextManager.beginUserTurn(
+        `Workspace rewind stopped or partial: ${String(error)}`,
+      );
+      this.contextManager.commitAssistantResponse(
+        "Workspace rewind did not complete; inspect completed and skipped paths before retrying.",
+      );
+      this.writeSessionRecoveryCheckpoint();
+      throw error;
+    }
+    this.contextManager.beginUserTurn(
+      `Workspace rewind restored: ${paths.join(", ")}. Conversation history was retained.`,
+    );
+    this.contextManager.commitAssistantResponse(
+      "Workspace rewind completed. Conversation history retained.",
+    );
+    this.writeSessionRecoveryCheckpoint();
+    return paths;
+  }
+
+  private async authorizeRewind(
+    paths: string[],
+    confirmation?: ApprovalChannel,
+  ): Promise<void> {
+    await this.toolPermissions.refresh();
+    for (const filename of paths) {
+      const decision = await this.toolPermissions.authorize({
+        name: "write",
+        approvalChannel: confirmation,
+        args: { path: filename },
+        metadata: {
+          capabilities: ["workspace_write"],
+          readOnly: false,
+          concurrencySafe: false,
+        },
+        sessionId: this.sessionId,
+      });
+      if (!decision.allowed)
+        throw new Error(`Rewind permission denied: ${filename}`);
+    }
+  }
+
   private async confirmBackgroundShutdown(
     confirm?: (message: string) => Promise<boolean>,
   ): Promise<void> {
@@ -1089,6 +1184,7 @@ export class Agent {
 
   async close(): Promise<void> {
     await this.backgroundJobs.close();
+    this.closeRewindStore();
     this.activeTraceRun?.close?.();
     this.activeTraceRun = undefined;
     try {
@@ -2806,6 +2902,13 @@ export class Agent {
     const runId = randomUUID();
     let traceRun: AgentTraceRun | undefined;
     try {
+      try {
+        this.openRewind();
+        this.rewindStore?.begin();
+      } catch (error) {
+        this.rewindStore?.captureFailed(error);
+        console.error(`Rewind capture unavailable: ${String(error)}`);
+      }
       this.latestForegroundRunId = undefined;
       traceRun = this.tryStartTraceRun(runId);
       if (traceRun) this.latestForegroundRunId = runId;
@@ -2836,6 +2939,12 @@ export class Agent {
     } catch (error) {
       throw this.handleProviderError(error);
     } finally {
+      try {
+        this.rewindStore?.finish();
+      } catch (error) {
+        this.rewindStore?.captureFailed(error);
+        console.error(`Rewind capture incomplete: ${String(error)}`);
+      }
       if (this.recoveryCheckpointRequested) {
         this.writeSessionRecoveryCheckpoint();
       }
@@ -2946,6 +3055,12 @@ export class Agent {
         },
         processToolResult: (result) => this.maybePersistedResult(result),
         onToolResultCommitted: () => {
+          try {
+            this.rewindStore?.checkpoint();
+          } catch (error) {
+            this.rewindStore?.captureFailed(error);
+            console.error(`Rewind checkpoint incomplete: ${String(error)}`);
+          }
           if (
             !this.configuredSessionsDir &&
             !this.createTraceRun &&
@@ -3545,7 +3660,17 @@ export class Agent {
     }
   }
 
+  private closeRewindStore(): void {
+    try {
+      this.rewindStore?.close();
+    } catch {
+      // Cache reclamation is best effort; retained checkpoints remain usable.
+    }
+    this.rewindStore = undefined;
+  }
+
   private adoptImportedSessionId(sessionId: string | undefined): void {
+    this.closeRewindStore();
     if (sessionId && isSafeSessionId(sessionId)) {
       (this as any).sessionId = sessionId;
       return;

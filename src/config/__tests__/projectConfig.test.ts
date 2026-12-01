@@ -86,3 +86,30 @@ it.each([
     });
   },
 );
+
+it("rewind is user-controlled, validates booleans and rejects project overrides", () => {
+  const base = { workspace: "/workspace", home: "/home" };
+  expect(resolveProjectConfig(base).runtime.rewind).toBe(true);
+  expect(
+    resolveProjectConfig({
+      ...base,
+      user: { source: "user.json", data: { runtime: { rewind: false } } },
+      project: {
+        source: "project.json",
+        data: { runtime: { maxIterations: 10 } },
+      },
+    }).runtime.rewind,
+  ).toBe(false);
+  expect(() =>
+    resolveProjectConfig({
+      ...base,
+      project: { source: "project.json", data: { runtime: { rewind: true } } },
+    }),
+  ).toThrow("user settings");
+  expect(() =>
+    resolveProjectConfig({
+      ...base,
+      user: { source: "user.json", data: { runtime: { rewind: "true" } } },
+    }),
+  ).toThrow("boolean");
+});

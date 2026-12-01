@@ -109,3 +109,45 @@ the sandbox workspace/home mounts. Explicit `auth login` remains independent of
 operational settings so credentials can be repaired.
 
 Permission targets and the native home used for `~/` permission rules resolve symbolic links, so home-relative denies apply through both logical and physical home paths, including under bypass. Sandbox permission matching uses the physical host home. A missing native home retains its supplied path. Absolute rules through a logical home alias do not match physical targets; use physical absolute paths or `~/` rules. Logical default skill roots are unchanged.
+
+### Workspace rewind
+
+Interactive CLI sessions capture private workspace before-images by default,
+independently of trace capture. Set `{"runtime":{"rewind":false}}` in user
+`~/.propio/settings.json` to disable capture. This user-only control cannot be
+set by a project. Noninteractive runs capture only with an explicit true setting
+or `PROPIO_REWIND=true` (use `false` to disable).
+
+`/rewind` previews the most recent captured turn with changes. Confirm to restore
+modified/deleted files and remove created files; cancelling leaves files intact.
+The confirmation authorizes the displayed writes; permission deny rules still
+apply. Stop background jobs first. Conversation history remains and records the
+rewind operation. Detected later edits are preserved. A partial failure lists
+completed paths; retry skips them.
+
+Private source copies live under the workspace session directory in
+`~/.propio/sessions/<workspace-hash>/rewind/<owner-session-hash>/`. They survive
+save/resume. The initial limits are 50 MiB of retained data per session, 5 MiB per file,
+and ten retained turns. Identical content is stored once; expired unreferenced
+content is reclaimed. Old checkpoints are also evicted under byte pressure. Metadata and restore progress
+reserve space before new material is admitted. Partially restored checkpoints
+remain pinned while restorable paths await retry. Once those paths finish,
+incomplete paths are reported and the checkpoint is finalized.
+Disabling capture does not delete existing copies; remove the rewind directory
+when the session is closed to erase them.
+
+Coverage excludes sensitive paths (including tracked `.env` files), Git-ignored
+files and non-regular files. Without Git, build directories are omitted. Previews
+label incomplete coverage and size/budget omissions. The capture window spans
+turn startup through final capture: another editor's changes in that interval
+may be included. Digest and symlink checks detect intervening changes, but there
+is still a race between the last check and replacement with external writers.
+Mode-only changes are not captured. Pause external writers while rewinding. Rewind affects workspace files only.
+
+Rewind also caches eligible source bytes between turns for reuse. Orderly close
+and session switching reclaim cache-only copies while retaining checkpoint and
+unfinished-restore material. Cleanup is best effort. A crash can leave up to the
+per-session storage bound of private copies, including unchanged files. Automatic
+age-based session pruning currently does not remove rewind stores. To reclaim
+these copies, resume and close the session, or remove its private rewind directory
+when no process is using it (removal also discards its rewind checkpoints).

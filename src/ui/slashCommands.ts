@@ -42,6 +42,11 @@ export const SLASH_COMMAND_GROUPS: ReadonlyArray<SlashCommandGroup> = [
         description: "manage ChatGPT registrations and setup",
       },
       {
+        command: "/rewind",
+        description:
+          "Preview and confirm workspace restore; private copies in ~/.propio/sessions/<workspace>/rewind, 50 MB/10 turns; disable runtime.rewind",
+      },
+      {
         command: "/expand",
         description: "expand the last collapsed tool result",
       },

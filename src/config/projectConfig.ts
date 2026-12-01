@@ -80,7 +80,11 @@ function validateRuntimeField(
   const field = `/runtime/${key}`;
   if (
     project &&
-    ["traceCaptureLevel", "allowGlobalInstallsWithoutPrompt"].includes(key)
+    [
+      "rewind",
+      "traceCaptureLevel",
+      "allowGlobalInstallsWithoutPrompt",
+    ].includes(key)
   )
     fail(source, field, "use user settings or explicit run controls");
   const defaultValue = DEFAULTS[key as keyof RuntimeConfig];
