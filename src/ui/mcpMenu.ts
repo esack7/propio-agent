@@ -416,41 +416,46 @@ function selectResourceServer(
   );
 }
 
+async function handlePrompts(
+  command: string,
+  rest: string,
+  agent: McpAgent,
+  ui: McpUi,
+): Promise<void> {
+  const [server, name, ...json] = rest.trim().split(/\s+/);
+  if (!server || (command === "prompt" && !name)) {
+    ui.error(
+      "Usage: /mcp prompts <server>, /mcp prompt <server> <name> [arguments-json]",
+    );
+    return;
+  }
+  try {
+    const args: Record<string, string> = json.length
+      ? JSON.parse(json.join(" "))
+      : {};
+    const result =
+      command === "prompts"
+        ? await agent.listMcpPrompts(server)
+        : await agent.getMcpPrompt(server, name!, args);
+    ui.info(
+      visibleText(result.content.slice(0, 16000)) +
+        (result.content.length > 16000 ? " [preview truncated]" : ""),
+    );
+    if (command === "prompt" && result.status === "success")
+      ui.info(
+        "Use /mcp insert to add this retained prompt as external user context.",
+      );
+  } catch {
+    ui.error("MCP prompt operation unavailable or invalid arguments JSON.");
+  }
+}
+
 async function handleResources(
   command: string,
   rest: string,
   agent: McpAgent,
   ui: McpUi,
 ): Promise<void> {
-  if (command === "prompts" || command === "prompt") {
-    const [server, name, ...json] = rest.trim().split(/\s+/);
-    if (!server || (command === "prompt" && !name)) {
-      ui.error(
-        "Usage: /mcp prompts <server>, /mcp prompt <server> <name> [arguments-json]",
-      );
-      return;
-    }
-    try {
-      const args: Record<string, string> = json.length
-        ? JSON.parse(json.join(" "))
-        : {};
-      const result =
-        command === "prompts"
-          ? await agent.listMcpPrompts(server)
-          : await agent.getMcpPrompt(server, name!, args);
-      ui.info(
-        visibleText(result.content.slice(0, 16000)) +
-          (result.content.length > 16000 ? " [preview truncated]" : ""),
-      );
-      if (command === "prompt" && result.status === "success")
-        ui.info(
-          "Use /mcp insert to add this retained prompt as external user context.",
-        );
-    } catch {
-      ui.error("MCP prompt operation unavailable or invalid arguments JSON.");
-    }
-    return;
-  }
   if (command === "insert") {
     insertResourceContext(agent, ui);
     return;
@@ -488,18 +493,14 @@ export async function handleMcpCommand(
   };
   const { subcommand, rest } = parseMcpCommand(input);
 
-  if (subcommand === "" || subcommand === "list") {
+  if (subcommand === "prompts" || subcommand === "prompt") {
+    await handlePrompts(subcommand, rest, agent, ui);
+  } else if (subcommand === "" || subcommand === "list") {
     renderSummaries(ui, agent.getMcpServerSummaries());
   } else if (
-    [
-      "prompts",
-      "prompt",
-      "resources",
-      "templates",
-      "read",
-      "insert",
-      "select-resources",
-    ].includes(subcommand)
+    ["resources", "templates", "read", "insert", "select-resources"].includes(
+      subcommand,
+    )
   ) {
     await handleResources(subcommand, rest, agent, ui);
   } else if (subcommand === "trust" || subcommand === "untrust") {

@@ -1,5 +1,6 @@
 import {
   requestPrompts,
+  validPromptArguments,
   type McpPromptContext,
   type McpPromptResult,
 } from "./prompts.js";
@@ -1370,15 +1371,7 @@ export class McpConnectionManager {
         status: "unavailable",
         content: "MCP prompts unavailable for selected server",
       };
-    if (
-      name !== undefined &&
-      (typeof name !== "string" ||
-        !name.trim() ||
-        !args ||
-        typeof args !== "object" ||
-        Array.isArray(args) ||
-        Object.values(args).some((value) => typeof value !== "string"))
-    )
+    if (!validPromptArguments(name, args))
       return {
         status: "error",
         content: "Prompt name and string arguments are required",

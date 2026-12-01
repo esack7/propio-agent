@@ -4040,10 +4040,14 @@ export class Agent {
     return this.toolRegistry.isToolEnabled(name);
   }
 
+  // CLI methods are referenced through the menu Pick<Agent> adapter.
+  // fallow-ignore-next-line unused-class-member
   async listMcpPrompts(serverName: string) {
     return this.mcpManager.listPrompts(serverName, { actor: "user" });
   }
 
+  // CLI methods are referenced through the menu Pick<Agent> adapter.
+  // fallow-ignore-next-line unused-class-member
   async getMcpPrompt(
     serverName: string,
     name: string,

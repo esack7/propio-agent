@@ -15,6 +15,22 @@ export interface McpPromptResult extends McpResourceResult {
   prompts?: Prompt[];
 }
 
+/** Validate runtime input before authorization or remote prompt requests. */
+export function validPromptArguments(
+  name: string | undefined,
+  args: Record<string, string> | undefined,
+): boolean {
+  if (name === undefined) return true;
+  return (
+    typeof name === "string" &&
+    !!name.trim() &&
+    !!args &&
+    typeof args === "object" &&
+    !Array.isArray(args) &&
+    Object.values(args).every((value) => typeof value === "string")
+  );
+}
+
 export async function requestPrompts(
   client: Client,
   request: McpPromptRequest,
