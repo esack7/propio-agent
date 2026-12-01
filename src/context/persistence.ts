@@ -312,6 +312,16 @@ function validateProtocolSequence(meta: Record<string, unknown>): void {
     throw new SessionParseError("Invalid protocol checkpoint sequence.");
 }
 
+function validateTaskMetadata(tasks: unknown): void {
+  try {
+    parseSessionTasks(tasks);
+  } catch (error) {
+    throw new SessionParseError(
+      error instanceof Error ? error.message : "Invalid session tasks.",
+    );
+  }
+}
+
 function validateMetadata(metadata: unknown): void {
   assertObject(metadata, "metadata");
   const meta = metadata as Record<string, unknown>;
@@ -346,13 +356,7 @@ function validateMetadata(metadata: unknown): void {
       "metadata.recoveryCheckpoint must be a boolean",
     );
   }
-  try {
-    parseSessionTasks(meta.tasks);
-  } catch (error) {
-    throw new SessionParseError(
-      error instanceof Error ? error.message : "Invalid session tasks.",
-    );
-  }
+  validateTaskMetadata(meta.tasks);
   validateAgentModeMetadata(meta);
   validateStringArrayField(meta, "sessionGrants", "metadata");
   validatePlanMetadata(meta);
