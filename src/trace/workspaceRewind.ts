@@ -586,7 +586,7 @@ export class WorkspaceRewind {
       if (change) changes.push(change);
     }
 
-    this.retainChanges(changes);
+    this.retainChanges(changes, this.baseline);
     this.baseline = undefined;
     this.activeMaterials.clear();
     if (this.warnings.length && !changes.length)
@@ -596,11 +596,11 @@ export class WorkspaceRewind {
     this.collect();
     this.save();
   }
-  private retainChanges(changes: Change[]): void {
+  private retainChanges(changes: Change[], baseline: Snapshot): void {
     if (changes.length)
       this.index.checkpoints.push({
         protectedPaths: changes.some((change) => !change.before)
-          ? Object.keys(this.baseline)
+          ? Object.keys(baseline)
           : undefined,
         id: randomUUID(),
         started: this.started,
