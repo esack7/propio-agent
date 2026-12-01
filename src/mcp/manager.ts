@@ -1,5 +1,8 @@
+import path from "node:path";
+import { FileMcpTrustStore, type McpTrustStore } from "./projectTrust.js";
 import {
   persistProjectMcpToggle,
+  revalidateProjectMcp,
   type McpSourceRecord,
 } from "../config/projectMcp.js";
 import { loadMcpExecutionContexts } from "./executionContext.js";
@@ -28,6 +31,8 @@ export function isMcpLoginActive(): boolean {
 }
 
 interface McpManagerOptions {
+  owner?: string;
+  trustStore?: McpTrustStore;
   sourceRecords?: Record<string, McpSourceRecord>;
   workspace?: string;
   openBrowser?: (url: string) => Promise<void>;
@@ -42,6 +47,9 @@ interface McpManagerOptions {
 
 /** Propio configuration and executable-tool adapter. */
 export class McpManager extends McpConnectionManager {
+  private readonly trusted = new Set<string>();
+  private readonly owner: string;
+  private readonly trustStore: McpTrustStore;
   private readonly sourceRecords: Record<string, McpSourceRecord>;
   private readonly credentialStore: McpCredentialStore;
   private readonly openBrowser?: (url: string) => Promise<void>;
@@ -60,7 +68,7 @@ export class McpManager extends McpConnectionManager {
         options.workspace ?? process.cwd(),
       ),
       oauth: {
-        owner: "local",
+        owner: options.owner ?? "local",
         store: credentialStore,
         clientMetadata: {
           redirect_uris: [],
@@ -84,7 +92,11 @@ export class McpManager extends McpConnectionManager {
         );
       },
     });
-    this.sourceRecords = { ...options.sourceRecords };
+    this.sourceRecords = structuredClone(options.sourceRecords ?? {});
+    this.owner = options.owner ?? "local";
+    this.trustStore =
+      options.trustStore ??
+      new FileMcpTrustStore(path.join(path.dirname(configPath), "mcp-trust"));
     this.openBrowser = options.openBrowser;
     this.credentialStore = credentialStore;
   }
@@ -98,15 +110,66 @@ export class McpManager extends McpConnectionManager {
       return super.setServerEnabled(name, enabled);
     persistProjectMcpToggle(record, enabled);
     this.sourceRecords[name] = { ...record, preferredEnabled: enabled };
-    return this.getServerSummaries().find((server) => server.name === name)!;
+    return this.activateServer(name, enabled && this.trusted.has(name));
+  }
+
+  override async initialize(): Promise<void> {
+    await super.initialize();
+    for (const [name, record] of Object.entries(this.sourceRecords)) {
+      if (
+        record.scope === "project" &&
+        record.identity &&
+        record.preferredEnabled &&
+        this.trustStore.has(this.owner, record.identity)
+      ) {
+        this.trusted.add(name);
+        await this.activateServer(name, true);
+      }
+    }
+  }
+
+  protected override async beforeConnect(name: string): Promise<void> {
+    const record = this.sourceRecords[name];
+    if (record?.scope !== "project") return;
+    if (!this.trusted.has(name))
+      throw new McpAuthorizationError(
+        "Project MCP inactive pending trust; explicit trust required",
+      );
+    revalidateProjectMcp(name, record);
+  }
+
+  async trustServer(name: string, persist = false): Promise<McpServerSummary> {
+    const record = this.sourceRecords[name];
+    if (record?.scope !== "project" || !record.identity)
+      throw new Error("Select a project MCP server");
+    revalidateProjectMcp(name, record);
+    if (persist) this.trustStore.set(this.owner, record.identity, true);
+    this.trusted.add(name);
+    return this.activateServer(name, record.preferredEnabled !== false);
+  }
+
+  async untrustServer(name: string): Promise<McpServerSummary> {
+    const record = this.sourceRecords[name];
+    if (record?.scope !== "project" || !record.identity)
+      throw new Error("Select a project MCP server");
+    this.trusted.delete(name);
+    const closing = this.activateServer(name, false);
+    this.trustStore.set(this.owner, record.identity, false);
+    return closing;
   }
 
   override async reconnectServer(name: string): Promise<McpServerSummary> {
-    if (this.sourceRecords[name]?.scope === "project")
-      throw new McpAuthorizationError(
-        "Project MCP reconnect is unavailable pending trust",
-      );
+    await this.beforeConnect(name);
     return super.reconnectServer(name);
+  }
+
+  override getServerSummaries(): McpServerSummary[] {
+    return super.getServerSummaries().map((summary) => ({
+      ...summary,
+      ...(this.sourceRecords?.[summary.name]?.scope === "project"
+        ? { trustRequired: !this.trusted.has(summary.name) }
+        : {}),
+    }));
   }
 
   override getServerDetail(name: string) {
@@ -114,6 +177,30 @@ export class McpManager extends McpConnectionManager {
     return detail
       ? {
           ...detail,
+          url:
+            this.sourceRecords[name]?.definition.transport === "streamable-http"
+              ? (
+                  this.sourceRecords[name]
+                    .definition as import("./types.js").McpHttpConfigEntry
+                ).url
+              : detail.url,
+          url:
+            this.sourceRecords[name]?.definition.transport === "streamable-http"
+              ? (
+                  this.sourceRecords[name]
+                    .definition as import("./types.js").McpHttpConfigEntry
+                ).url
+              : detail.url,
+          filters: this.sourceRecords[name]?.definition.tools,
+          trusted: this.trusted.has(name),
+          workspace: this.sourceRecords[name]?.workspace,
+          cwd:
+            this.sourceRecords[name]?.definition.transport !== "streamable-http"
+              ? (
+                  this.sourceRecords[name]?.definition as
+                    import("./types.js").McpStdioConfigEntry | undefined
+                )?.cwd
+              : undefined,
           origins: this.sourceRecords[name]?.origins,
           preferredEnabled: this.sourceRecords[name]?.preferredEnabled,
         }
@@ -123,7 +210,10 @@ export class McpManager extends McpConnectionManager {
   override async loginServer(
     ...args: Parameters<McpConnectionManager["loginServer"]>
   ): Promise<McpServerSummary> {
-    if (this.sourceRecords[args[0]]?.scope === "project")
+    if (
+      this.sourceRecords[args[0]]?.scope === "project" &&
+      !this.trusted.has(args[0])
+    )
       throw new McpAuthorizationError(
         "Project MCP definitions require trust before sign-in",
       );
@@ -135,7 +225,10 @@ export class McpManager extends McpConnectionManager {
       throw new McpAuthorizationError(
         "MCP login and logout are unavailable in sandbox mode; run /mcp login <server> or /mcp logout <server> on the host",
       );
-    if (this.sourceRecords[name]?.scope === "project")
+    if (
+      this.sourceRecords[name]?.scope === "project" &&
+      !this.trusted.has(name)
+    )
       throw new McpAuthorizationError(
         "Project MCP definitions require trust before sign-in",
       );

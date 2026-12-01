@@ -39,7 +39,7 @@ Distinct names merge; a same-name user entry wins whole. Every selected source i
 validated, including shadowed and disabled entries. Normalized name collisions fail.
 Omitting `userMcpPath` never discovers a user MCP file.
 
-Project definitions remain inactive pending the trust implementation. Enable/disable
+Project definitions remain inactive until explicitly trusted. Enable/disable
 saves a private workspace-and-definition-scoped preference under
 `~/.propio/mcp-overrides`; it never activates a project server. Definition changes
 reset that preference. User toggles update only the selected user MCP file.
@@ -77,7 +77,7 @@ Project files accept runtime, permissions, skills and mcp namespaces, with stric
 Projects cannot set `permissions.allow`, `permissions.preset`, capture level or
 global-install approval. Provider/account/credential selection remains private.
 User files retain unrelated root fields for compatibility; those fields are
-excluded from sandbox settings and settings provenance. Project MCP records are read-only and inactive; trust, resources/prompts and activation follow in later Phase 12 slices.
+excluded from sandbox settings and settings provenance. Project MCP records are read-only and require connection trust; resources/prompts follow in later Phase 12 slices.
 
 Scalars use explicit application/CLI > supported environment > project > user >
 defaults. All selected files are validated even when overridden. Missing optional
@@ -162,3 +162,14 @@ per-session storage bound of private copies, including unchanged files. Automati
 age-based session pruning currently does not remove rewind stores. To reclaim
 these copies, resume and close the session, or remove its private rewind directory
 when no process is using it (removal also discards its rewind checkpoints).
+
+### Project MCP activation
+
+Use `/mcp trust <server>` to review the effective source and operation, then
+`/mcp trust <server> --once` or `--persist` to authorize the connection.
+`/mcp untrust <server>` disconnects and revokes durable trust.
+Noninteractive startup never asks for trust. Matching durable grants are private
+and scoped to owner, canonical workspace, source identity and effective definition.
+Command, args, cwd, endpoint, environment configuration and filter changes require
+new trust. Sources are revalidated before launch. Trust does not grant tool
+permissions or OAuth access. Sandbox durable writes must be made on the host.

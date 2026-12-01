@@ -495,6 +495,32 @@ export class McpConnectionManager {
     return { client, transport };
   }
 
+  protected async beforeConnect(_name: string): Promise<void> {}
+
+  protected async activateServer(
+    name: string,
+    enabled: boolean,
+  ): Promise<McpServerSummary> {
+    this.assertOpen();
+    this.config = validateMcpConfig({
+      mcpServers: {
+        ...this.config.mcpServers,
+        [name]: { ...this.getServerConfig(name), enabled },
+      },
+    });
+    const runtime = this.getRuntime(name);
+    runtime.enabled = enabled;
+    if (enabled) await this.connectServer(name);
+    else {
+      runtime.connectionId++;
+      runtime.status = "disabled";
+      runtime.tools = [];
+      runtime.remoteTools = [];
+      await this.disposeRuntimeConnection(runtime);
+    }
+    return this.getServerSummaries().find((server) => server.name === name)!;
+  }
+
   private async connectServer(name: string): Promise<void> {
     await this.clearingCredentials.get(name);
     const runtime = this.getRuntime(name);
@@ -515,6 +541,8 @@ export class McpConnectionManager {
       return;
     }
 
+    await this.beforeConnect(name);
+    if (runtime.connectionId !== connectionId || this.closed) return;
     runtime.status = "pending";
 
     const { client, transport } = this.createConnection(

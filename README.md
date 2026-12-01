@@ -518,17 +518,19 @@ excluded from diagnostics because it may contain credentials.
 
 ### MCP commands
 
-| Command              | Description                                     |
-| -------------------- | ----------------------------------------------- |
-| `/mcp`               | Show MCP server status                          |
-| `/mcp list`          | List configured MCP servers                     |
-| `/mcp get <name>`    | Show one MCP server, including discovered tools |
-| `/mcp tools`         | List discovered MCP tools                       |
-| `/mcp login <name>`  | Sign in to a protected HTTP server              |
-| `/mcp logout <name>` | Clear the configured endpoint authorization     |
-| `/mcp reconnect`     | Reconnect one MCP server                        |
-| `/mcp enable`        | Enable one MCP server                           |
-| `/mcp disable`       | Disable one MCP server                          |
+| Command               | Description                                     |
+| --------------------- | ----------------------------------------------- |
+| `/mcp`                | Show MCP server status                          |
+| `/mcp list`           | List configured MCP servers                     |
+| `/mcp get <name>`     | Show one MCP server, including discovered tools |
+| `/mcp tools`          | List discovered MCP tools                       |
+| `/mcp trust <name>`   | Review project connection trust                 |
+| `/mcp untrust <name>` | Revoke project connection trust                 |
+| `/mcp login <name>`   | Sign in to a protected HTTP server              |
+| `/mcp logout <name>`  | Clear the configured endpoint authorization     |
+| `/mcp reconnect`      | Reconnect one MCP server                        |
+| `/mcp enable`         | Enable one MCP server                           |
+| `/mcp disable`        | Disable one MCP server                          |
 
 `/tools` continues to manage only built-in tools. MCP tools are discovered and shown through `/mcp`, but they are still exposed to the model as normal tools during a turn when the server is connected.
 
@@ -2293,8 +2295,8 @@ node benchmarks/outcomes/report.mjs run /tmp/cache-live-outcomes.json 2 --provid
 Operational startup validates user/project settings, skill roots and the existing user
 MCP file before provider authentication, first-run setup, model requests or MCP
 startup. Help, version and offline trace commands remain independent of settings,
-including through the sandbox launcher. Project MCP definitions in tracked settings are validated and listed but remain
-inactive pending trust support. See [project configuration](docs/configuration-consumers.md)
+including through the sandbox launcher. Project MCP definitions in tracked settings are validated and listed but require
+explicit connection trust. See [project configuration](docs/configuration-consumers.md)
 for precedence and private workspace-scoped toggle preferences.
 
 Agent-core migration: custom `AgentContextStore.recordToolResults` implementations
@@ -2343,7 +2345,7 @@ save/resume. Set user `runtime.rewind` to `false` to disable; noninteractive run
 require explicit opt-in. See [rewind configuration and limitations](docs/configuration-consumers.md#workspace-rewind)
 for storage, retention, exclusions, conflicts and external-writer races.
 
-### Project MCP definitions (inactive preview)
+### Project MCP definitions
 
 Tracked `.propio/settings.json` may declare servers using the same entry schema:
 
@@ -2361,12 +2363,29 @@ replaces the entire project entry. Normalized-name collisions fail startup.
 excluded from provenance and validation diagnostics. Project entries support
 literal environment strings; keep credentials in user-owned configuration.
 
-Project definitions remain inactive until the project trust workflow is implemented.
+Project definitions remain inactive until explicitly trusted (see Project MCP trust below).
 Enable/disable saves only a private preference under
 `~/.propio/mcp-overrides/<workspace-identity>/<definition-identity>.json`.
 These private identities include the effective definition, so changed definitions
 use a new preference. Enable does not authorize a connection. Reconnect and login
-cannot activate these records. User-server toggles still update user `mcp.json`.
+cannot activate untrusted records. User-server toggles still update user `mcp.json`.
 Neither toggle writes project settings, credentials, permission rules or trust.
 Sandbox preference writes must be made on the host. Existing configuration files
 need no migration.
+
+### Project MCP trust
+
+Project servers require an explicit connection decision. Run `/mcp get <server>`
+or `/mcp trust <server>` to review the source, canonical workspace, command and
+arguments or endpoint, cwd, environment key names and filters. Environment values
+remain hidden. After review, use `/mcp trust <server> --once` for this process or
+`/mcp trust <server> --persist` for private restart reuse. Revoke with
+`/mcp untrust <server>`. No startup trust prompt is opened, including in
+noninteractive runs. Embedders can explicitly call `McpManager.trustServer`.
+
+Trust is separate from enable preferences, OAuth login and tool permissions.
+It binds the owner, canonical workspace, source and effective definition.
+Changes require restart and renewed review; definitions are re-read before
+connection. Persisted grants live in private user `mcp-trust` files; project
+settings are never written. Sandbox sessions support one-time trust; persist
+and revoke durable grants on the host. Existing files need no migration.

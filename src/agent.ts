@@ -3979,6 +3979,17 @@ export class Agent {
   }
 
   // fallow-ignore-next-line unused-class-member
+  async trustMcpServer(
+    name: string,
+    persist = false,
+  ): Promise<McpServerSummary> {
+    return this.mcpManager.trustServer(name, persist);
+  }
+
+  async untrustMcpServer(name: string): Promise<McpServerSummary> {
+    return this.mcpManager.untrustServer(name);
+  }
+
   async reconnectMcpServer(name: string): Promise<McpServerSummary> {
     const summary = await this.mcpManager.reconnectServer(name);
     this.configurationOrigins.mcp = "runtime_change";

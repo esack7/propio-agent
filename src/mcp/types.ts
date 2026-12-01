@@ -40,6 +40,7 @@ export interface McpToolSummary {
 }
 
 export interface McpServerSummary {
+  readonly trustRequired?: boolean;
   readonly name: string;
   readonly enabled: boolean;
   readonly status: McpServerStatus;
@@ -48,6 +49,10 @@ export interface McpServerSummary {
 }
 
 export interface McpServerDetail {
+  filters?: { allow?: string[]; deny?: string[] };
+  trusted?: boolean;
+  workspace?: string;
+  cwd?: string;
   readonly preferredEnabled?: boolean;
   readonly origins?: readonly string[];
   readonly name: string;

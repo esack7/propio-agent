@@ -16,6 +16,8 @@ export interface McpSourceRecord {
   readonly preferredEnabled?: boolean;
   /** Private persistence identity; never include in settings provenance. */
   readonly identity?: string;
+  readonly projectSource?: string;
+  readonly workspace?: string;
 }
 export function resolveProjectMcp(options: {
   project?: { source: string; data: unknown };
@@ -108,7 +110,13 @@ function addProjectRecords(
         ? definition
         : { ...definition, cwd };
     const identity = digest(
-      JSON.stringify([workspace, project.source, name, resolved]),
+      JSON.stringify([
+        "mcp-project-v1",
+        workspace,
+        fs.realpathSync(project.source),
+        name,
+        resolved,
+      ]),
     );
     const overridePath = path.join(
       options.home,
@@ -122,6 +130,8 @@ function addProjectRecords(
       origins: ["project settings"],
       definition: resolved,
       identity,
+      projectSource: project.source,
+      workspace,
       overridePath,
       preferredEnabled: readPreference(
         overridePath,
@@ -266,4 +276,36 @@ function readPreference(file: string, fallback: boolean): boolean {
       "cannot read preference",
     );
   }
+}
+
+/** Re-read and canonicalize the source immediately before activation. */
+export function revalidateProjectMcp(
+  name: string,
+  record: McpSourceRecord,
+): void {
+  if (!record.projectSource || !record.workspace)
+    throw new Error("Missing project source");
+  let result: ReturnType<typeof resolveProjectMcp>;
+  try {
+    result = resolveProjectMcp({
+      project: {
+        source: record.projectSource,
+        data: JSON.parse(fs.readFileSync(record.projectSource, "utf8")),
+      },
+      user: {},
+      userPath: "",
+      workspace: record.workspace,
+      home: path.dirname(
+        path.dirname(path.dirname(path.dirname(record.overridePath!))),
+      ),
+    });
+  } catch {
+    throw new Error(
+      "Project MCP definition changed or is unavailable; restart and review trust again",
+    );
+  }
+  if (result.records[name]?.identity !== record.identity)
+    throw new Error(
+      "Project MCP definition changed; restart and review trust again",
+    );
 }

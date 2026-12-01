@@ -12,7 +12,7 @@ import type { TerminalUi } from "./terminal.js";
 function formatSummary(summary: McpServerSummary): string {
   const state = `${summary.enabled ? "enabled" : "disabled"} / ${summary.status}`;
   const toolLabel = `${summary.toolCount} tool${summary.toolCount === 1 ? "" : "s"}`;
-  return `${state} - ${toolLabel}`;
+  return `${state} - ${toolLabel}${summary.trustRequired ? " - trust required" : ""}`;
 }
 
 function formatActionFailure(
@@ -98,10 +98,20 @@ function renderDetail(
   );
   if (detail.preferredEnabled !== undefined)
     ui.info(
-      `Preference: ${detail.preferredEnabled ? "enabled" : "disabled"}; inactive pending trust`,
+      `Preference: ${detail.preferredEnabled ? "enabled" : "disabled"}; ${detail.trusted ? "trusted" : "inactive pending trust"}`,
     );
   if (detail.origins?.length)
     ui.info(`Sources: ${detail.origins.join(" → ")} (last wins)`);
+  if (detail.workspace)
+    ui.info(
+      `Workspace: ${detail.workspace}; trust: ${detail.trusted ? "granted" : "required"}`,
+    );
+  if (detail.cwd) ui.info(`Cwd: ${detail.cwd}`);
+  ui.info(
+    "Environment: runtime allowlist plus configured overrides (values hidden)",
+  );
+  if (detail.filters)
+    ui.info(`Tool filters: ${JSON.stringify(detail.filters)}`);
   renderConnectionDetail(ui, detail);
 
   if (detail.instructions) {
@@ -147,6 +157,8 @@ type McpAgent = Pick<
   | "getMcpServerDetail"
   | "listMcpTools"
   | "reconnectMcpServer"
+  | "trustMcpServer"
+  | "untrustMcpServer"
   | "setMcpServerEnabled"
   | "loginMcpServer"
   | "logoutMcpServer"
@@ -226,7 +238,7 @@ async function handleMcpEnableDisable(
     const summary = await agent.setMcpServerEnabled(rest, enabling);
     if (agent.getMcpServerDetail(rest)?.preferredEnabled !== undefined) {
       ui.success(
-        `Saved ${enabling ? "enabled" : "disabled"} preference for ${summary.name}; inactive pending trust.`,
+        `Saved ${enabling ? "enabled" : "disabled"} preference for ${summary.name}; ${summary.trustRequired ? "inactive pending trust" : "connection trust is separate"}.`,
       );
       return;
     }
@@ -298,6 +310,29 @@ export async function handleMcpCommand(
 
   if (subcommand === "" || subcommand === "list") {
     renderSummaries(ui, agent.getMcpServerSummaries());
+  } else if (subcommand === "trust" || subcommand === "untrust") {
+    const [name, choice] = rest.split(/\s+/);
+    try {
+      if (!name) throw new Error("Select a server");
+      if (subcommand === "untrust") {
+        await agent.untrustMcpServer(name);
+        ui.success("Project MCP trust revoked");
+      } else {
+        handleMcpGet(name, agent, ui);
+        if (choice !== "--once" && choice !== "--persist") {
+          ui.command(
+            "Review the effective operation above, then /mcp trust <server> --once or --persist",
+          );
+        } else {
+          await agent.trustMcpServer(name, choice === "--persist");
+          ui.success(
+            "Project MCP connection trusted; tool permissions still apply",
+          );
+        }
+      }
+    } catch (error) {
+      ui.error(error instanceof Error ? error.message : "MCP trust failed");
+    }
   } else if (subcommand === "get") {
     handleMcpGet(rest, agent, ui);
   } else if (subcommand === "tools") {
@@ -313,7 +348,7 @@ export async function handleMcpCommand(
       `Unknown /mcp subcommand: "${subcommand}${rest ? ` ${rest}` : ""}"`,
     );
     ui.command(
-      "Usage: /mcp [list | get <server> | tools [server] | reconnect <server> | enable <server> | disable <server> | login <server> | logout <server>]",
+      "Usage: /mcp [trust <server> [--once | --persist] | untrust <server> | list | get <server> | tools [server] | reconnect <server> | enable <server> | disable <server> | login <server> | logout <server>]",
     );
   }
   ui.command("");
