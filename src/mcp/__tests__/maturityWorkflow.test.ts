@@ -75,9 +75,11 @@ test("project trust, real deferred dispatch, negotiated refresh and owner isolat
             .flatMap((m) => m.toolResults ?? [])
             .at(-1);
           const search = JSON.parse(String(result?.content));
-          args = search.results.find(
+          const selection = search.results.find(
             (r: { name: string }) => r.name === "mcp__fixture__tool_0",
           );
+          expect(selection).toBeDefined();
+          args = { name: selection.name, revision: selection.revision };
         }
         if (step <= 3)
           yield {

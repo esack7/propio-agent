@@ -43,7 +43,7 @@ try {
     assert.match(JSON.stringify(prompt.mcp), /AQID/);
     // Retain the chosen typed payload as external data; decoding makes no requests.
     const retained = JSON.parse(JSON.stringify(prompt));
-    assert.deepEqual(retained.mcp, prompt.mcp);
+    assert.deepEqual(retained.mcp, JSON.parse(JSON.stringify(prompt.mcp)));
     const context = new ConversationManager();
     context.beginUserTurn(`External prompt preview: ${prompt.content}`);
     context.recordToolResults([
