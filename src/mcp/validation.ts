@@ -2,6 +2,7 @@ import { normalizeMcpNameSegment } from "./toolName.js";
 import type {
   McpConfigFile,
   McpServerConfigEntry,
+  McpStdioConfigEntry,
   McpToolFilters,
 } from "./types.js";
 
@@ -10,20 +11,28 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    !value.includes("\0")
+  );
 }
 
 function isStringArray(value: unknown): value is string[] {
   return (
-    Array.isArray(value) &&
-    value.every((entry) => typeof entry === "string" && entry.trim().length > 0)
+    Array.isArray(value) && value.every((entry) => isNonEmptyString(entry))
   );
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {
   return (
     isPlainObject(value) &&
-    Object.values(value).every((entry) => typeof entry === "string")
+    Object.entries(value).every(
+      ([key, entry]) =>
+        !/[=\0]/.test(key) &&
+        typeof entry === "string" &&
+        !entry.includes("\0"),
+    )
   );
 }
 
@@ -77,6 +86,7 @@ function validateMcpServerConfig(
   return {
     ...(rawEntry.transport === "stdio" ? { transport: "stdio" as const } : {}),
     ...(tools ? { tools } : {}),
+    ...(rawEntry.cwd !== undefined ? { cwd: rawEntry.cwd } : {}),
     command: rawEntry.command!.trim(),
     ...(rawEntry.args ? { args: [...rawEntry.args] } : {}),
     ...(rawEntry.env ? { env: { ...rawEntry.env } } : {}),
@@ -104,7 +114,7 @@ function validateMcpServerTransport(
 function validateMcpServerFields(
   serverName: string,
   rawEntry: Record<string, unknown>,
-): asserts rawEntry is Record<string, unknown> & McpServerConfigEntry {
+): asserts rawEntry is Record<string, unknown> & McpStdioConfigEntry {
   if (!isNonEmptyString(rawEntry.command)) {
     throw new Error(
       `MCP server "${serverName}" must define a non-empty "command"`,
@@ -117,15 +127,28 @@ function validateMcpServerFields(
     );
   }
 
-  if (rawEntry.env !== undefined && !isStringRecord(rawEntry.env)) {
-    throw new Error(
-      `MCP server "${serverName}" field "env" must be an object with string values`,
-    );
-  }
+  validateStdioContextFields(serverName, rawEntry);
 
   if (rawEntry.enabled !== undefined && typeof rawEntry.enabled !== "boolean") {
     throw new Error(
       `MCP server "${serverName}" field "enabled" must be a boolean`,
+    );
+  }
+}
+
+function validateStdioContextFields(
+  serverName: string,
+  rawEntry: Record<string, unknown>,
+): void {
+  if (rawEntry.cwd !== undefined && !isNonEmptyString(rawEntry.cwd)) {
+    throw new Error(
+      `MCP server "${serverName}" field "cwd" must be a non-empty string`,
+    );
+  }
+
+  if (rawEntry.env !== undefined && !isStringRecord(rawEntry.env)) {
+    throw new Error(
+      `MCP server "${serverName}" field "env" must be an object with string values`,
     );
   }
 }

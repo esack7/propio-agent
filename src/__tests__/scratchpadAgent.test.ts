@@ -35,6 +35,7 @@ function scratchpadPathFromPrompt(prompt: string): string | undefined {
 function agentOptions(cwdDir: string, sessionsDir: string) {
   return {
     providersConfig: testProvidersConfig,
+    mcpConfig: { mcpServers: {} },
     cwd: cwdDir,
     sessionsDir,
   };

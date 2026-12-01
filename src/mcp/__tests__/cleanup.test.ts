@@ -1,15 +1,15 @@
 import { jest } from "@jest/globals";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { ExplicitStdioTransport } from "../stdioTransport.js";
 import type { ChildProcess } from "node:child_process";
 import { closeClientBestEffort } from "../cleanup.js";
 
 it("kills a live child even when a concurrent client close already resolved", async () => {
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: ["-e", "process.stderr.write('ready'); setInterval(() => {}, 1000)"],
-    stderr: "pipe",
-  });
+  const transport = new ExplicitStdioTransport(
+    process.execPath,
+    ["-e", "process.stderr.write('ready'); setInterval(() => {}, 1000)"],
+    { cwd: process.cwd(), env: {} },
+  );
   const ready = new Promise<void>((resolve) =>
     transport.stderr!.once("data", () => resolve()),
   );
@@ -43,11 +43,11 @@ it("does not signal an exited child whose helper still owns the stdio pipes", as
     });
     process.stderr.write("ready");
   `;
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: ["-e", script],
-    stderr: "pipe",
-  });
+  const transport = new ExplicitStdioTransport(
+    process.execPath,
+    ["-e", script],
+    { cwd: process.cwd(), env: {} },
+  );
   const ready = new Promise<void>((resolve) =>
     transport.stderr!.once("data", () => resolve()),
   );

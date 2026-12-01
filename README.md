@@ -506,6 +506,16 @@ The common headless variant adds `--headless` to `args`:
 }
 ```
 
+Stdio entries support an optional `cwd` field. Relative paths resolve against
+the directory containing `mcp.json`; omitted cwd uses the fixed CLI workspace.
+The CLI supplies the SDK executable-search/runtime environment allowlist, then
+applies the server's `env` overrides. Unrelated parent variables are excluded.
+All configured cwd paths, including disabled entries, must exist at startup.
+In the sandbox, host paths resolve through the existing workspace and filtered
+user configuration mounts only; external or symlink-escaping paths are rejected
+before startup. No additional mounts are created. Child stderr is drained but
+excluded from diagnostics because it may contain credentials.
+
 ### MCP commands
 
 | Command              | Description                                     |
@@ -1247,6 +1257,9 @@ import { McpConnectionManager } from "@propio-ai/agent/mcp";
 const mcp = new McpConnectionManager({
   config: { mcpServers: { example: { command: "my-mcp-server", args: [] } } },
   clientIdentity: { name: "my-application", version: "1.0.0" },
+  executionContexts: {
+    example: { cwd: "/work/project", env: { PATH: "/usr/bin:/bin" } },
+  },
   connectTimeoutMs: 10_000,
   callTimeoutMs: 60_000,
   cleanupTimeoutMs: 500,
@@ -1275,9 +1288,14 @@ try {
   are serialized; applications own cross-process coordination.
 - **Stdio and Streamable HTTP tool listing/calling** are supported. SSE,
   resources APIs, prompts APIs, and automatic tool-list updates are not supported.
-  Reconnect explicitly to refresh tools. Commands inherit the SDK's default
-  environment and process working directory; callers should supply absolute
-  commands/arguments when location matters. This API provides no sandbox.
+  Reconnect explicitly to refresh tools. Public stdio connections use explicit
+  per-server `executionContexts` (absolute
+  `cwd` and complete base `env`), with server `env` overrides applied last. Omitted
+  contexts use `/` and an empty environment. This changes the previous ambient
+  inheritance default. The CLI captures the SDK runtime environment allowlist
+  and workspace at startup; optional user `cwd` resolves relative to mcp.json.
+  Sandbox cwd must exist within existing mounts; external paths fail before spawn.
+  This API provides no sandbox.
 - Tool descriptors include the complete input JSON schema. Names retain the
   `mcp__server__tool` normalization and 64-character hash-bounded format. Conflicting
   normalized server names fail validation; conflicting tool names fail discovery.

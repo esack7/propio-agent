@@ -8,7 +8,8 @@ import { closeClientBestEffort } from "./cleanup.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { ExplicitStdioTransport } from "./stdioTransport.js";
+import { isAbsolute } from "node:path";
 import {
   ErrorCode,
   McpError,
@@ -25,21 +26,13 @@ import type {
   McpConnectionOptions,
   McpConfigFile,
   McpServerConfigEntry,
+  McpStdioConfigEntry,
   McpServerDetail,
   McpServerSummary,
 } from "./types.js";
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 const CLEANUP_TIMEOUT_MS = 500;
-const MAX_STDERR_TAIL_CHARS = 4000;
-
-function appendTail(existing: string | undefined, chunk: string): string {
-  const next = `${existing ?? ""}${chunk}`;
-  return next.length <= MAX_STDERR_TAIL_CHARS
-    ? next
-    : next.slice(-MAX_STDERR_TAIL_CHARS);
-}
-
 function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -216,9 +209,48 @@ function positiveTimeout(value: number | undefined, fallback: number): number {
   return result;
 }
 
+function validateExecutionContexts(
+  config: McpConfigFile,
+  options: McpConnectionOptions,
+): NonNullable<McpConnectionOptions["executionContexts"]> {
+  for (const [name, entry] of Object.entries(config.mcpServers ?? {})) {
+    if (
+      entry.transport !== "streamable-http" &&
+      entry.cwd !== undefined &&
+      !isAbsolute(entry.cwd) &&
+      !options.executionContexts?.[name]
+    )
+      throw new Error(
+        "Public MCP cwd must be absolute; resolve relative configuration paths before construction",
+      );
+  }
+  const contexts = structuredClone(options.executionContexts ?? {});
+  validateContextValues(contexts);
+  return contexts;
+}
+
+function validateContextValues(
+  contexts: NonNullable<McpConnectionOptions["executionContexts"]>,
+): void {
+  for (const context of Object.values(contexts)) {
+    if (
+      !isAbsolute(context.cwd) ||
+      Object.values(context.env).some(
+        (value) => typeof value !== "string" || value.includes("\0"),
+      )
+    )
+      throw new Error(
+        "MCP execution context requires absolute cwd and string environment values",
+      );
+  }
+}
+
 export class McpConnectionManager {
   private readonly oauth?: McpConnectionOptions["oauth"];
   private config: McpConfigFile;
+  private readonly executionContexts: NonNullable<
+    McpConnectionOptions["executionContexts"]
+  >;
   private readonly runtimes = new Map<string, McpServerRuntime>();
   private readonly clientIdentity: { name: string; version: string };
   private readonly loginTimeoutMs: number;
@@ -240,6 +272,7 @@ export class McpConnectionManager {
 
   constructor(options: McpConnectionOptions) {
     this.config = validateMcpConfig(options.config);
+    this.executionContexts = validateExecutionContexts(this.config, options);
     if (options.oauth && !options.oauth.owner.trim())
       throw new Error("MCP OAuth requires an owner");
     this.oauth = options.oauth && {
@@ -410,38 +443,51 @@ export class McpConnectionManager {
     return adapter;
   }
 
+  private createTransport(
+    name: string,
+    config: McpServerConfigEntry,
+  ): Transport {
+    if (config.transport !== "streamable-http") {
+      return this.createStdioTransport(name, config);
+    }
+    const oauth = this.createOAuth(name, config);
+    return new StreamableHTTPClientTransport(new URL(config.url), {
+      authProvider: oauth?.provider,
+      fetch:
+        oauth?.fetch ??
+        ((input, init) => fetch(input, { ...init, redirect: "error" })),
+      reconnectionOptions: {
+        maxRetries: 0,
+        initialReconnectionDelay: 1000,
+        maxReconnectionDelay: 1000,
+        reconnectionDelayGrowFactor: 1,
+      },
+    });
+  }
+
+  private createStdioTransport(
+    name: string,
+    config: McpStdioConfigEntry,
+  ): Transport {
+    return new ExplicitStdioTransport(
+      config.command,
+      [...(config.args ?? [])],
+      {
+        cwd: this.executionContexts[name]?.cwd ?? config.cwd ?? "/",
+        env: {
+          ...(this.executionContexts[name]?.env ?? {}),
+          ...config.env,
+        },
+      },
+    );
+  }
+
   private createConnection(
     runtime: McpServerRuntime,
     config: McpServerConfigEntry,
     connectionId: number,
   ): { client: Client; transport: Transport } {
-    const oauth = this.createOAuth(runtime.name, config);
-    const transport =
-      config.transport === "streamable-http"
-        ? new StreamableHTTPClientTransport(new URL(config.url), {
-            authProvider: oauth?.provider,
-            fetch:
-              oauth?.fetch ??
-              ((input, init) => fetch(input, { ...init, redirect: "error" })),
-            reconnectionOptions: {
-              maxRetries: 0,
-              initialReconnectionDelay: 1000,
-              maxReconnectionDelay: 1000,
-              reconnectionDelayGrowFactor: 1,
-            },
-          })
-        : new StdioClientTransport({
-            command: config.command,
-            ...(config.args ? { args: [...config.args] } : {}),
-            ...(config.env ? { env: { ...config.env } } : {}),
-            stderr: "pipe",
-          });
-    if (transport instanceof StdioClientTransport)
-      transport.stderr?.on("data", (chunk) => {
-        if (runtime.connectionId === connectionId) {
-          runtime.stderrTail = appendTail(runtime.stderrTail, String(chunk));
-        }
-      });
+    const transport = this.createTransport(runtime.name, config);
 
     const client = new Client(this.clientIdentity);
     runtime.client = client;
@@ -466,9 +512,7 @@ export class McpConnectionManager {
       runtime.connectionId++;
       runtime.status = "failed";
       runtime.lastError =
-        runtime.lastError ||
-        runtime.stderrTail?.trim() ||
-        "MCP connection closed unexpectedly";
+        runtime.lastError || "MCP connection closed unexpectedly";
       runtime.client = undefined;
       runtime.transport = undefined;
       runtime.instructions = undefined;
@@ -493,7 +537,6 @@ export class McpConnectionManager {
     runtime.remoteTools = [];
     runtime.tools = [];
     runtime.lastError = undefined;
-    runtime.stderrTail = undefined;
 
     if (!runtime.enabled) {
       runtime.status = "disabled";
@@ -556,14 +599,7 @@ export class McpConnectionManager {
       runtime.tools = [];
       runtime.status = "failed";
       const errorMessage = connectionError(config, error);
-      const stderrTail = (
-        runtime as {
-          stderrTail?: string;
-        }
-      ).stderrTail?.trim();
-      runtime.lastError = stderrTail
-        ? `${errorMessage}\n${stderrTail}`
-        : errorMessage;
+      runtime.lastError = errorMessage;
 
       await closeClientBestEffort(client, transport, this.cleanupTimeoutMs);
     }

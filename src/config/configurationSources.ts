@@ -1,3 +1,4 @@
+import { loadMcpExecutionContexts } from "../mcp/executionContext.js";
 import {
   defaultUserSkillRoot,
   sandboxRootHome,
@@ -227,6 +228,7 @@ export function loadConfigurationSnapshot(
             configPath: path.resolve(input.workspace, options.userMcpPath),
             config: readMcpSnapshot(
               path.resolve(input.workspace, options.userMcpPath),
+              input.workspace,
             ),
           }),
         }),
@@ -242,7 +244,7 @@ export type ConfigurationSnapshot = ReturnType<
   typeof loadConfigurationSnapshot
 >;
 
-function readMcpSnapshot(filePath: string): McpConfigFile {
+function readMcpSnapshot(filePath: string, workspace: string): McpConfigFile {
   const data = readSettings(filePath).data;
   let config: McpConfigFile;
   try {
@@ -255,6 +257,7 @@ function readMcpSnapshot(filePath: string): McpConfigFile {
       "invalid MCP configuration",
     );
   }
+  loadMcpExecutionContexts(config, filePath, workspace);
   return freezeMcp(config);
 }
 function freezeMcp<T>(value: T): T {
@@ -285,6 +288,7 @@ function diagnoseMcpEntry(
     const message = error instanceof Error ? error.message : "";
     const field = [
       "command",
+      "cwd",
       "args",
       "env",
       "enabled",

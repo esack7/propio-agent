@@ -726,9 +726,10 @@ export class Agent {
         },
       },
     });
-    this.mcpManager = new McpManager(
-      Agent.buildMcpManagerOptions(Agent.resolveMcpOptions(options)),
-    );
+    this.mcpManager = new McpManager({
+      ...Agent.buildMcpManagerOptions(Agent.resolveMcpOptions(options)),
+      workspace: this.skillContext.cwd,
+    });
     this.summaryManager = new SummaryManager();
     this.summaryPolicy = {
       ...DEFAULT_SUMMARY_POLICY,
