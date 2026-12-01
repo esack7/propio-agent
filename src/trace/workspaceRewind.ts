@@ -262,21 +262,25 @@ export class WorkspaceRewind {
     const latest = this.index.checkpoints[this.index.checkpoints.length - 1];
     if (!latest || latest.restoring) return;
     while (this.metadataBudget() + this.materialBytes > this.limits.bytes) {
-      if (latest.warnings.length) {
-        latest.warnings.pop();
-        latest.omittedWarnings = (latest.omittedWarnings ?? 0) + 1;
-      } else if (latest.unstoredSources?.length) {
-        delete latest.unstoredSources;
-        latest.inventoryIncomplete = true;
-      } else if (latest.changes.length) {
-        latest.changes.pop();
-        if (!latest.changes.some((change) => !change.before))
-          delete latest.protectedPaths;
-        latest.omitted = (latest.omitted ?? 0) + 1;
-      } else break;
+      if (!this.trimCheckpointMetadata(latest)) break;
       this.cachedMetadataBudget = undefined;
       this.collect(false);
     }
+  }
+  private trimCheckpointMetadata(checkpoint: Checkpoint): boolean {
+    if (checkpoint.warnings.length) {
+      checkpoint.warnings.pop();
+      checkpoint.omittedWarnings = (checkpoint.omittedWarnings ?? 0) + 1;
+    } else if (checkpoint.unstoredSources?.length) {
+      delete checkpoint.unstoredSources;
+      checkpoint.inventoryIncomplete = true;
+    } else if (checkpoint.changes.length) {
+      checkpoint.changes.pop();
+      if (!checkpoint.changes.some((change) => !change.before))
+        delete checkpoint.protectedPaths;
+      checkpoint.omitted = (checkpoint.omitted ?? 0) + 1;
+    } else return false;
+    return true;
   }
   private material(hash: string): string {
     if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error("Invalid rewind digest");
@@ -842,7 +846,19 @@ export class WorkspaceRewind {
       throw new Error(
         "INCOMPLETE: baseline inventory unavailable; preserve created files and restore manually",
       );
-    for (const source of checkpoint.unstoredSources ?? []) {
+    this.validateUnstoredSources(change, target, checkpoint.unstoredSources);
+    this.validateProtectedAliases(
+      change,
+      target,
+      checkpoint.protectedPaths ?? [],
+    );
+  }
+  private validateUnstoredSources(
+    change: Change,
+    target: fs.Stats,
+    sources: UnstoredSource[],
+  ): void {
+    for (const source of sources) {
       const identityMatches = source.identity === `${target.dev}:${target.ino}`;
       if (identityMatches)
         throw new Error(
@@ -857,7 +873,13 @@ export class WorkspaceRewind {
           `INCOMPLETE: ${change.path} may contain unrestorable baseline content from ${source.path}; preserve it and restore manually`,
         );
     }
-    for (const relative of checkpoint.protectedPaths ?? []) {
+  }
+  private validateProtectedAliases(
+    change: Change,
+    target: fs.Stats,
+    protectedPaths: string[],
+  ): void {
+    for (const relative of protectedPaths) {
       try {
         const protectedFile = this.protectedStat(relative);
         if (!protectedFile) continue;
