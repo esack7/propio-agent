@@ -48,6 +48,42 @@ function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function resourceToolStatus(
+  status: McpResourceResult["status"],
+): McpToolResult["status"] {
+  if (status === "success") return "success";
+  if (status === "denied" || status === "unavailable") return "tool_disabled";
+  return "error";
+}
+
+function resourceClient(
+  runtime: McpServerRuntime | undefined,
+): Client | undefined {
+  if (!runtime?.enabled || runtime.status !== "connected") return undefined;
+  const client = runtime.client;
+  return client?.getServerCapabilities()?.resources ? client : undefined;
+}
+
+function resourceRequestState(
+  runtime: McpServerRuntime,
+  client: Client,
+  generation: number | undefined,
+  signal: AbortSignal,
+): McpResourceResult | undefined {
+  if (signal.aborted)
+    return { status: "cancelled", content: "MCP resource request cancelled" };
+  if (
+    runtime.connectionId !== generation ||
+    runtime.client !== client ||
+    runtime.status !== "connected"
+  )
+    return {
+      status: "unavailable",
+      content: "MCP connection changed during resource request",
+    };
+  return undefined;
+}
+
 function connectionError(config: McpServerConfigEntry, error: unknown): string {
   if (
     error instanceof McpLoginRequiredError ||
@@ -1132,23 +1168,7 @@ export class McpConnectionManager {
       (entry) => entry.name === name,
     );
     if (resourceTool) {
-      const operation =
-        resourceTool.remoteToolName === "resources_read" ? "read" : "list";
-      const result = await this.resourceOperation(
-        tool.serverName,
-        operation,
-        snapshot.uri as string | undefined,
-        { ...context, actor: "model" },
-      );
-      return {
-        ...result,
-        status:
-          result.status === "success"
-            ? "success"
-            : result.status === "denied" || result.status === "unavailable"
-              ? "tool_disabled"
-              : "error",
-      };
+      return this.executeResourceTool(tool, snapshot, context);
     }
     return await this.callRemoteTool(
       tool.serverName,
@@ -1156,6 +1176,22 @@ export class McpConnectionManager {
       snapshot,
       context,
     );
+  }
+
+  private async executeResourceTool(
+    tool: McpToolDescriptor,
+    args: Record<string, unknown>,
+    context: { signal?: AbortSignal },
+  ): Promise<McpToolResult> {
+    const operation =
+      tool.remoteToolName === "resources_read" ? "read" : "list";
+    const result = await this.resourceOperation(
+      tool.serverName,
+      operation,
+      args.uri as string | undefined,
+      { ...context, actor: "model" },
+    );
+    return { ...result, status: resourceToolStatus(result.status) };
   }
 
   getServerSummaries(): ReadonlyArray<McpServerSummary> {
@@ -1275,14 +1311,10 @@ export class McpConnectionManager {
     context: McpResourceContext,
   ): Promise<McpResourceResult> {
     const runtime = this.runtimes.get(serverName);
-    const client = runtime?.client;
+    const client = resourceClient(runtime);
     const generation = runtime?.connectionId;
     const resourceRevision = runtime?.resourceRevision;
-    if (
-      !runtime?.enabled ||
-      runtime.status !== "connected" ||
-      !client?.getServerCapabilities()?.resources
-    )
+    if (!runtime || !client)
       return {
         status: "unavailable",
         content: "MCP resources unavailable for selected server",
@@ -1302,40 +1334,37 @@ export class McpConnectionManager {
       context,
       this.catalogLimits.timeoutMs,
       async (signal) => {
-        if (signal.aborted)
-          return {
-            status: "cancelled",
-            content: "MCP resource request cancelled",
-          };
+        const initialState = resourceRequestState(
+          runtime,
+          client,
+          generation,
+          signal,
+        );
+        if (initialState) return initialState;
         if (!(await this.authorizeResource?.(request, signal)))
           return {
             status: "denied",
             content: "MCP resource request denied by host policy",
           };
-        if (signal.aborted)
-          return {
-            status: "cancelled",
-            content: "MCP resource request cancelled",
-          };
-        if (
-          runtime.connectionId !== generation ||
-          runtime.client !== client ||
-          runtime.status !== "connected"
-        )
-          return {
-            status: "unavailable",
-            content: "MCP connection changed during authorization",
-          };
+        const authorizedState = resourceRequestState(
+          runtime,
+          client,
+          generation,
+          signal,
+        );
+        if (authorizedState) return authorizedState;
         const result = await requestResources(client, request, signal, {
           ...this.catalogLimits,
           result: this.resultLimitBytes,
           projection: this.projectionLimitBytes,
         });
-        if (runtime.connectionId !== generation || runtime.client !== client)
-          return {
-            status: "unavailable",
-            content: "MCP connection changed during resource request",
-          };
+        const completedState = resourceRequestState(
+          runtime,
+          client,
+          generation,
+          signal,
+        );
+        if (completedState) return completedState;
         if (
           operation !== "read" &&
           runtime.resourceRevision !== resourceRevision

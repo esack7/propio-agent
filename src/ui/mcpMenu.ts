@@ -367,6 +367,27 @@ async function handleMcpTrust(
   }
 }
 
+async function previewResource(
+  command: string,
+  server: string,
+  uri: string,
+  agent: McpAgent,
+  ui: McpUi,
+): Promise<void> {
+  const result =
+    command === "read"
+      ? await agent.readMcpResource(server, uri)
+      : await agent.listMcpResources(server, command === "templates");
+  ui.info(
+    visibleText(result.content.slice(0, 16000)) +
+      (result.content.length > 16000 ? " [preview truncated]" : ""),
+  );
+  if (command === "read" && result.status === "success")
+    ui.info(
+      "Use /mcp insert to add this retained resource to conversation context.",
+    );
+}
+
 async function handleResources(
   command: string,
   rest: string,
@@ -396,18 +417,7 @@ async function handleResources(
       );
       return;
     }
-    const result =
-      command === "read"
-        ? await agent.readMcpResource(server, parts.join(" "))
-        : await agent.listMcpResources(server, command === "templates");
-    ui.info(
-      visibleText(result.content.slice(0, 16000)) +
-        (result.content.length > 16000 ? " [preview truncated]" : ""),
-    );
-    if (command === "read" && result.status === "success")
-      ui.info(
-        "Use /mcp insert to add this retained resource to conversation context.",
-      );
+    await previewResource(command, server, parts.join(" "), agent, ui);
   } catch {
     ui.error("MCP resource operation unavailable.");
   }

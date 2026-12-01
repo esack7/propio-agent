@@ -4020,19 +4020,22 @@ export class Agent {
     return this.toolRegistry.isToolEnabled(name);
   }
 
-  // fallow-ignore-next-line unused-class-member
   private resourcePreview?: {
     serverName: string;
     uri: string;
     result: import("./mcp/resources.js").McpResourceResult;
   };
 
+  // CLI methods are referenced through the menu Pick<Agent> adapter.
+  // fallow-ignore-next-line unused-class-members
   async listMcpResources(serverName: string, templates = false) {
     return templates
       ? this.mcpManager.listResourceTemplates(serverName, { actor: "user" })
       : this.mcpManager.listResources(serverName, { actor: "user" });
   }
 
+  // CLI methods are referenced through the menu Pick<Agent> adapter.
+  // fallow-ignore-next-line unused-class-members
   async readMcpResource(serverName: string, uri: string) {
     this.resourcePreview = undefined;
     const result = await this.mcpManager.readResource(serverName, uri, {
@@ -4047,6 +4050,8 @@ export class Agent {
     return result;
   }
 
+  // CLI methods are referenced through the menu Pick<Agent> adapter.
+  // fallow-ignore-next-line unused-class-members
   insertMcpResource(): boolean {
     const preview = this.resourcePreview;
     if (!preview) return false;
@@ -4076,10 +4081,14 @@ export class Agent {
     return true;
   }
 
+  // CLI methods are referenced through the menu Pick<Agent> adapter.
+  // fallow-ignore-next-line unused-class-members
   selectMcpResourceServer(serverName: string): void {
     this.mcpManager.selectResourceServer(serverName);
   }
 
+  // CLI methods are referenced through the menu Pick<Agent> adapter.
+  // fallow-ignore-next-line unused-class-members
   getMcpServerSummaries(): ReadonlyArray<McpServerSummary> {
     return this.mcpManager.getServerSummaries();
   }
