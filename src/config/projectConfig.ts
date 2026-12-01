@@ -67,6 +67,7 @@ function known(
       );
 }
 const positive = new Set([
+  "mcpSchemaBudgetBytes",
   "maxIterations",
   "bashDefaultTimeoutMs",
   "bashMaxTimeoutMs",
@@ -81,6 +82,7 @@ function validateRuntimeField(
   if (
     project &&
     [
+      "mcpSchemaBudgetBytes",
       "rewind",
       "traceCaptureLevel",
       "allowGlobalInstallsWithoutPrompt",
