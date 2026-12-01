@@ -97,6 +97,9 @@ function makeAgent(entry) {
     configurationSnapshot: loadConfigurationSnapshot({
       workspace: entry.workspace,
       home: entry.home,
+      userSettingsPath: path.join(entry.home, ".propio/settings.json"),
+      projectSettingsPath: entry.project,
+      userMcpPath: path.join(entry.home, ".propio/mcp.json"),
     }),
   });
 }
@@ -160,6 +163,10 @@ async function cli(entry) {
 const agents = entries.map(makeAgent);
 try {
   await Promise.all(agents.map((agent) => agent.initialize()));
+  for (const agent of agents) {
+    assert.equal(agent.getMcpServerSummaries().length, 1);
+    assert.ok(agent.getMcpServerDetail("fixture"));
+  }
   for (const entry of entries) assert.equal(records(entry).length, 0);
   // Actual executable refuses project activation without a grant, but can run a provider turn.
   actions = [undefined];
