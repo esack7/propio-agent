@@ -152,14 +152,17 @@ function validateProjectCwd(
 function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 function validateProjectFields(raw: Record<string, unknown>, source: string) {
   for (const key of Object.keys(raw))
     if (key !== "mcpServers")
       throw new ConfigurationError(source, `/mcp/${key}`, "unsupported field");
   const servers = raw.mcpServers;
-  if (!servers || typeof servers !== "object" || Array.isArray(servers)) return;
+  if (!isObjectRecord(servers)) return;
   for (const [name, entry] of Object.entries(servers)) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    if (!isObjectRecord(entry)) continue;
     validateEntryFields(entry, source, name);
     validateProjectEntry(entry, source, name);
   }
