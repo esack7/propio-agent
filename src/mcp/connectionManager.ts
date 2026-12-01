@@ -1380,6 +1380,7 @@ export class McpConnectionManager {
         content: "Prompt name and string arguments are required",
       };
     const revision = runtime.promptRevision;
+    let dispatched = false;
     const request = Object.freeze({
       serverName,
       operation: name === undefined ? "list" : "get",
@@ -1430,6 +1431,7 @@ export class McpConnectionManager {
           if (state) return state;
         }
         startDeadline();
+        dispatched = true;
         const result = await requestPrompts(client, request, signal, {
           ...this.catalogLimits,
           result: this.resultLimitBytes,
@@ -1446,6 +1448,7 @@ export class McpConnectionManager {
         );
       },
       async (error, signal) => {
+        if (!dispatched) return;
         await this.invalidateFailedCall(
           runtime,
           generation!,

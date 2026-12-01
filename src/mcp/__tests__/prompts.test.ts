@@ -418,7 +418,7 @@ test("list-change invalidates a pending catalog and later listing recovers", asy
   expect((await mcp.listPrompts("test")).prompts).toHaveLength(2);
 });
 
-test.each(["protocol", "transport"] as const)(
+test.each(["protocol", "transport", "authorization"] as const)(
   "HTTP prompt %s failure preserves only usable connections",
   async (failure) => {
     const { createServer } = await import("node:http");
@@ -440,6 +440,7 @@ test.each(["protocol", "transport"] as const)(
     >();
     let latestResponse: import("node:http").ServerResponse | undefined;
     let gets = 0;
+    let lists = 0;
     const http = createServer((request, response) => {
       const id = request.headers["mcp-session-id"];
       const existing = typeof id === "string" ? active.get(id) : undefined;
@@ -455,9 +456,10 @@ test.each(["protocol", "transport"] as const)(
       remote.setRequestHandler(ListToolsRequestSchema, async () => ({
         tools: [{ name: "echo", inputSchema: { type: "object" } }],
       }));
-      remote.setRequestHandler(ListPromptsRequestSchema, async () => ({
-        prompts: [{ name: "first" }],
-      }));
+      remote.setRequestHandler(ListPromptsRequestSchema, async () => {
+        lists++;
+        return { prompts: [{ name: "first" }] };
+      });
       remote.setRequestHandler(GetPromptRequestSchema, async () => {
         gets++;
         if (failure === "protocol")
@@ -487,13 +489,26 @@ test.each(["protocol", "transport"] as const)(
         },
       },
       clientIdentity: { name: "test", version: "1" },
-      authorizePrompt: () => true,
+      authorizePrompt: () => {
+        if (failure === "authorization")
+          throw new Error("Host policy could not be loaded");
+        return true;
+      },
       catalogTimeoutMs: 1000,
     });
     try {
       await mcp.initialize();
       expect(mcp.listTools()).toHaveLength(1);
+      const tools = mcp.listTools();
       expect((await mcp.getPrompt("test", "first", {})).status).toBe("error");
+      if (failure === "authorization") {
+        expect((await mcp.listPrompts("test")).status).toBe("error");
+        expect(gets).toBe(0);
+        expect(lists).toBe(0);
+        expect(mcp.getServerSummaries()[0].status).toBe("connected");
+        expect(mcp.listTools()).toEqual(tools);
+        return;
+      }
       expect(gets).toBe(1);
       if (failure === "protocol") {
         expect(mcp.getServerSummaries()[0].status).toBe("connected");
