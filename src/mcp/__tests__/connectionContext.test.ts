@@ -142,7 +142,7 @@ it("rejects sandbox roots outside existing mounts without exposing environment v
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-outside-"));
   process.env.IS_SANDBOX = "true";
   try {
-    expect(() =>
+    const load = () =>
       loadMcpExecutionContexts(
         {
           mcpServers: {
@@ -155,8 +155,9 @@ it("rejects sandbox roots outside existing mounts without exposing environment v
         },
         path.join(root, "mcp.json"),
         root,
-      ),
-    ).toThrow("cwd is unavailable or outside supported mounts");
+      );
+    expect(load).toThrow("cwd is unavailable or outside supported mounts");
+    expect(load).not.toThrow(/credential-sentinel/);
   } finally {
     if (previous === undefined) delete process.env.IS_SANDBOX;
     else process.env.IS_SANDBOX = previous;
@@ -361,5 +362,154 @@ it("does not expose effective environment values on child launch failure", async
     );
   } finally {
     await manager.close();
+  }
+});
+
+it.each([
+  { env: { SECRET: "credential-sentinel\0" } },
+  { command: "credential-sentinel\0" },
+  { args: ["credential-sentinel\0"] },
+])(
+  "rejects invalid configured launch values without disclosure: %p",
+  (fields) => {
+    expect(
+      () =>
+        new McpConnectionManager({
+          clientIdentity: { name: "invalid-context", version: "1" },
+          config: {
+            mcpServers: { server: { command: process.execPath, ...fields } },
+          },
+          executionContexts: { server: { cwd: process.cwd(), env: {} } },
+        }),
+    ).toThrow(/MCP server/);
+    try {
+      new McpConnectionManager({
+        clientIdentity: { name: "invalid-context", version: "1" },
+        config: {
+          mcpServers: { server: { command: process.execPath, ...fields } },
+        },
+        executionContexts: { server: { cwd: process.cwd(), env: {} } },
+      });
+    } catch (error) {
+      expect(String(error)).not.toContain("credential-sentinel");
+    }
+  },
+);
+
+it("sanitizes synchronous transport startup errors", async () => {
+  const transport = new ExplicitStdioTransport(process.execPath, [], {
+    cwd: process.cwd(),
+    env: { SECRET: "credential-sentinel\0" },
+  });
+  await expect(transport.start()).rejects.toThrow(
+    "MCP stdio child startup failed; check command and execution context",
+  );
+  await transport.close();
+});
+
+it.each([5, "", "missing"])(
+  "names the escaped cwd field through the snapshot loader: %p",
+  (cwd) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-invalid-cwd-"));
+    const userMcpPath = path.join(root, "mcp.json");
+    try {
+      fs.writeFileSync(
+        userMcpPath,
+        JSON.stringify({
+          mcpServers: {
+            "a~/b": { command: "unused", cwd },
+          },
+        }),
+      );
+      expect(() =>
+        loadConfigurationSnapshot({ workspace: root, home: root, userMcpPath }),
+      ).toThrow("/mcpServers/a~0~1b/cwd");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it("validates sandbox cwd through snapshots and preserves the native environment policy", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-sandbox-snapshot-"));
+  const userMcpPath = path.join(root, "mcp.json");
+  const previous = { ...process.env };
+  const originalRealpath = fs.realpathSync;
+  let escape = false;
+  try {
+    delete process.env.IS_SANDBOX;
+    process.env.PATH = "/explicit/search";
+    process.env.UNRELATED_SECRET = "credential-sentinel";
+    fs.writeFileSync(
+      userMcpPath,
+      JSON.stringify({
+        mcpServers: {
+          server: {
+            command: "unused",
+            cwd: root,
+            env: { OVERRIDE: "explicit" },
+          },
+        },
+      }),
+    );
+    const native = loadConfigurationSnapshot({
+      workspace: root,
+      home: root,
+      userMcpPath,
+    });
+    const nativeContexts = loadMcpExecutionContexts(
+      native.mcp!.config,
+      userMcpPath,
+      root,
+    );
+    process.env.IS_SANDBOX = "true";
+    process.env.PROPIO_SANDBOX_HOST_HOME = root;
+    process.env.PROPIO_SANDBOX_HOST_WORKSPACE = root;
+    const realpath = jest
+      .spyOn(fs, "realpathSync")
+      .mockImplementation((value) =>
+        String(value) === "/workspace"
+          ? escape
+            ? root
+            : "/workspace"
+          : originalRealpath(value),
+      );
+    const originalStat = fs.statSync;
+    const stat = jest
+      .spyOn(fs, "statSync")
+      .mockImplementation((value) =>
+        String(value) === "/workspace"
+          ? ({ isDirectory: () => true } as fs.Stats)
+          : originalStat(value),
+      );
+    try {
+      const sandbox = loadConfigurationSnapshot({
+        workspace: root,
+        home: root,
+        userMcpPath,
+      });
+      const contexts = loadMcpExecutionContexts(
+        sandbox.mcp!.config,
+        userMcpPath,
+        root,
+      );
+      expect(contexts.server.cwd).toBe("/workspace");
+      expect(contexts.server.env).toEqual(nativeContexts.server.env);
+      expect(contexts.server.env.PATH).toBe("/explicit/search");
+      expect(contexts.server.env.UNRELATED_SECRET).toBeUndefined();
+      expect(sandbox.mcp!.config.mcpServers!.server).toEqual(
+        native.mcp!.config.mcpServers!.server,
+      );
+      escape = true;
+      expect(() =>
+        loadConfigurationSnapshot({ workspace: root, home: root, userMcpPath }),
+      ).toThrow("cwd is unavailable or outside supported mounts");
+    } finally {
+      realpath.mockRestore();
+      stat.mockRestore();
+    }
+  } finally {
+    process.env = previous;
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

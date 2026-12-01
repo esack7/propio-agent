@@ -288,6 +288,7 @@ function diagnoseMcpEntry(
     const message = error instanceof Error ? error.message : "";
     const field = [
       "command",
+      "cwd",
       "args",
       "env",
       "enabled",

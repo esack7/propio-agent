@@ -46,7 +46,7 @@ function validateCwd(mapped: string, configPath: string, name: string): string {
   } catch {
     throw new ConfigurationError(
       configPath,
-      `/mcpServers/${name}/cwd`,
+      `/mcpServers/${name.replace(/~/g, "~0").replace(/\//g, "~1")}/cwd`,
       sandbox
         ? "cwd is unavailable or outside supported mounts; use an existing container-visible directory"
         : "cwd is unavailable; use an existing directory",

@@ -29,12 +29,22 @@ export class ExplicitStdioTransport implements Transport {
   async start(): Promise<void> {
     if (this._process) throw new Error("MCP transport already started");
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(this.command, this.args, {
-        cwd: this.context.cwd,
-        env: { ...this.context.env },
-        stdio: "pipe",
-        windowsHide: true,
-      });
+      let child: ChildProcess;
+      try {
+        child = spawn(this.command, this.args, {
+          cwd: this.context.cwd,
+          env: { ...this.context.env },
+          stdio: "pipe",
+          windowsHide: true,
+        });
+      } catch {
+        reject(
+          new Error(
+            "MCP stdio child startup failed; check command and execution context",
+          ),
+        );
+        return;
+      }
       this._process = child;
       child.once("spawn", resolve);
       child.on("error", () => {

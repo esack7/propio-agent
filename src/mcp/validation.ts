@@ -11,20 +11,28 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    !value.includes("\0")
+  );
 }
 
 function isStringArray(value: unknown): value is string[] {
   return (
-    Array.isArray(value) &&
-    value.every((entry) => typeof entry === "string" && entry.trim().length > 0)
+    Array.isArray(value) && value.every((entry) => isNonEmptyString(entry))
   );
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {
   return (
     isPlainObject(value) &&
-    Object.values(value).every((entry) => typeof entry === "string")
+    Object.entries(value).every(
+      ([key, entry]) =>
+        !/[=\0]/.test(key) &&
+        typeof entry === "string" &&
+        !entry.includes("\0"),
+    )
   );
 }
 
