@@ -10,7 +10,10 @@ type CoreEvent =
   | AgentVisibilityEvent
   | SessionOwnEvent
   | CliVisibilityEvent
-  | Extract<SessionEventBody, { type: "context_stats" }>;
+  | Extract<
+      SessionEventBody,
+      { type: "context_stats" | "resource_context_inserted" }
+    >;
 const display = {
   title: "Reading a.ts",
   body: {
@@ -34,6 +37,23 @@ const result = {
 // shape. Keep this map exhaustive when the core/session event unions change.
 const fixtures: { [K in CoreEvent["type"]]: Extract<CoreEvent, { type: K }> } =
   {
+    resource_context_inserted: {
+      type: "resource_context_inserted",
+      content: "External resource from docs: example://notes\nNotes",
+      mcp: {
+        isError: false,
+        blocks: [
+          {
+            type: "resource",
+            resource: { uri: "example://notes", text: "Notes" },
+          },
+        ],
+        projection: {
+          losses: [{ blockIndex: 0, reason: "resource_reference" }],
+          truncated: false,
+        },
+      },
+    },
     question_requested: {
       type: "question_requested",
       request: { id: "q", question: "Which?" },
