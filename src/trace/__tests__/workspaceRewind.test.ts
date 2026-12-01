@@ -41,6 +41,66 @@ describe("private workspace rewind", () => {
   });
   const write = (name: string, bytes: string | Buffer) =>
     fs.writeFileSync(path.join(workspace, name), bytes);
+  test("finish alias work grows linearly with the workspace", () => {
+    for (let i = 0; i < 200; i++) write(`file-${i}`, "same");
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    const normalize = jest.spyOn(String.prototype, "normalize");
+    store.finish();
+    expect(normalize.mock.calls.length).toBeLessThan(200 * 8);
+    normalize.mockRestore();
+  });
+
+  test("unchanged case siblings do not hide edits and edited siblings restore", () => {
+    write("Foo", "upper");
+    write("foo", "lower");
+    if (fs.readFileSync(path.join(workspace, "Foo"), "utf8") !== "upper")
+      return;
+    const store = WorkspaceRewind.open(options());
+    store.begin();
+    write("Foo", "edited");
+    store.finish();
+    const id = store.preview().id;
+    store.begin();
+    store.finish();
+    expect(store.preview().id).toBe(id);
+    expect(store.preview().lines.join("\n")).not.toContain("filesystem alias");
+    store.restore(id);
+    expect(fs.readFileSync(path.join(workspace, "Foo"), "utf8")).toBe("upper");
+    expect(fs.readFileSync(path.join(workspace, "foo"), "utf8")).toBe("lower");
+  });
+
+  test("overflow admission scans are bounded and chat turns retain latest edits", () => {
+    write("edited", "a".repeat(4000));
+    const store = WorkspaceRewind.open({
+      ...options(),
+      limits: { bytes: 16000, file: 5000, turns: 3 },
+    });
+    store.begin();
+    write("edited", "b".repeat(4000));
+    store.finish();
+    const id = store.preview().id;
+    for (let i = 0; i < 40; i++)
+      write(`overflow-${i}`, String(i).padEnd(4000, "x"));
+    const internals = store as unknown as {
+      collect: () => void;
+      materialSize: (hashes: Iterable<string>) => number;
+    };
+    const collect = jest.spyOn(internals, "collect");
+    const sizes = jest.spyOn(internals, "materialSize");
+    for (let turn = 0; turn < 5; turn++) {
+      store.begin();
+      store.finish();
+      expect(store.preview().id).toBe(id);
+    }
+    expect(collect.mock.calls.length).toBeLessThan(40);
+    expect(sizes.mock.calls.length).toBeLessThan(10);
+    store.restore(id);
+    expect(fs.readFileSync(path.join(workspace, "edited"), "utf8")).toBe(
+      "a".repeat(4000),
+    );
+  });
+
   test("preview is inert; resume restores dirty binary bytes and removes created files", () => {
     const bytes = Buffer.from([0, 255, 1]);
     write("dirty", bytes);

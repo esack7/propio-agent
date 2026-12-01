@@ -38,6 +38,38 @@ interface Index {
 const aliasKey = (relative: string): string =>
   relative.normalize("NFC").toLowerCase();
 
+function aliasesFor(snapshot: Snapshot): Map<string, string[]> {
+  const aliases = new Map<string, string[]>();
+  for (const relative of Object.keys(snapshot)) {
+    const key = aliasKey(relative);
+    const names = aliases.get(key);
+    if (names) names.push(relative);
+    else aliases.set(key, [relative]);
+  }
+  return aliases;
+}
+
+function changedAliases(
+  beforeAliases: Map<string, string[]>,
+  afterAliases: Map<string, string[]>,
+): Set<string> {
+  const renamedAliases = new Set<string>();
+  for (const key of new Set([
+    ...beforeAliases.keys(),
+    ...afterAliases.keys(),
+  ])) {
+    const beforeNames = beforeAliases.get(key) ?? [];
+    const finalNames = new Set(afterAliases.get(key) ?? []);
+    if (
+      (beforeNames.length !== finalNames.size ||
+        beforeNames.some((name) => !finalNames.has(name))) &&
+      new Set([...beforeNames, ...finalNames]).size > 1
+    )
+      renamedAliases.add(key);
+  }
+  return renamedAliases;
+}
+
 const digest = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
@@ -96,6 +128,8 @@ export class WorkspaceRewind {
   private baselineScope = "";
   private baselineAliases = new Map<string, string[]>();
   private materialBytes = 0;
+  private evictionOptions?: { removed: Set<Checkpoint>; bytes: number }[];
+  private materialSizes = new Map<string, number>();
   private cachedMetadataBudget?: number;
   private warnings: string[] = [];
   private activeMaterials = new Set<string>();
@@ -257,14 +291,18 @@ export class WorkspaceRewind {
     return absolute;
   }
   private usage(): number {
-    return fs
-      .readdirSync(this.directory)
-      .filter((name) => /^[a-f0-9]{64}$/.test(name))
-      .reduce(
-        (sum, name) => sum + fs.lstatSync(path.join(this.directory, name)).size,
-        0,
-      );
+    for (const name of fs.readdirSync(this.directory)) {
+      if (/^[a-f0-9]{64}$/.test(name))
+        this.materialSizes.set(name, fs.lstatSync(this.material(name)).size);
+      else if (name.endsWith(".tmp"))
+        fs.unlinkSync(path.join(this.directory, name));
+    }
+    return [...this.materialSizes.values()].reduce(
+      (sum, size) => sum + size,
+      0,
+    );
   }
+
   private collect(retainCache = true): void {
     const live = new Set<string>();
     const retain = (state?: FileState) => {
@@ -280,9 +318,10 @@ export class WorkspaceRewind {
     this.removeUnreferenced(live);
   }
   private removeUnreferenced(live: Set<string>): void {
-    for (const name of fs.readdirSync(this.directory))
-      if (/^[a-f0-9]{64}$/.test(name) && !live.has(name)) {
-        this.materialBytes -= fs.lstatSync(this.material(name)).size;
+    for (const [name, size] of this.materialSizes)
+      if (!live.has(name)) {
+        this.materialBytes -= size;
+        this.materialSizes.delete(name);
         fs.unlinkSync(this.material(name));
       }
   }
@@ -379,33 +418,37 @@ export class WorkspaceRewind {
     if (fits()) return true;
     // Keep unchanged cached bytes, including paths not yet visited in this
     // baseline. Evict checkpoints only when doing so can admit the file.
-    this.collect();
-    if (!fits()) this.admitByEviction(bytes, reserve);
+    this.admitByEviction(bytes, reserve);
     return fits();
   }
 
   private admitByEviction(bytes: number, reserve: number): void {
-    const candidates = this.index.checkpoints
-      .slice(0, -1)
-      .filter((checkpoint) => !checkpoint.restoring);
-    const removed = new Set<Checkpoint>();
-    for (const candidate of candidates) {
-      removed.add(candidate);
-      const retainedBytes = this.retainedBytesWithout(removed);
-      if (
-        retainedBytes + bytes + Math.max(reserve, this.metadataBudget()) >
-        this.limits.bytes
-      )
-        continue;
-      this.index.checkpoints = this.index.checkpoints.filter(
-        (item) => !removed.has(item),
-      );
-      this.index.retention =
-        "Older rewind checkpoints were removed by retention pressure.";
-      this.cachedMetadataBudget = undefined;
-      this.collect();
-      return;
+    if (!this.evictionOptions) {
+      const removed = new Set<Checkpoint>();
+      this.evictionOptions = this.index.checkpoints
+        .slice(0, -1)
+        .filter((checkpoint) => !checkpoint.restoring)
+        .map((checkpoint) => {
+          removed.add(checkpoint);
+          return {
+            removed: new Set(removed),
+            bytes: this.retainedBytesWithout(removed),
+          };
+        });
     }
+    const option = this.evictionOptions.find(
+      (option) =>
+        option.bytes + bytes + Math.max(reserve, this.metadataBudget()) <=
+        this.limits.bytes,
+    );
+    if (!option) return;
+    this.index.checkpoints = this.index.checkpoints.filter(
+      (item) => !option.removed.has(item),
+    );
+    this.index.retention =
+      "Older rewind checkpoints were removed by retention pressure.";
+    this.cachedMetadataBudget = undefined;
+    this.collect();
   }
 
   private retainedBytesWithout(removed: Set<Checkpoint>): number {
@@ -423,10 +466,7 @@ export class WorkspaceRewind {
 
   private materialSize(hashes: Iterable<string>): number {
     let bytes = 0;
-    for (const hash of hashes) {
-      const filename = this.material(hash);
-      if (fs.existsSync(filename)) bytes += fs.lstatSync(filename).size;
-    }
+    for (const hash of hashes) bytes += this.materialSizes.get(hash) ?? 0;
     return bytes;
   }
 
@@ -456,6 +496,10 @@ export class WorkspaceRewind {
         if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
       }
       this.materialBytes += bytes.length;
+      this.materialSizes.set(hash, bytes.length);
+      // Newly admitted bytes are pinned by this baseline and every projection.
+      for (const option of this.evictionOptions ?? [])
+        option.bytes += bytes.length;
     }
     const state = { hash, stored, mode: Number(stat.mode) & 0o777 };
     this.cache.set(relative, { stamp, state });
@@ -492,20 +536,8 @@ export class WorkspaceRewind {
   }
   begin(): void {
     this.warnings = [];
+    this.evictionOptions = undefined;
     this.activeMaterials.clear();
-    // Never evict an unfinished restore.
-    while (this.index.checkpoints.length >= this.limits.turns) {
-      const index = this.index.checkpoints.findIndex(
-        (checkpoint) => !checkpoint.restoring,
-      );
-      if (index < 0)
-        throw new Error(
-          "Rewind retention is full of unfinished restores; retry /rewind before capturing another turn",
-        );
-      this.index.checkpoints.splice(index, 1);
-      this.index.retention =
-        "Older rewind checkpoints were removed by retention pressure.";
-    }
     this.baseline = undefined;
     this.collect();
     this.save();
@@ -526,15 +558,9 @@ export class WorkspaceRewind {
     visit(this.root);
     this.baseline = this.snapshot();
     this.baselineScope = this.scope;
-    this.baselineAliases.clear();
-    for (const relative of Object.keys(this.baseline)) {
-      const key = aliasKey(relative);
-      this.baselineAliases.set(key, [
-        ...(this.baselineAliases.get(key) ?? []),
-        relative,
-      ]);
-    }
+    this.baselineAliases = aliasesFor(this.baseline);
   }
+
   checkpoint(): void {
     if (this.baseline) this.snapshot();
   }
@@ -543,30 +569,49 @@ export class WorkspaceRewind {
     const baselineScope = this.baselineScope;
     const after = this.snapshot();
     const changes: Change[] = [];
+    const renamedAliases = changedAliases(
+      this.baselineAliases,
+      aliasesFor(after),
+    );
     for (const relative of new Set([
       ...Object.keys(this.baseline),
       ...Object.keys(after),
     ])) {
-      const change = this.captureChange(relative, after, baselineScope);
+      const change = this.captureChange(
+        relative,
+        after,
+        baselineScope,
+        renamedAliases,
+      );
       if (change) changes.push(change);
     }
 
-    this.index.checkpoints.push({
-      protectedPaths: changes.some((change) => !change.before)
-        ? Object.keys(this.baseline)
-        : undefined,
-      id: randomUUID(),
-      started: this.started,
-      ended: new Date().toISOString(),
-      changes,
-
-      warnings: [...new Set(this.warnings)],
-    });
+    this.retainChanges(changes);
     this.baseline = undefined;
     this.activeMaterials.clear();
-    delete this.index.failure;
+    if (this.warnings.length && !changes.length)
+      this.index.failure =
+        "INCOMPLETE: latest unchanged turn had capture omissions; ignored, excluded or over-budget files cannot be restored.";
+    else delete this.index.failure;
     this.collect();
     this.save();
+  }
+  private retainChanges(changes: Change[]): void {
+    if (changes.length)
+      this.index.checkpoints.push({
+        protectedPaths: changes.some((change) => !change.before)
+          ? Object.keys(this.baseline)
+          : undefined,
+        id: randomUUID(),
+        started: this.started,
+        ended: new Date().toISOString(),
+        changes,
+
+        warnings: [...new Set(this.warnings)],
+      });
+    while (this.index.checkpoints.length > this.limits.turns) {
+      if (!this.evictOldest()) break;
+    }
   }
   /** Release speculative source copies, preserving durable restore material. */
   close(): void {
@@ -590,14 +635,13 @@ export class WorkspaceRewind {
     relative: string,
     after: Snapshot,
     baselineScope: string,
+    renamedAliases: Set<string>,
   ): Change | undefined {
     let before = this.baseline![relative];
-    const aliases = this.baselineAliases.get(aliasKey(relative)) ?? [];
-    const renamedAlias = Object.keys(after).some(
-      (candidate) =>
-        candidate !== relative && aliasKey(candidate) === aliasKey(relative),
-    );
-    if (aliases.some((candidate) => candidate !== relative) || renamedAlias)
+    const final = after[relative] ?? this.captureFile(relative);
+    if (sameCapturedState(before, final)) return undefined;
+    const key = aliasKey(relative);
+    if (renamedAliases.has(key))
       return {
         path: relative,
         before: {
@@ -607,7 +651,6 @@ export class WorkspaceRewind {
         },
         after: after[relative],
       };
-    const final = after[relative] ?? this.captureFile(relative);
     if (!before && this.absenceUnproven(relative, baselineScope))
       before = {
         reason: "baseline absence unproven; listing coverage changed",
@@ -625,8 +668,13 @@ export class WorkspaceRewind {
       .find((item) => item.changes.length || item.omitted);
     if (!checkpoint)
       throw new Error(
-        this.index.failure ??
+        [
+          this.index.failure,
+          this.index.retention,
           "No captured workspace changes. Enable runtime.rewind and complete a turn first.",
+        ]
+          .filter(Boolean)
+          .join("\n"),
       );
     return {
       id: checkpoint.id,
