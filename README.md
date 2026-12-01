@@ -1436,9 +1436,10 @@ an optional `executeWithStatus` preserves structured integration errors. There i
 no renderer in this contract. `createExecutableTool({ schema, invoke })` adapts a
 caller-owned integration to it. For example, a consumer of the public MCP API can
 build a schema from a `McpToolDescriptor` and delegate `invoke` to
-`manager.executeToolWithStatus(descriptor.name, args)`. Neither reusable API needs
-agent internals or imports the other. MCP cancellation remains governed by the
-MCP manager's deadlines and shutdown; the adapter does not add remote cancellation.
+`invoke: (args, context) => manager.executeToolWithStatus(descriptor.name, args, context)`.
+Neither reusable API needs agent internals or imports the other. Forward the execution
+context so cancellation reaches the MCP request; cancellation after dispatch reports
+unknown remote completion and never automatically replays the call.
 
 The same entry point exports `ToolDisplay`, a plain-JSON description of one
 tool call for a frontend to draw: a title and a body of kind `diff`, `command`,

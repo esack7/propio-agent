@@ -1,3 +1,6 @@
+import { Agent } from "../../agent.js";
+import type { ToolExecutionContext } from "../../tools/execution.js";
+import { projectMcpResult } from "../content.js";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -162,36 +165,39 @@ it("bounds typed payloads and text separately with confirmed oversize completion
 it("returns prompt pre-dispatch and in-flight cancellation without replay", async () => {
   const manager = await connect();
   const directory = mkdtempSync(path.join(tmpdir(), "mcp-receipt-"));
-  const receiptFile = path.join(directory, "calls");
-  const before = new AbortController();
-  before.abort();
-  expect(
-    await manager.executeToolWithStatus(name, { receiptFile }, before),
-  ).toMatchObject({
-    status: "error",
-    outcome: {
-      classification: "cancelled",
-      completion: "not_started",
-      sideEffect: "none",
-    },
-  });
-  expect(existsSync(receiptFile)).toBe(false);
-  const during = new AbortController();
-  const pending = manager.executeToolWithStatus(
-    name,
-    { hang: true, receiptFile },
-    during,
-  );
-  const deadline = Date.now() + 5000;
-  while (!existsSync(receiptFile) && Date.now() < deadline) await delay(10);
-  expect(readFileSync(receiptFile, "utf8")).toBe("call\n");
-  during.abort();
-  expect(await pending).toMatchObject({
-    status: "error",
-    outcome: { classification: "cancelled", completion: "unknown" },
-  });
-  expect(readFileSync(receiptFile, "utf8")).toBe("call\n");
-  rmSync(directory, { recursive: true, force: true });
+  try {
+    const receiptFile = path.join(directory, "calls");
+    const before = new AbortController();
+    before.abort();
+    expect(
+      await manager.executeToolWithStatus(name, { receiptFile }, before),
+    ).toMatchObject({
+      status: "error",
+      outcome: {
+        classification: "cancelled",
+        completion: "not_started",
+        sideEffect: "none",
+      },
+    });
+    expect(existsSync(receiptFile)).toBe(false);
+    const during = new AbortController();
+    const pending = manager.executeToolWithStatus(
+      name,
+      { hang: true, receiptFile },
+      during,
+    );
+    const deadline = Date.now() + 5000;
+    while (!existsSync(receiptFile) && Date.now() < deadline) await delay(10);
+    expect(readFileSync(receiptFile, "utf8")).toBe("call\n");
+    during.abort();
+    expect(await pending).toMatchObject({
+      status: "error",
+      outcome: { classification: "cancelled", completion: "unknown" },
+    });
+    expect(readFileSync(receiptFile, "utf8")).toBe("call\n");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 it("retains unknown completion for protocol failures", async () => {
   const manager = await connect();
@@ -403,4 +409,41 @@ it("explicitly omits over-deep typed output before snapshot and numbered replay"
   expect(recorded.replayed).toMatchObject({
     event: { mcp: { rejected: { reason: "depth_limit" } } },
   });
+});
+
+it("rejects extremely deep received payloads before JSON serialization", () => {
+  let nested: Record<string, unknown> = {};
+  for (let i = 0; i < 20_000; i++) nested = { nested };
+  const result = projectMcpResult(
+    { content: [], structuredContent: nested, isError: true },
+    8 * 1024 * 1024,
+    32_768,
+  );
+  expect(result.mcp).toMatchObject({
+    isError: true,
+    rejected: { reason: "depth_limit", limit: 80 },
+    projection: { losses: [{ reason: "depth_limit" }] },
+  });
+  expect(result.content).toContain("Remote execution completed");
+});
+
+it("forwards the execution context through the Agent MCP dispatch path", async () => {
+  const execute = jest.fn(async () => ({
+    status: "success" as const,
+    content: "done",
+  }));
+  const executor = Object.assign(Object.create(Agent.prototype), {
+    toolRegistry: { hasTool: () => false },
+    mcpManager: { hasTool: () => true, executeToolWithStatus: execute },
+  }) as {
+    executeToolWithStatus(
+      name: string,
+      args: Record<string, unknown>,
+      context: ToolExecutionContext,
+    ): Promise<unknown>;
+  };
+  const context = { signal: new AbortController().signal, admitted: jest.fn() };
+  await executor.executeToolWithStatus(name, {}, context);
+  expect(execute).toHaveBeenCalledWith(name, {}, context);
+  expect(context.admitted).toHaveBeenCalledTimes(1);
 });

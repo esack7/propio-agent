@@ -1301,7 +1301,7 @@ export class Agent {
 
     if (this.mcpManager.hasTool(name)) {
       context?.admitted?.();
-      return await this.mcpManager.executeToolWithStatus(name, args);
+      return await this.mcpManager.executeToolWithStatus(name, args, context);
     }
 
     return { status: "tool_not_found", content: `Tool not found: ${name}` };

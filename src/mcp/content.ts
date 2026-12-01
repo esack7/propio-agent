@@ -32,16 +32,26 @@ export function projectMcpResult(
   projectionLimitBytes: number,
   errorPrefix = "",
 ): { content: string; mcp: McpContentPayload } {
-  const serialized = JSON.stringify({
-    content: result.content,
-    structuredContent: result.structuredContent,
-  });
-  const bytes = Buffer.byteLength(serialized);
   const mcp: McpContentPayload = {
     blocks: [],
     isError: result.isError === true,
     projection: { losses: [], truncated: false },
   };
+  const payload = {
+    content: result.content,
+    structuredContent: result.structuredContent,
+  };
+  if (exceedsContentDepth(payload)) {
+    mcp.rejected = { reason: "depth_limit", limit: 80 };
+    mcp.projection.losses.push({ reason: "depth_limit" });
+    return {
+      content:
+        "MCP result exceeds content depth limit (80); payload omitted. Remote execution completed.",
+      mcp,
+    };
+  }
+  const serialized = JSON.stringify(payload);
+  const bytes = Buffer.byteLength(serialized);
   if (bytes > limitBytes) {
     mcp.oversize = { bytes, limitBytes };
     mcp.projection.losses.push({ reason: "oversize" });
@@ -54,15 +64,6 @@ export function projectMcpResult(
     content?: McpContentBlock[];
     structuredContent?: McpContentPayload["structuredContent"];
   };
-  if (exceedsContentDepth(copy)) {
-    mcp.rejected = { reason: "depth_limit", limit: 80 };
-    mcp.projection.losses.push({ reason: "depth_limit" });
-    return {
-      content:
-        "MCP result exceeds content depth limit (80); payload omitted. Remote execution completed.",
-      mcp,
-    };
-  }
   mcp.blocks = copy.content ?? [];
   mcp.structuredContent = copy.structuredContent;
   const parts = mcp.blocks.map((block, blockIndex) => {
