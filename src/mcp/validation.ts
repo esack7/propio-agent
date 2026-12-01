@@ -77,6 +77,7 @@ function validateMcpServerConfig(
   return {
     ...(rawEntry.transport === "stdio" ? { transport: "stdio" as const } : {}),
     ...(tools ? { tools } : {}),
+    ...(rawEntry.cwd !== undefined ? { cwd: rawEntry.cwd } : {}),
     command: rawEntry.command!.trim(),
     ...(rawEntry.args ? { args: [...rawEntry.args] } : {}),
     ...(rawEntry.env ? { env: { ...rawEntry.env } } : {}),
@@ -114,6 +115,12 @@ function validateMcpServerFields(
   if (rawEntry.args !== undefined && !isStringArray(rawEntry.args)) {
     throw new Error(
       `MCP server "${serverName}" field "args" must be an array of non-empty strings`,
+    );
+  }
+
+  if (rawEntry.cwd !== undefined && !isNonEmptyString(rawEntry.cwd)) {
+    throw new Error(
+      `MCP server "${serverName}" field "cwd" must be a non-empty string`,
     );
   }
 

@@ -1,3 +1,4 @@
+import { loadMcpExecutionContexts } from "./executionContext.js";
 import type { ChatTool } from "@propio-ai/providers";
 import { McpConnectionManager } from "./connectionManager.js";
 import {
@@ -46,6 +47,11 @@ export class McpManager extends McpConnectionManager {
       options.credentialStore ?? new FileMcpCredentialStore();
     super({
       config,
+      executionContexts: loadMcpExecutionContexts(
+        config,
+        configPath,
+        process.cwd(),
+      ),
       oauth: {
         owner: "local",
         store: credentialStore,

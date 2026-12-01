@@ -1,3 +1,4 @@
+import { loadMcpExecutionContexts } from "../mcp/executionContext.js";
 import {
   defaultUserSkillRoot,
   sandboxRootHome,
@@ -255,6 +256,11 @@ function readMcpSnapshot(filePath: string): McpConfigFile {
       "invalid MCP configuration",
     );
   }
+  loadMcpExecutionContexts(
+    config,
+    filePath,
+    path.dirname(path.dirname(filePath)),
+  );
   return freezeMcp(config);
 }
 function freezeMcp<T>(value: T): T {

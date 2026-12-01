@@ -8,7 +8,8 @@ import { closeClientBestEffort } from "./cleanup.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { ExplicitStdioTransport } from "./stdioTransport.js";
+import { isAbsolute } from "node:path";
 import {
   ErrorCode,
   McpError,
@@ -219,6 +220,9 @@ function positiveTimeout(value: number | undefined, fallback: number): number {
 export class McpConnectionManager {
   private readonly oauth?: McpConnectionOptions["oauth"];
   private config: McpConfigFile;
+  private readonly executionContexts: NonNullable<
+    McpConnectionOptions["executionContexts"]
+  >;
   private readonly runtimes = new Map<string, McpServerRuntime>();
   private readonly clientIdentity: { name: string; version: string };
   private readonly loginTimeoutMs: number;
@@ -240,6 +244,29 @@ export class McpConnectionManager {
 
   constructor(options: McpConnectionOptions) {
     this.config = validateMcpConfig(options.config);
+    for (const entry of Object.values(this.config.mcpServers ?? {})) {
+      if (
+        entry.transport !== "streamable-http" &&
+        entry.cwd !== undefined &&
+        !isAbsolute(entry.cwd) &&
+        !options.executionContexts
+      )
+        throw new Error(
+          "Public MCP cwd must be absolute; resolve relative configuration paths before construction",
+        );
+    }
+    this.executionContexts = structuredClone(options.executionContexts ?? {});
+    for (const context of Object.values(this.executionContexts)) {
+      if (
+        !isAbsolute(context.cwd) ||
+        Object.values(context.env).some(
+          (value) => typeof value !== "string" || value.includes("\0"),
+        )
+      )
+        throw new Error(
+          "MCP execution context requires absolute cwd and string environment values",
+        );
+    }
     if (options.oauth && !options.oauth.owner.trim())
       throw new Error("MCP OAuth requires an owner");
     this.oauth = options.oauth && {
@@ -430,18 +457,13 @@ export class McpConnectionManager {
               reconnectionDelayGrowFactor: 1,
             },
           })
-        : new StdioClientTransport({
-            command: config.command,
-            ...(config.args ? { args: [...config.args] } : {}),
-            ...(config.env ? { env: { ...config.env } } : {}),
-            stderr: "pipe",
+        : new ExplicitStdioTransport(config.command, [...(config.args ?? [])], {
+            cwd: this.executionContexts[runtime.name]?.cwd ?? config.cwd ?? "/",
+            env: {
+              ...(this.executionContexts[runtime.name]?.env ?? {}),
+              ...config.env,
+            },
           });
-    if (transport instanceof StdioClientTransport)
-      transport.stderr?.on("data", (chunk) => {
-        if (runtime.connectionId === connectionId) {
-          runtime.stderrTail = appendTail(runtime.stderrTail, String(chunk));
-        }
-      });
 
     const client = new Client(this.clientIdentity);
     runtime.client = client;

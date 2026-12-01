@@ -3,6 +3,7 @@ export { validateMcpConfig, isMcpServerEnabled } from "./validation.js";
 export { buildMcpToolName, normalizeMcpNameSegment } from "./toolName.js";
 export type {
   McpConnectionOptions,
+  McpExecutionContext,
   McpConfigFile,
   McpServerConfigEntry,
   McpHttpConfigEntry,

@@ -18,6 +18,7 @@ export interface McpHttpConfigEntry {
 export interface McpStdioConfigEntry {
   readonly tools?: McpToolFilters;
   readonly transport?: "stdio";
+  readonly cwd?: string;
   readonly command: string;
   readonly args?: string[];
   readonly env?: Record<string, string>;
@@ -89,7 +90,14 @@ export interface McpToolResult {
   outcome?: McpCallOutcome;
 }
 
+export interface McpExecutionContext {
+  readonly cwd: string;
+  readonly env: Readonly<Record<string, string>>;
+}
+
 export interface McpConnectionOptions {
+  /** Absolute cwd and complete environment per stdio server; defaults to / and empty env. */
+  executionContexts?: Readonly<Record<string, McpExecutionContext>>;
   oauth?: import("./oauth.js").McpOAuthOptions;
   config: McpConfigFile;
   clientIdentity: { name: string; version: string };
