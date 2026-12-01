@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { ChatTool } from "@propio-ai/providers";
 
 export const MCP_DISCOVERY = "mcp_discover_tools";
-export const discoverySchema: ChatTool = {
+const discoverySchema: ChatTool = {
   type: "function",
   function: {
     name: MCP_DISCOVERY,
