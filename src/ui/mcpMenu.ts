@@ -445,10 +445,7 @@ async function handlePrompts(
     return;
   }
   try {
-    const name: string | undefined = rawName?.startsWith('"')
-      ? JSON.parse(rawName)
-      : rawName;
-    const args: Record<string, string> = json ? JSON.parse(json) : {};
+    const { name, args } = parsePromptArguments(rawName, json);
     const result =
       command === "prompts"
         ? await agent.listMcpPrompts(server)
@@ -461,6 +458,16 @@ async function handlePrompts(
   } catch {
     ui.error("MCP prompt operation unavailable or invalid arguments JSON.");
   }
+}
+
+function parsePromptArguments(
+  rawName: string | undefined,
+  json: string | undefined,
+): { name: string | undefined; args: Record<string, string> } {
+  return {
+    name: rawName?.startsWith('"') ? JSON.parse(rawName) : rawName,
+    args: json ? JSON.parse(json) : {},
+  };
 }
 
 async function handleResources(
