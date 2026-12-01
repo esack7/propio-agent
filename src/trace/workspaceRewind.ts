@@ -29,6 +29,7 @@ interface Checkpoint {
   warnings: string[];
 }
 interface Index {
+  retention?: string;
   failure?: string;
   root: string;
   checkpoints: Checkpoint[];
@@ -76,6 +77,7 @@ export class WorkspaceRewind {
   private inventory = new Set<string>();
   private scope = "";
   private materialBytes = 0;
+  private reclaimedBaseline = false;
   private warnings: string[] = [];
   private activeMaterials = new Set<string>();
   private cache = new Map<string, { stamp: string; state: FileState }>();
@@ -152,8 +154,7 @@ export class WorkspaceRewind {
     const tmp = path.join(this.directory, `${randomUUID()}.tmp`);
     this.collect();
     if (this.materialBytes + this.metadataBudget() > this.limits.bytes) {
-      this.cache.clear();
-      this.collect();
+      this.collect(false);
     }
     while (this.materialBytes + this.metadataBudget() > this.limits.bytes) {
       if (!this.evictOldest()) break;
@@ -193,8 +194,7 @@ export class WorkspaceRewind {
         latest.changes.pop();
         latest.omitted = (latest.omitted ?? 0) + 1;
       } else break;
-      this.cache.clear();
-      this.collect();
+      this.collect(false);
     }
   }
   private material(hash: string): string {
@@ -230,7 +230,7 @@ export class WorkspaceRewind {
         0,
       );
   }
-  private collect(): void {
+  private collect(retainCache = true): void {
     const live = new Set<string>();
     const retain = (state?: FileState) => {
       if (state?.hash) live.add(state.hash);
@@ -241,7 +241,7 @@ export class WorkspaceRewind {
     for (const hash of this.activeMaterials) live.add(hash);
 
     for (const cached of this.cache.values())
-      if (cached.state.stored) retain(cached.state);
+      if (retainCache && cached.state.stored) retain(cached.state);
     this.removeUnreferenced(live);
   }
   private removeUnreferenced(live: Set<string>): void {
@@ -265,15 +265,15 @@ export class WorkspaceRewind {
     const cached = this.cache.get(relative);
     if (cached?.stamp !== stamp) return undefined;
     if (!cached.state.hash) return cached.state;
-    if (!cached.state.stored) {
-      if (!this.baseline && this.makeRoom(Number(stamp.split(":")[0])))
-        return undefined;
-      return cached.state;
-    }
-    return fs.existsSync(this.material(cached.state.hash))
-      ? cached.state
-      : undefined;
+    const stored = fs.existsSync(this.material(cached.state.hash));
+    if (!stored && !this.baseline && this.makeRoom(Number(stamp.split(":")[0])))
+      return undefined;
+    // Digest memoization survives material reclamation. Never reread an
+    // unchanged file unless there is room to actually retain its bytes.
+    cached.state = { ...cached.state, stored };
+    return cached.state;
   }
+
   private captureFile(relative: string): FileState | undefined {
     if (sensitivePath(relative)) return { reason: "sensitive path excluded" };
     try {
@@ -324,7 +324,9 @@ export class WorkspaceRewind {
     );
     if (index < 0) return false;
     this.index.checkpoints.splice(index, 1);
-    this.collect();
+    this.index.retention =
+      "Older rewind checkpoints were removed by retention pressure.";
+    this.collect(false);
     return true;
   }
   private makeRoom(bytes: number): boolean {
@@ -335,13 +337,51 @@ export class WorkspaceRewind {
       this.materialBytes + bytes + Math.max(reserve, this.metadataBudget()) <=
       this.limits.bytes;
     if (fits()) return true;
-    // The digest cache is an optimization, not a retention reference.
-    this.cache.clear();
-    this.collect();
-    while (!fits() && this.evictOldest(false)) {
-      /* reclaim shared material only when unreferenced */
+    // Reclaim speculative cache material once per baseline. Retained
+    // checkpoints (especially the latest editing turn) are never sacrificed
+    // to admit baseline bytes. A failed admission leaves digest memoization
+    // intact and is reported as unavailable coverage if the file changes.
+    if (!this.reclaimedBaseline) {
+      this.reclaimedBaseline = true;
+      this.collect(false);
+      if (!fits()) this.admitByEviction(bytes, reserve);
     }
     return fits();
+  }
+
+  private admitByEviction(bytes: number, reserve: number): void {
+    const candidates = this.index.checkpoints
+      .slice(0, -1)
+      .filter((checkpoint) => !checkpoint.restoring);
+    const removed = new Set<Checkpoint>();
+    for (const candidate of candidates) {
+      removed.add(candidate);
+      const live = new Set(this.activeMaterials);
+      const retain = (state?: FileState) => {
+        if (state?.hash) live.add(state.hash);
+      };
+      for (const state of Object.values(this.baseline ?? {})) retain(state);
+      for (const checkpoint of this.index.checkpoints)
+        if (!removed.has(checkpoint)) this.retainCheckpoint(checkpoint, retain);
+      let retainedBytes = 0;
+      for (const hash of live) {
+        const filename = this.material(hash);
+        if (fs.existsSync(filename))
+          retainedBytes += fs.lstatSync(filename).size;
+      }
+      if (
+        retainedBytes + bytes + Math.max(reserve, this.metadataBudget()) >
+        this.limits.bytes
+      )
+        continue;
+      this.index.checkpoints = this.index.checkpoints.filter(
+        (item) => !removed.has(item),
+      );
+      this.index.retention =
+        "Older rewind checkpoints were removed by retention pressure.";
+      this.collect(false);
+      return;
+    }
   }
 
   private storeFile(
@@ -392,6 +432,7 @@ export class WorkspaceRewind {
   }
   begin(): void {
     this.warnings = [];
+    this.reclaimedBaseline = false;
     this.activeMaterials.clear();
     // Never evict an unfinished restore.
     while (this.index.checkpoints.length >= this.limits.turns) {
@@ -403,6 +444,8 @@ export class WorkspaceRewind {
           "Rewind retention is full of unfinished restores; retry /rewind before capturing another turn",
         );
       this.index.checkpoints.splice(index, 1);
+      this.index.retention =
+        "Older rewind checkpoints were removed by retention pressure.";
     }
     this.baseline = undefined;
     this.collect();
@@ -505,6 +548,7 @@ export class WorkspaceRewind {
         "External editor changes within this window may be included. External writes can race the final digest check and replacement.",
         "INCOMPLETE coverage: ignored and excluded content cannot be restored.",
         ...(this.index.failure ? [this.index.failure] : []),
+        ...(this.index.retention ? [this.index.retention] : []),
         ...(checkpoint.omitted
           ? [
               `INCOMPLETE: ${checkpoint.omitted} paths omitted because the session metadata budget was exhausted; capture a smaller turn.`,

@@ -303,6 +303,51 @@ describe("private workspace rewind", () => {
     store.finish();
     expect(read).toHaveBeenCalledTimes(2);
   });
+  test("over-budget baselines preserve multiple editing checkpoints and reuse digests", () => {
+    write("a", "original");
+    write("z1", "1".repeat(4000));
+    write("z2", "2".repeat(4000));
+    const store = WorkspaceRewind.open({
+      ...options(),
+      limits: { bytes: 10000, file: 5000, turns: 10 },
+    });
+    const read = jest.spyOn(
+      store as unknown as { boundedRead(filename: string): Buffer },
+      "boundedRead",
+    );
+    store.begin();
+    write("a", "second");
+    store.finish();
+    const first = store.preview().id;
+    store.begin();
+    store.checkpoint();
+    store.finish();
+    expect(store.preview().id).toBe(first);
+    expect(read).toHaveBeenCalledTimes(5);
+    store.begin();
+    write("a", "third");
+    store.finish();
+    const second = store.preview().id;
+    store.begin();
+    store.finish();
+    expect(store.preview().id).toBe(second);
+    expect(read).toHaveBeenCalledTimes(7);
+    // Individually admissible files exceed the aggregate budget. Growing the
+    // workspace must read only new bytes, including at tool checkpoints.
+    write("z3", "3".repeat(4000));
+    store.begin();
+    store.checkpoint();
+    store.checkpoint();
+    store.finish();
+    store.begin();
+    store.finish();
+    expect(read).toHaveBeenCalledTimes(8);
+    store.restore(second);
+    expect(fs.readFileSync(path.join(workspace, "a"), "utf8")).toBe("second");
+    expect(store.preview().id).toBe(first);
+    store.restore(first);
+    expect(fs.readFileSync(path.join(workspace, "a"), "utf8")).toBe("original");
+  });
   test("tracked sensitive files and ignored files are never copied", () => {
     execFileSync("git", ["init"], { cwd: workspace, stdio: "ignore" });
     write(".env", "private");
