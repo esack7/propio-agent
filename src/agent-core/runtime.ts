@@ -365,11 +365,13 @@ export class AgentRuntime {
     args: Record<string, unknown>,
     signal?: AbortSignal,
     onOutput?: ToolExecutionContext["onOutput"],
+    admission?: Pick<ToolExecutionContext, "beforeApproval" | "admitted">,
   ): Promise<ToolExecutionResult> {
     try {
       return await this.dependencies.tools.executeWithStatus(name, args, {
         signal,
         onOutput,
+        ...admission,
       });
     } catch (error) {
       this.throwIfAbortCancelled(signal);
@@ -1663,7 +1665,8 @@ export class AgentRuntime {
     }
     this.throwIfAbortCancelled(abortSignal);
     if (denied) return denied;
-    this.toolAdmissions.get(toolCallId)?.admitted();
+    if (!this.dependencies.tools.managesExecutionAdmission)
+      this.toolAdmissions.get(toolCallId)?.admitted();
     // Local tools receive cooperative cancellation; integrations may still run.
     const startedAt = Date.now();
     const output = observeToolOutput(toolCallId, options);
@@ -1675,6 +1678,7 @@ export class AgentRuntime {
           executionArgs,
           abortSignal,
           output.append,
+          this.toolAdmissions.get(toolCallId),
         ),
         abortSignal,
       );
@@ -2216,10 +2220,18 @@ export class AgentRuntime {
     toolCalls: ChatToolCall[] | undefined,
     iterationCount: number,
   ): ChatToolCall[] | undefined {
-    return toolCalls?.map((toolCall, index) => ({
-      ...toolCall,
-      id: toolCall.id || `toolcall_${iterationCount}_${index}`,
-    }));
+    const used = new Set(toolCalls?.map((call) => call.id).filter(Boolean));
+    const seen = new Set<string>();
+    return toolCalls?.map((toolCall, index) => {
+      let id = toolCall.id;
+      if (!id || seen.has(id)) {
+        id = `toolcall_${iterationCount}_${index}`;
+        while (used.has(id)) id += "_";
+        used.add(id);
+      }
+      seen.add(id);
+      return { ...toolCall, id };
+    });
   }
 
   private emitTurnFinishedDiagnostics(

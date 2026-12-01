@@ -1375,6 +1375,13 @@ reading that file would itself need approval. Payloads are capped (400 diff
 lines, 200 lines and 16 KB of output per stream) and say when they were cut;
 the model still receives the tool's full result.
 
+When used by `AgentRuntime`, registry approval participates in the batch barrier:
+questions wait for earlier calls and are presented one at a time. A call waiting
+for registry approval is `awaiting-approval`; interruption records it as not run.
+Executors declaring `managesExecutionAdmission` must honor the execution context's
+`beforeApproval` and `admitted` hooks before asking and dispatching respectively.
+Direct registry callers can omit these hooks.
+
 Registry approval runs before execution, fails closed on exceptions and receives
 a detached copy of arguments. Execution uses the reviewed snapshot, even if the
 caller or approval callback mutates its copy. When approval is configured, arguments

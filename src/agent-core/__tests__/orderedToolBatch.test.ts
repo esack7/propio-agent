@@ -1,3 +1,4 @@
+import "./registryApprovalBatch.test.js";
 import "./orderedBatchRecovery.js";
 import { expect, it } from "@jest/globals";
 import type {

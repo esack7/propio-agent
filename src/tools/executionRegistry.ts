@@ -205,6 +205,8 @@ export class ToolRegistry {
    * @param args - The arguments to pass to the tool
    * @returns Promise resolving to the string result from the tool, or an error message if execution fails
    */
+  readonly managesExecutionAdmission = true;
+
   async executeWithStatus(
     name: string,
     args: Record<string, unknown>,
@@ -238,6 +240,7 @@ export class ToolRegistry {
         context,
       );
       if (blocked) return blocked;
+      context.admitted?.();
       const result = await this.executeAvailable(tool, executionArgs, context);
       return await this.processOutput(name, result);
     } catch (error) {
@@ -276,6 +279,10 @@ export class ToolRegistry {
     context: ToolExecutionContext,
   ): Promise<ToolExecutionResult | undefined> {
     const name = tool.name;
+    if (this.options.approve) {
+      await context.beforeApproval?.();
+      context.signal?.throwIfAborted();
+    }
     if (
       this.options.approve &&
       !(await this.options.approve(

@@ -8,6 +8,10 @@ export interface ToolOutputChunk {
 }
 
 export interface ToolExecutionContext {
+  /** Scheduler barrier before an executor-owned approval question. */
+  readonly beforeApproval?: () => Promise<void>;
+  /** Called after authorization, immediately before implementation dispatch. */
+  readonly admitted?: () => void;
   readonly onOutput?: (chunk: ToolOutputChunk) => void;
   /** Cooperative cancellation. It cannot roll back completed filesystem changes. */
   readonly signal?: AbortSignal;

@@ -85,6 +85,8 @@ export interface AgentPromptTraceMetadata {
 }
 
 export interface AgentToolExecutor {
+  /** Executor honors context approval and admission hooks before dispatch. */
+  readonly managesExecutionAdmission?: boolean;
   getToolMetadata?(
     name: string,
   ):
