@@ -1,3 +1,4 @@
+import { WebFetchTool, type WebFetchOptions } from "./webFetch.js";
 import { isAbsolute } from "node:path";
 import { BashTool } from "./bash.js";
 import { ReadTool } from "./read.js";
@@ -12,6 +13,7 @@ import type { PresentedTool } from "./interface.js";
 import type { ShellExecutor } from "./nodeShell.js";
 
 export interface LocalToolOptions {
+  readonly webFetch?: WebFetchOptions;
   readonly workspaceRoot: string;
   readonly shellExecutor: ShellExecutor;
   /** Optional custom resolution/validation. Must return an absolute path. */
@@ -78,6 +80,7 @@ export function createLocalToolDefinitions(
     { tool: new GrepTool(pathOptions), enabledByDefault: false },
     { tool: new FindTool(pathOptions), enabledByDefault: false },
     { tool: new LsTool(pathOptions), enabledByDefault: false },
+    { tool: new WebFetchTool(options.webFetch), enabledByDefault: true },
   ];
 }
 

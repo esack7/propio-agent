@@ -971,6 +971,7 @@ The agent has a built-in tool registry and an agentic loop: it calls tools, proc
 
 | Tool    | Category   | Default  | Description                     |
 | ------- | ---------- | -------- | ------------------------------- |
+| `web_fetch` | Network | enabled | GET bounded HTTP(S) external content |
 | `read`  | Filesystem | enabled  | Read file contents              |
 | `write` | Filesystem | enabled  | Write content to a file         |
 | `edit`  | Filesystem | enabled  | Replace exact strings in a file |
@@ -2217,3 +2218,11 @@ must upsert by `toolCallId`, keeping exactly one result per call, and render res
 in the originating request's call order. Concurrent batches record raw outcomes in
 completion order, then may replace the same call's result after output processing.
 Completed outcomes are processed in request order even when the batch is interrupted.
+
+Web fetch accepts `{"url":"https://example.org/docs"}`. Network policy applies
+before requests and again for each redirect destination. Responses are labeled
+untrusted external data, limited to 1 MiB, five redirects and 30 seconds including
+approval waits. URL credentials and non-HTTP(S) schemes are refused. No cookies,
+authorization headers or provider credentials are forwarded. Fetch runs exclusively
+and supports turn cancellation. Local API consumers can set `webFetch` limits and
+provide `authorizeRedirect`; redirects without that callback are denied.

@@ -686,6 +686,7 @@ describe("Tool Implementations", () => {
         "grep",
         "find",
         "ls",
+        "web_fetch",
         "skill",
       ]);
     });
@@ -695,7 +696,7 @@ describe("Tool Implementations", () => {
 
       expect(
         registry.getEnabledSchemas().map((tool: any) => tool.function.name),
-      ).toEqual(["read", "write", "edit", "bash", "skill"]);
+      ).toEqual(["read", "write", "edit", "bash", "web_fetch", "skill"]);
     });
 
     it("executes enabled built-ins", async () => {

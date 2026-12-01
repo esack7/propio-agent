@@ -71,10 +71,11 @@ describe("headless local tools", () => {
       "grep",
       "find",
       "ls",
+      "web_fetch",
     ]);
     expect(
       registry.getEnabledSchemas().map((schema) => schema.function.name),
-    ).toEqual(["read", "write", "edit", "bash"]);
+    ).toEqual(["read", "write", "edit", "bash", "web_fetch"]);
     expect(
       await registry.execute("write", {
         path: "notes.txt",
