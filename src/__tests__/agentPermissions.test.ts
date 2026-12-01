@@ -107,14 +107,12 @@ describe("tool permissions in the agent", () => {
   it.each(["initial", "redirect", "noninteractive"])(
     "enforces web destinations through production permissions: %s",
     async (mode) => {
-      const transport = jest
-        .spyOn(globalThis, "fetch")
-        .mockResolvedValue(
-          new Response(null, {
-            status: 302,
-            headers: { location: "https://other.org/next" },
-          }),
-        );
+      const transport = jest.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://other.org/next" },
+        }),
+      );
       const approving = channel((request) =>
         mode === "redirect" && request.args.url === "https://example.org/start"
           ? allowOnce(request)
