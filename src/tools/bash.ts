@@ -14,7 +14,10 @@ import {
 } from "./display.js";
 import { ChatTool } from "@propio-ai/providers";
 
+import type { BackgroundJobs } from "./backgroundJobs.js";
+
 export interface BashToolConfig extends PathToolOptions {
+  readonly backgroundJobs?: () => BackgroundJobs;
   readonly workspaceRoot: string;
   readonly shellExecutor: ShellExecutor;
   readonly defaultTimeoutMs?: number;
@@ -152,6 +155,12 @@ export class BashTool implements PresentedTool {
         parameters: {
           type: "object",
           properties: {
+            background: {
+              type: "boolean",
+              description: "Start a session-owned background job",
+            },
+            job_id: { type: "string" },
+            action: { type: "string", enum: ["status", "stop"] },
             command: {
               type: "string",
               description: "The shell command to execute",
@@ -173,7 +182,10 @@ export class BashTool implements PresentedTool {
               default: this.defaultTimeoutMs,
             },
           },
-          required: ["command"],
+          anyOf: [
+            { required: ["command"] },
+            { required: ["job_id", "action"] },
+          ],
         },
       },
     };
@@ -184,7 +196,40 @@ export class BashTool implements PresentedTool {
     context: ToolExecutionContext = {},
   ): Promise<ToolExecutionResult> {
     context.signal?.throwIfAborted();
+    const jobs = this.config.backgroundJobs?.();
+    if (args.job_id !== undefined) {
+      if (!jobs)
+        throw new Error(
+          "Background jobs are unavailable; configure a session job owner",
+        );
+      return {
+        status: "success",
+        content:
+          args.action === "stop"
+            ? await jobs.stop(String(args.job_id))
+            : jobs.inspect(String(args.job_id)),
+      };
+    }
     const command = args.command as string;
+    if (args.background === true) {
+      if (!jobs)
+        throw new Error(
+          "Background jobs are unavailable; configure a session job owner",
+        );
+      const id = jobs.start(
+        {
+          command,
+          cwd: this.config.resolvePath(args.cwd ?? this.config.workspaceRoot),
+          env: args.env as Record<string, string> | undefined,
+          timeout: args.timeout as number | undefined,
+        },
+        context.signal,
+      );
+      return {
+        status: "success",
+        content: JSON.stringify({ job_id: id, state: "running" }),
+      };
+    }
     const executionOptions = this.resolveExecutionOptions(args);
 
     context.signal?.throwIfAborted();

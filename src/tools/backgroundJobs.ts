@@ -1,0 +1,151 @@
+import { randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import {
+  trackShellProcessGroup,
+  type ShellProcessGroup,
+} from "./processGroups.js";
+
+interface Job {
+  id: string;
+  settled: boolean;
+  output: Buffer;
+  droppedBytes: number;
+  state: "running" | "exited" | "stopped" | "timed_out";
+  exitCode: number | null;
+  group: ShellProcessGroup;
+  done: Promise<void>;
+}
+
+/** Live handles only: never reconstruct process ownership from persisted PIDs. */
+export class BackgroundJobs {
+  private readonly jobs = new Map<string, Job>();
+  private closed = false;
+
+  start(
+    options: {
+      command: string;
+      cwd: string;
+      env?: Record<string, string>;
+      timeout?: number;
+    },
+    signal?: AbortSignal,
+  ): string {
+    signal?.throwIfAborted();
+    if (this.closed) throw new Error("Background job owner is closed");
+    if (
+      options.timeout !== undefined &&
+      (!Number.isFinite(options.timeout) ||
+        options.timeout <= 0 ||
+        options.timeout > 2147483647)
+    )
+      throw new Error(
+        "Background timeout must be positive and at most 2147483647 ms",
+      );
+    if (this.runningCount >= 4)
+      throw new Error(
+        "At most four background jobs may run per session; stop a job first",
+      );
+    const child = spawn("/bin/sh", ["-c", options.command], {
+      cwd: options.cwd,
+      env: { ...process.env, ...options.env },
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const group = trackShellProcessGroup(child);
+    const id = randomUUID();
+    let finish!: () => void;
+    const job: Job = {
+      id,
+      settled: false,
+      output: Buffer.alloc(0),
+      droppedBytes: 0,
+      state: "running",
+      exitCode: null,
+      group,
+      done: new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    };
+    this.jobs.set(id, job);
+    const append = (chunk: Buffer) => {
+      const combined = Buffer.concat([job.output, chunk]);
+      const excess = Math.max(0, combined.length - 1024 * 1024);
+      job.droppedBytes += excess;
+      job.output = Buffer.from(combined.subarray(excess));
+    };
+    child.stdout.on("data", append);
+    child.stderr.on("data", append);
+    const timer =
+      options.timeout === undefined
+        ? undefined
+        : setTimeout(() => {
+            job.state = "timed_out";
+            group.terminate();
+          }, options.timeout);
+    const ended = async (code: number | null) => {
+      clearTimeout(timer);
+      job.exitCode = code;
+      // Clean up descendants even when the direct shell has already exited.
+      group.terminate();
+      await group.gone;
+      if (job.state === "running") job.state = "exited";
+      job.settled = true;
+      finish();
+    };
+    child.once("exit", (code) => {
+      void ended(code);
+    });
+    child.once("error", (error) => {
+      append(Buffer.from(error.message));
+      void ended(null);
+    });
+    // No asynchronous gap between launch and returning the addressable handle.
+    if (signal?.aborted) {
+      job.state = "stopped";
+      group.terminate();
+      signal.throwIfAborted();
+    }
+    return id;
+  }
+
+  get runningCount(): number {
+    return [...this.jobs.values()].filter((job) => !job.settled).length;
+  }
+
+  inspect(id: string): string {
+    const job = this.require(id);
+    return JSON.stringify({
+      job_id: id,
+      state: job.state,
+      exit_code: job.exitCode,
+      dropped_bytes: job.droppedBytes,
+      output:
+        (job.droppedBytes ? "[older output truncated]\n" : "") +
+        job.output.toString("utf8"),
+    });
+  }
+
+  async stop(id: string): Promise<string> {
+    const job = this.require(id);
+    if (job.state === "running") {
+      job.state = "stopped";
+      job.group.terminate();
+    }
+    await job.done;
+    return this.inspect(id);
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    await Promise.all([...this.jobs.keys()].map((id) => this.stop(id)));
+  }
+
+  private require(id: string): Job {
+    const job = this.jobs.get(id);
+    if (!job)
+      throw new Error(
+        "Background job unavailable in this session (handles do not survive restart)",
+      );
+    return job;
+  }
+}

@@ -1,3 +1,4 @@
+import { BackgroundJobs } from "./tools/backgroundJobs.js";
 import type { QuestionChannel } from "./tools/question.js";
 import { SessionTaskList } from "./sessions/taskList.js";
 import { settingsProvenance } from "./config/settingsProvenance.js";
@@ -528,6 +529,7 @@ export class Agent {
     readonly homeDir: string;
     readonly roots?: ConfigurationSnapshot["skillRoots"];
   };
+  private backgroundJobs = new BackgroundJobs();
   private readonly sessionId: string;
   private questionChannel?: QuestionChannel;
   setQuestionChannel(channel: QuestionChannel): void {
@@ -693,6 +695,7 @@ export class Agent {
       },
       workspaceRoot: options.configurationSnapshot?.workspace ?? process.cwd(),
       shellExecutor: executeHostShell,
+      backgroundJobs: () => this.backgroundJobs,
       outputInlineLimit: this.runtimeConfig.toolOutputInlineLimit,
       shell: {
         defaultTimeoutMs: this.runtimeConfig.bashDefaultTimeoutMs,
@@ -900,13 +903,20 @@ export class Agent {
   }
 
   // Called through the CLI adapter interface.
-  async importSessionWithWriter(json: string): Promise<void> {
+  async importSessionWithWriter(
+    json: string,
+    confirm?: (message: string) => Promise<boolean>,
+  ): Promise<void> {
     if (!this.configuredSessionsDir) {
+      const saved = parseSession(json);
+      this.assertSessionAccount(saved.metadata.accountId);
+      restoreConversationState(saved);
+      await this.confirmBackgroundShutdown(confirm);
       this.importSession(json);
       return;
     }
     const saved = parseSession(json);
-    return this.importParsedSessionWithWriter(saved, json);
+    return this.importParsedSessionWithWriter(saved, json, confirm);
   }
 
   private normalizeSavedSessionIdentity(
@@ -928,6 +938,7 @@ export class Agent {
   private async importParsedSessionWithWriter(
     saved: ReturnType<typeof parseSession>,
     json: string,
+    confirm?: (message: string) => Promise<boolean>,
   ): Promise<void> {
     const sessionsDir = this.configuredSessionsDir;
     if (!sessionsDir) {
@@ -942,6 +953,9 @@ export class Agent {
     if (incoming === this.sessionId) {
       json = this.newestRecoveryCheckpoint(json);
       this.assertProtocolCheckpoint(parseSession(json), this.durableEvents);
+      this.assertSessionAccount(parseSession(json).metadata.accountId);
+      restoreConversationState(parseSession(json));
+      await this.confirmBackgroundShutdown(confirm);
       this.importSession(json);
       this.reconcileCheckpointEvents(parseSession(json), this.durableEvents);
       return;
@@ -953,6 +967,9 @@ export class Agent {
       );
       json = this.newestRecoveryCheckpoint(json);
       this.assertProtocolCheckpoint(parseSession(json), events);
+      this.assertSessionAccount(parseSession(json).metadata.accountId);
+      restoreConversationState(parseSession(json));
+      await this.confirmBackgroundShutdown(confirm);
       this.importSession(json);
       this.reconcileCheckpointEvents(parseSession(json), events);
       await this.releaseSessionWriter?.();
@@ -1039,7 +1056,27 @@ export class Agent {
     }
   }
 
+  private async confirmBackgroundShutdown(
+    confirm?: (message: string) => Promise<boolean>,
+  ): Promise<void> {
+    if (!this.backgroundJobs.runningCount) return;
+    if (!confirm)
+      throw new Error(
+        "Background jobs are running. Supply a session-switch confirmation callback or stop each job before retrying.",
+      );
+    if (
+      !(await confirm(
+        "Stop outgoing background jobs and load this session? [y/N] ",
+      ))
+    )
+      throw new Error(
+        "Load cancelled; active session and background jobs preserved",
+      );
+    await this.backgroundJobs.close();
+  }
+
   async close(): Promise<void> {
+    await this.backgroundJobs.close();
     this.activeTraceRun?.close?.();
     this.activeTraceRun = undefined;
     try {
@@ -3478,6 +3515,11 @@ export class Agent {
 
   importSession(json: string): void {
     const persisted = parseSession(json);
+    if (this.backgroundJobs.runningCount)
+      throw new Error(
+        "Stop background jobs before loading a session; use bash action stop with each job_id, then retry",
+      );
+    this.backgroundJobs = new BackgroundJobs();
     this.checkpointCoverageWarning = undefined;
     this.assertSessionAccount(persisted.metadata.accountId);
     const state = restoreConversationState(persisted);
