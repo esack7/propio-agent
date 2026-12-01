@@ -87,6 +87,8 @@
     "examples/context-consumer.mjs",
     "examples/skills-consumer.mjs",
     "examples/mcp-consumer.mjs",
+    "examples/mcp-workflow-consumer.mjs",
+    "docs/configuration-consumers.md",
     "bin/propio.cjs",
     "bin/propio-sandbox",
     "docker-compose.yml",
