@@ -282,3 +282,68 @@ export function answerApprovalsThrough<TEvent>(
     open.clear();
   };
 }
+
+/** Borrow the terminal for a question; closing its prompt only withdraws that question. */
+export function answerQuestionsThrough<TEvent>(
+  session: AgentSession<TEvent>,
+  io: Pick<
+    import("../ui/approvalPrompt.js").ApprovalPromptIo,
+    "show" | "readLine"
+  >,
+  ui: Pick<TerminalUi, "hideRunningToolCall">,
+  typing: () => { suspend(): void; resume(): void } | null,
+): () => void {
+  let toolCallId: string | undefined;
+  const stopTracking = session.subscribe((event) => {
+    const tool = event as Partial<AgentVisibilityEvent>;
+    if (tool.type === "tool_started" && tool.toolName === "ask_operator")
+      toolCallId = tool.toolCallId;
+  });
+  const open = new Map<string, AbortController>();
+  const unsubscribe = session.subscribeProtocol(({ event }) => {
+    if (event.type === "question_resolved") {
+      open.get(event.requestId)?.abort();
+      open.delete(event.requestId);
+    }
+    if (event.type !== "question_requested") return;
+    const { id, question } = event.request;
+    const controller = new AbortController();
+    open.set(id, controller);
+    void (async () => {
+      const active = typing();
+      let restore: (() => void) | undefined;
+      let answer: string | null = null;
+      try {
+        active?.suspend();
+        restore = ui.hideRunningToolCall(toolCallId);
+        io.show([`Question ${visibleText(id)}: ${visibleText(question)}`]);
+        answer = await io.readLine("Answer: ", controller.signal);
+      } catch {
+        // A broken terminal must not leave the tool waiting or end the CLI.
+      } finally {
+        restore?.();
+        active?.resume();
+      }
+      if (controller.signal.aborted) return;
+      if (answer === null) session.withdrawQuestion(id);
+      else {
+        const result = session.dispatch({
+          type: "answer_question",
+          commandId: randomUUID(),
+          requestId: id,
+          answer,
+        });
+        if (!result.accepted) session.withdrawQuestion(id);
+      }
+    })();
+  });
+  return () => {
+    unsubscribe();
+    stopTracking();
+    for (const [id, controller] of open) {
+      controller.abort();
+      session.withdrawQuestion(id);
+    }
+    open.clear();
+  };
+}

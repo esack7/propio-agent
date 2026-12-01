@@ -1,3 +1,4 @@
+import type { QuestionChannel } from "./question.js";
 import type { SessionTaskList } from "../sessions/taskList.js";
 import { ToolRegistry } from "./registry.js";
 import { createBuiltinToolManifest } from "./manifest.js";
@@ -8,6 +9,7 @@ export function createDefaultToolRegistry(
   options: LocalToolOptions & {
     readonly skillToolInvoker?: SkillToolInvoker;
     readonly taskList?: SessionTaskList;
+    readonly questionChannel?: () => QuestionChannel | undefined;
   },
 ): ToolRegistry {
   const registry = new ToolRegistry();

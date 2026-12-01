@@ -67,6 +67,7 @@ import { createShellRunOptionsFromRuntimeConfig } from "./tools/runShellCommand.
 import { exitAfterShellCleanup } from "./cli/exit.js";
 import {
   answerApprovalsThrough,
+  answerQuestionsThrough,
   borrowingKeyboard,
   createCliTurnSession,
   type CliTurnSession,
@@ -436,6 +437,16 @@ export function createTerminalReplay(
       },
       {
         onEvent: ({ event }) => {
+          if (event.type === "question_requested")
+            ui.subtle(
+              `Recorded question: ${visibleText(event.request.question)}`,
+            );
+          if (event.type === "question_resolved")
+            ui.subtle(
+              event.resolution === "withdrawn"
+                ? "Recorded question withdrawn"
+                : `Recorded answer: ${visibleText(event.answer ?? "")}`,
+            );
           if (event.type === "approval_requested")
             for (const line of formatApprovalRequest(event.request))
               ui.subtle(line);
@@ -1221,6 +1232,7 @@ export async function runInteractiveSession(
     visibilityState.getSnapshot(),
   );
   agent.setApprovalChannel(turnSession.session.approvalChannel, "application");
+  agent.setQuestionChannel(turnSession.session.questionChannel);
   const approvalPrompt = createApprovalPromptChannel(
     createTerminalApprovalIo(ui, inputStream),
     {
@@ -1231,6 +1243,12 @@ export async function runInteractiveSession(
   );
   let activeTurnInput: TurnInput | null = null;
   let restoredInput = "";
+  answerQuestionsThrough(
+    turnSession.session,
+    createTerminalApprovalIo(ui, inputStream),
+    ui,
+    () => activeTurnInput,
+  );
   answerApprovalsThrough(
     turnSession.session,
     borrowingKeyboard(approvalPrompt, () => activeTurnInput),

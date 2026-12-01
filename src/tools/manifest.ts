@@ -1,3 +1,4 @@
+import { createQuestionTool, type QuestionChannel } from "./question.js";
 import { SessionTaskList } from "../sessions/taskList.js";
 import { createTaskTools } from "./tasks.js";
 import { createLocalToolDefinitions } from "./localTools.js";
@@ -13,6 +14,7 @@ export interface BuiltinToolDefinition {
 export interface BuiltinToolManifestOptions extends LocalToolOptions {
   readonly skillToolInvoker: SkillToolInvoker;
   readonly taskList?: SessionTaskList;
+  readonly questionChannel?: () => QuestionChannel | undefined;
 }
 
 export function createBuiltinToolManifest(
@@ -20,6 +22,10 @@ export function createBuiltinToolManifest(
 ): ReadonlyArray<BuiltinToolDefinition> {
   return [
     ...createLocalToolDefinitions(options),
+    {
+      tool: createQuestionTool(options.questionChannel ?? (() => undefined)),
+      enabledByDefault: true,
+    },
     ...createTaskTools(options.taskList ?? new SessionTaskList()).map(
       (tool) => ({ tool, enabledByDefault: true }),
     ),

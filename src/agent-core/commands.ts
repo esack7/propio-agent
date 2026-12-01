@@ -8,6 +8,12 @@ import type { ApprovalAnswer } from "../policy/index.js";
  */
 export type SessionCommand =
   | {
+      readonly type: "answer_question";
+      readonly commandId: string;
+      readonly requestId: string;
+      readonly answer: string;
+    }
+  | {
       readonly type: "submit";
       readonly commandId: string;
       readonly text: string;
@@ -35,6 +41,7 @@ export type CommandRejection =
   | "no_turn"
   /** An answer for a request that is not waiting. */
   | "unknown_approval"
+  | "unknown_question"
   /** The value is not a command. */
   | "invalid";
 
@@ -123,6 +130,12 @@ const COMMAND_SHAPES: Readonly<Record<SessionCommand["type"], Shape>> = {
   },
   guide: { type: isText, commandId: isNonEmptyText, text: isNonEmptyText },
   interrupt: { type: isText, commandId: isNonEmptyText },
+  answer_question: {
+    type: isText,
+    commandId: isNonEmptyText,
+    requestId: isNonEmptyText,
+    answer: isText,
+  },
   answer_approval: {
     type: isText,
     commandId: isNonEmptyText,

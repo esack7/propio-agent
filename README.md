@@ -575,6 +575,7 @@ in `ask`:
 | `bash`                                                   | asks     |
 | `web_fetch`                                              | asks     |
 | `task_list`                                              | runs     |
+| `ask_operator`                                           | runs     |
 | `task_create`, `task_update`                             | asks     |
 | any MCP tool, and any tool that declares no capabilities | asks     |
 
@@ -988,21 +989,35 @@ starts with an empty list. `/clear` empties the task list too. Switching account
 with a new conversation clears tasks; transferring the transcript keeps them. Task changes run in order and do not launch child agents.
 These tools are enabled by default and follow normal tool permissions.
 
+`ask_operator` accepts `{"question":"Which environment should I use?"}`.
+Interactive CLI users type an answer at the question prompt. Ctrl+C or Ctrl+D
+withdraws the question and continues the turn; Escape interrupts the turn.
+Answers are tool data
+and never grant permissions. Noninteractive CLI runs return `unavailable` immediately.
+Headless hosts provide `session.questionChannel` to `createQuestionTool` (or the
+registry factory's `questionChannel` callback), listen for `question_requested`,
+and dispatch `{type:"answer_question", commandId:"answer-1", requestId:request.id,
+answer:"staging"}`. Route commands to the owning session; generated request IDs
+reject foreign, stale and duplicate answers. Only one question waits at a time.
+Interrupting or stopping the session withdraws it. Replay shows recorded questions
+and answers without opening an answer prompt.
+
 ### Built-in tools
 
-| Tool          | Category   | Default  | Description                          |
-| ------------- | ---------- | -------- | ------------------------------------ |
-| `task_create` | Session    | enabled  | Create a pending conversation task   |
-| `task_list`   | Session    | enabled  | List conversation tasks              |
-| `task_update` | Session    | enabled  | Update task status by stable ID      |
-| `web_fetch`   | Network    | enabled  | GET bounded HTTP(S) external content |
-| `read`        | Filesystem | enabled  | Read file contents                   |
-| `write`       | Filesystem | enabled  | Write content to a file              |
-| `edit`        | Filesystem | enabled  | Replace exact strings in a file      |
-| `bash`        | Execution  | enabled  | Execute shell commands ⚠️            |
-| `grep`        | Search     | disabled | Search file contents                 |
-| `find`        | Search     | disabled | Find files by glob pattern           |
-| `ls`          | Filesystem | disabled | List directory contents              |
+| Tool           | Category   | Default  | Description                          |
+| -------------- | ---------- | -------- | ------------------------------------ |
+| `ask_operator` | Session    | enabled  | Ask the operator a question          |
+| `task_create`  | Session    | enabled  | Create a pending conversation task   |
+| `task_list`    | Session    | enabled  | List conversation tasks              |
+| `task_update`  | Session    | enabled  | Update task status by stable ID      |
+| `web_fetch`    | Network    | enabled  | GET bounded HTTP(S) external content |
+| `read`         | Filesystem | enabled  | Read file contents                   |
+| `write`        | Filesystem | enabled  | Write content to a file              |
+| `edit`         | Filesystem | enabled  | Replace exact strings in a file      |
+| `bash`         | Execution  | enabled  | Execute shell commands ⚠️            |
+| `grep`         | Search     | disabled | Search file contents                 |
+| `find`         | Search     | disabled | Find files by glob pattern           |
+| `ls`           | Filesystem | disabled | List directory contents              |
 
 `grep`, `find`, and `ls` are **disabled by default**. `bash` is enabled by default because it is part of the core tool surface, but it can execute arbitrary commands, so use it carefully. Enable or disable tools at runtime with `/tools`, or programmatically:
 
@@ -1843,12 +1858,13 @@ const parsed = parseSessionCommand(JSON.parse(body)); // validate what arrives
 if (parsed.ok) reply(session.dispatch(parsed.command));
 ```
 
-| Command                              | Effect                                         | Refused when                                    |
-| ------------------------------------ | ---------------------------------------------- | ----------------------------------------------- |
-| `submit` (`text`, optional `images`) | Starts a turn                                  | A turn is running (`turn_running`)              |
-| `guide` (`text`)                     | Queues guidance for the running turn           | No turn is running (`no_turn`)                  |
-| `interrupt`                          | Stops the running turn, keeping completed work | No turn is running (`no_turn`)                  |
-| `answer_approval` (`answer`)         | Answers a waiting approval request             | No such request is waiting (`unknown_approval`) |
+| Command                                   | Effect                                           | Refused when                                     |
+| ----------------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| `submit` (`text`, optional `images`)      | Starts a turn                                    | A turn is running (`turn_running`)               |
+| `guide` (`text`)                          | Queues guidance for the running turn             | No turn is running (`no_turn`)                   |
+| `interrupt`                               | Stops the running turn, keeping completed work   | No turn is running (`no_turn`)                   |
+| `answer_approval` (`answer`)              | Answers a waiting approval request               | No such request is waiting (`unknown_approval`)  |
+| `answer_question` (`requestId`, `answer`) | Answers a waiting operator question as tool data | No such question is waiting (`unknown_question`) |
 
 - Every command carries a `commandId` chosen by the sender. `dispatch` returns
   at once with `{ commandId, accepted }` and, when refused, a `code` and

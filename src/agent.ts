@@ -1,3 +1,4 @@
+import type { QuestionChannel } from "./tools/question.js";
 import { SessionTaskList } from "./sessions/taskList.js";
 import { settingsProvenance } from "./config/settingsProvenance.js";
 import {
@@ -528,6 +529,11 @@ export class Agent {
     readonly roots?: ConfigurationSnapshot["skillRoots"];
   };
   private readonly sessionId: string;
+  private questionChannel?: QuestionChannel;
+  setQuestionChannel(channel: QuestionChannel): void {
+    this.questionChannel = channel;
+  }
+
   private readonly taskList = new SessionTaskList();
   private readonly appliedConfigurationSnapshot?: ConfigurationSnapshot;
   private readonly runtimeConfig: RuntimeConfig;
@@ -667,6 +673,7 @@ export class Agent {
     });
     this.toolRegistry = createDefaultToolRegistry({
       taskList: this.taskList,
+      questionChannel: () => this.questionChannel,
       webFetch: {
         authorizeRedirect: async (url, context) => {
           const decision = await this.toolPermissions.authorize({

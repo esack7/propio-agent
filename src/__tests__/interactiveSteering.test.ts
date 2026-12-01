@@ -14,15 +14,20 @@ import type { Agent } from "../agent.js";
 import { formatOperatorGuidance } from "../agent-core/runtime.js";
 import {
   answerApprovalsThrough,
+  answerQuestionsThrough,
   borrowingKeyboard,
   createCliTurnSession,
 } from "../cli/turnSession.js";
 import { runInteractiveTurn } from "../index.js";
 import { createAbortStateController } from "../ui/abortState.js";
-import { createApprovalPromptChannel } from "../ui/approvalPrompt.js";
+import {
+  createTerminalApprovalIo,
+  createApprovalPromptChannel,
+} from "../ui/approvalPrompt.js";
 import { createPlainSubmission } from "../ui/input/promptSubmission.js";
 import type { PromptComposer } from "../ui/promptComposer.js";
 import { TerminalUi } from "../ui/terminal.js";
+import type { ReplUiStore } from "../ui/replUi.js";
 import type { TurnInput } from "../ui/turnInput.js";
 import {
   createTtyInputStream,
@@ -396,4 +401,106 @@ describe("an approval question while a line is being typed", () => {
     ]);
     expect(terminal.restored).toEqual([]);
   });
+});
+
+describe("operator questions in the interactive CLI", () => {
+  let sessionsDir: string;
+  beforeEach(() => {
+    sessionsDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "propio-question-cli-"),
+    );
+  });
+  afterEach(() => {
+    fs.rmSync(sessionsDir, { recursive: true, force: true });
+  });
+  function questionTerminal() {
+    const provider = scripted([
+      { call: ["ask_operator", { question: "Which environment?" }] },
+      { say: "Answered." },
+      { say: "Next message accepted." },
+    ]);
+    const agent = createTestAgent(provider, { sessionsDir });
+    const terminal = createTerminal(agent);
+    agent.setQuestionChannel(terminal.turnSession.session.questionChannel);
+    const io = createTerminalApprovalIo(
+      terminal.ui,
+      terminal.input as unknown as NodeJS.ReadStream,
+    );
+    return { provider, terminal, io };
+  }
+
+  it("returns the typed answer as tool data and preserves a guidance draft", async () => {
+    const { provider, terminal, io } = questionTerminal();
+    const hide = jest.spyOn(terminal.ui, "hideRunningToolCall");
+    answerQuestionsThrough(
+      terminal.turnSession.session,
+      io,
+      terminal.ui,
+      terminal.activeTurnInput,
+    );
+    const turn = terminal.run("Ask me");
+    terminal.type("draft");
+    await until(() => terminal.screen().includes("Answer: "));
+    expect(hide).toHaveBeenCalledWith("call-1");
+    const store = (terminal.ui as unknown as { retainedStore: ReplUiStore })
+      .retainedStore;
+    expect(store.getState().toolCallDisplays.get("call-1")?.hidden).toBe(true);
+    terminal.type("staging");
+    terminal.press("return");
+    await expect(turn).resolves.toBeNull();
+    expect(
+      provider.requests[1]?.messages.some((message) =>
+        message.toolResults?.some((result) =>
+          result.content.includes('"status":"answered"'),
+        ),
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(provider.requests[1]?.messages)).toContain("staging");
+    expect(terminal.restored).toContain("draft");
+    expect(terminal.input.listenerCount("keypress")).toBe(0);
+    terminal.ui.cleanup();
+  });
+
+  it.each(["c", "d", "read failure", "show failure", "escape"])(
+    "releases the keyboard on %s and accepts the next message",
+    async (action) => {
+      const { terminal, io } = questionTerminal();
+      const resolutions: string[] = [];
+      terminal.turnSession.session.subscribeProtocol(({ event }) => {
+        if (event.type === "question_resolved")
+          resolutions.push(event.resolution);
+      });
+      if (action === "read failure")
+        io.readLine = async () => {
+          throw new Error("broken input");
+        };
+      if (action === "show failure")
+        io.show = () => {
+          throw new Error("broken output");
+        };
+      answerQuestionsThrough(
+        terminal.turnSession.session,
+        io,
+        terminal.ui,
+        terminal.activeTurnInput,
+      );
+      const turn = terminal.run("Ask me");
+      if (!["read failure", "show failure"].includes(action)) {
+        await until(() => terminal.screen().includes("Answer: "));
+        if (action === "escape") terminal.press("escape");
+        else
+          terminal.input.emit("keypress", undefined, {
+            name: action,
+            ctrl: true,
+            meta: false,
+          });
+      }
+      await expect(turn).resolves.toBeNull();
+      expect(resolutions).toEqual(["withdrawn"]);
+      expect(terminal.input.listenerCount("keypress")).toBe(0);
+      expect(terminal.abortState.shouldExit()).toBe(false);
+      await expect(terminal.run("Next message")).resolves.toBeNull();
+      terminal.ui.cleanup();
+    },
+  );
 });

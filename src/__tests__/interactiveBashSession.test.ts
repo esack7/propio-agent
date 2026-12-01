@@ -117,6 +117,7 @@ function createMockAgent() {
     takeRecoveredGuidance: () => [],
     listUserInvocableSkills: () => [],
     setApprovalChannel: jest.fn(),
+    setQuestionChannel: jest.fn(),
     getConversationState: () => ({
       preamble: [],
       turns: [],
