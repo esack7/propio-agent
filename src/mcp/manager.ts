@@ -270,6 +270,12 @@ export class McpManager extends McpConnectionManager {
       );
     if (this.sourceRecords[args[0]]?.scope !== "project")
       return super.loginServer(...args);
+    return this.loginProjectServer(...args);
+  }
+
+  private async loginProjectServer(
+    ...args: Parameters<McpConnectionManager["loginServer"]>
+  ): Promise<McpServerSummary> {
     const controller = new AbortController();
     const controllers =
       this.projectLogins.get(args[0]) ?? new Set<AbortController>();
