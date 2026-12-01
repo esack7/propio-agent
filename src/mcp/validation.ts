@@ -2,6 +2,7 @@ import { normalizeMcpNameSegment } from "./toolName.js";
 import type {
   McpConfigFile,
   McpServerConfigEntry,
+  McpStdioConfigEntry,
   McpToolFilters,
 } from "./types.js";
 
@@ -105,7 +106,7 @@ function validateMcpServerTransport(
 function validateMcpServerFields(
   serverName: string,
   rawEntry: Record<string, unknown>,
-): asserts rawEntry is Record<string, unknown> & McpServerConfigEntry {
+): asserts rawEntry is Record<string, unknown> & McpStdioConfigEntry {
   if (!isNonEmptyString(rawEntry.command)) {
     throw new Error(
       `MCP server "${serverName}" must define a non-empty "command"`,

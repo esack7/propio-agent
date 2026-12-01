@@ -24,6 +24,7 @@ export function isMcpLoginActive(): boolean {
 }
 
 interface McpManagerOptions {
+  workspace?: string;
   openBrowser?: (url: string) => Promise<void>;
   credentialStore?: McpCredentialStore;
   loginTimeoutMs?: number;
@@ -50,7 +51,7 @@ export class McpManager extends McpConnectionManager {
       executionContexts: loadMcpExecutionContexts(
         config,
         configPath,
-        process.cwd(),
+        options.workspace ?? process.cwd(),
       ),
       oauth: {
         owner: "local",

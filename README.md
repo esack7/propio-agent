@@ -1247,7 +1247,9 @@ import { McpConnectionManager } from "@propio-ai/agent/mcp";
 const mcp = new McpConnectionManager({
   config: { mcpServers: { example: { command: "my-mcp-server", args: [] } } },
   clientIdentity: { name: "my-application", version: "1.0.0" },
-  executionContexts: { example: { cwd: "/work/project", env: { PATH: "/usr/bin:/bin" } } },
+  executionContexts: {
+    example: { cwd: "/work/project", env: { PATH: "/usr/bin:/bin" } },
+  },
   connectTimeoutMs: 10_000,
   callTimeoutMs: 60_000,
   cleanupTimeoutMs: 500,

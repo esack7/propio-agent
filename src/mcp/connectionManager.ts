@@ -244,12 +244,12 @@ export class McpConnectionManager {
 
   constructor(options: McpConnectionOptions) {
     this.config = validateMcpConfig(options.config);
-    for (const entry of Object.values(this.config.mcpServers ?? {})) {
+    for (const [name, entry] of Object.entries(this.config.mcpServers ?? {})) {
       if (
         entry.transport !== "streamable-http" &&
         entry.cwd !== undefined &&
         !isAbsolute(entry.cwd) &&
-        !options.executionContexts
+        !options.executionContexts?.[name]
       )
         throw new Error(
           "Public MCP cwd must be absolute; resolve relative configuration paths before construction",

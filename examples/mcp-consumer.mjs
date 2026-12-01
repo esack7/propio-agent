@@ -4,6 +4,11 @@ import { McpConnectionManager } from "@propio-ai/agent/mcp";
 const [command, ...args] = process.argv.slice(2);
 const manager = new McpConnectionManager({
   config: { mcpServers: command ? { supplied: { command, args } } : {} },
+  executionContexts: command
+    ? {
+        supplied: { cwd: process.cwd(), env: { PATH: process.env.PATH ?? "" } },
+      }
+    : {},
   clientIdentity: { name: "mcp-catalog-consumer", version: "1.0.0" },
   connectTimeoutMs: 10_000,
 });

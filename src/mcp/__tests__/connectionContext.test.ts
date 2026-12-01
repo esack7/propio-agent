@@ -98,12 +98,43 @@ it("launches simultaneous public children with isolated cwd and environment", as
       const observed = JSON.parse(result.content);
       const name = index === 0 ? "first" : "second";
       expect(observed.cwd).toBe(fs.realpathSync(path.join(root, name)));
+      // macOS may inject this OS-owned variable even with an explicit spawn env.
+      delete observed.env.__CF_USER_TEXT_ENCODING;
       expect(observed.env).toEqual({ SENTINEL: name, OVERRIDE: name });
     }
     expect(process.cwd()).toBe(hostCwd);
     expect(process.env).toEqual(hostEnv);
   } finally {
     await Promise.all(managers.map((manager) => manager.close()));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("rejects sandbox roots outside existing mounts without exposing environment values", () => {
+  const previous = process.env.IS_SANDBOX;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-outside-"));
+  process.env.IS_SANDBOX = "true";
+  try {
+    expect(() =>
+      loadMcpExecutionContexts(
+        {
+          mcpServers: {
+            server: {
+              command: "unused",
+              cwd: root,
+              env: { SECRET: "credential-sentinel" },
+            },
+          },
+        },
+        path.join(root, "mcp.json"),
+        root,
+      ),
+    ).toThrow(
+      'MCP server "server" field "cwd" is unavailable or outside supported mounts; use an existing container-visible directory',
+    );
+  } finally {
+    if (previous === undefined) delete process.env.IS_SANDBOX;
+    else process.env.IS_SANDBOX = previous;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
