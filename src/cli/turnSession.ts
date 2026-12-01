@@ -125,10 +125,8 @@ export function createCliTurnSession(
     session,
     approvalChannel: {
       request(request, signal) {
-        if (!session.running) {
-          const eventLog = agent.getSessionEventLog?.();
-          session.setEventLog(eventLog);
-        }
+        if (!session.running && agent.getSessionEventLog)
+          session.setEventLog(agent.getSessionEventLog());
         return session.approvalChannel.request(request, signal);
       },
     },
@@ -140,8 +138,10 @@ export function createCliTurnSession(
     },
     async runTurn(submission, abortSignal) {
       if (abortSignal.aborted) throw new Error("Request cancelled");
-      const eventLog = agent.getSessionEventLog?.();
-      session.setEventLog(eventLog);
+      // Hosts without a dynamic log getter retain the explicitly supplied log.
+      // A getter returning undefined deliberately detaches the previous session.
+      if (agent.getSessionEventLog)
+        session.setEventLog(agent.getSessionEventLog());
       const commandId = randomUUID();
       const ended = new Promise<"completed" | "cancelled" | "failed">(
         (resolve) => {
