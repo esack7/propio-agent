@@ -1110,22 +1110,7 @@ export class Agent {
     const preview = store.preview();
     if (preview.id !== id)
       throw new Error("Stale rewind preview; preview again");
-    await this.toolPermissions.refresh();
-    for (const filename of preview.paths) {
-      const decision = await this.toolPermissions.authorize({
-        name: "write",
-        approvalChannel: confirmation,
-        args: { path: filename },
-        metadata: {
-          capabilities: ["workspace_write"],
-          readOnly: false,
-          concurrencySafe: false,
-        },
-        sessionId: this.sessionId,
-      });
-      if (!decision.allowed)
-        throw new Error(`Rewind permission denied: ${filename}`);
-    }
+    await this.authorizeRewind(preview.paths, confirmation);
     if (this.backgroundJobs.runningCount)
       throw new Error("Stop tracked background jobs before /rewind");
     let paths: string[];
@@ -1149,6 +1134,28 @@ export class Agent {
     );
     this.writeSessionRecoveryCheckpoint();
     return paths;
+  }
+
+  private async authorizeRewind(
+    paths: string[],
+    confirmation?: ApprovalChannel,
+  ): Promise<void> {
+    await this.toolPermissions.refresh();
+    for (const filename of paths) {
+      const decision = await this.toolPermissions.authorize({
+        name: "write",
+        approvalChannel: confirmation,
+        args: { path: filename },
+        metadata: {
+          capabilities: ["workspace_write"],
+          readOnly: false,
+          concurrencySafe: false,
+        },
+        sessionId: this.sessionId,
+      });
+      if (!decision.allowed)
+        throw new Error(`Rewind permission denied: ${filename}`);
+    }
   }
 
   private async confirmBackgroundShutdown(

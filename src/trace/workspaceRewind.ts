@@ -188,6 +188,9 @@ export class WorkspaceRewind {
     for (const hash of this.activeMaterials) live.add(hash);
     for (const cached of this.cache.values())
       if (cached.state.stored) retain(cached.state);
+    this.removeUnreferenced(live);
+  }
+  private removeUnreferenced(live: Set<string>): void {
     for (const name of fs.readdirSync(this.directory))
       if (/^[a-f0-9]{64}$/.test(name) && !live.has(name)) {
         this.materialBytes -= fs.lstatSync(this.material(name)).size;
@@ -358,35 +361,8 @@ export class WorkspaceRewind {
       ...Object.keys(this.baseline),
       ...Object.keys(after),
     ])) {
-      let before = this.baseline[relative];
-      let final: FileState | undefined = after[relative];
-      if (
-        !before &&
-        (this.inventory.has(relative) ||
-          baselineScope !== this.scope ||
-          relative
-            .split(path.sep)
-            .some((part) =>
-              [".git", "node_modules", "dist", "coverage"].includes(part),
-            ))
-      )
-        before = {
-          reason: "baseline absence unproven; listing coverage changed",
-        };
-      if (!final) final = this.captureFile(relative);
-      const changed =
-        before?.hash !== final?.hash ||
-        before?.stamp !== final?.stamp ||
-        before?.reason !== final?.reason;
-      if (changed) {
-        if (before?.hash && before.stored === false)
-          before = {
-            ...before,
-            reason:
-              "session storage budget exhausted; before-image unavailable",
-          };
-        changes.push({ path: relative, before, after: final });
-      }
+      const change = this.captureChange(relative, after, baselineScope);
+      if (change) changes.push(change);
     }
 
     this.index.checkpoints.push({
@@ -401,6 +377,41 @@ export class WorkspaceRewind {
     this.activeMaterials.clear();
     this.save();
     this.collect();
+  }
+  private absenceUnproven(relative: string, baselineScope: string): boolean {
+    return (
+      this.inventory.has(relative) ||
+      baselineScope !== this.scope ||
+      relative
+        .split(path.sep)
+        .some((part) =>
+          [".git", "node_modules", "dist", "coverage"].includes(part),
+        )
+    );
+  }
+  private captureChange(
+    relative: string,
+    after: Snapshot,
+    baselineScope: string,
+  ): Change | undefined {
+    let before = this.baseline![relative];
+    const final = after[relative] ?? this.captureFile(relative);
+    if (!before && this.absenceUnproven(relative, baselineScope))
+      before = {
+        reason: "baseline absence unproven; listing coverage changed",
+      };
+    if (
+      before?.hash === final?.hash &&
+      before?.stamp === final?.stamp &&
+      before?.reason === final?.reason
+    )
+      return undefined;
+    if (before?.hash && before.stored === false)
+      before = {
+        ...before,
+        reason: "session storage budget exhausted; before-image unavailable",
+      };
+    return { path: relative, before, after: final };
   }
   preview(): { id: string; lines: string[]; paths: string[] } {
     const checkpoint = [...this.index.checkpoints]
@@ -497,9 +508,7 @@ export class WorkspaceRewind {
       fs.unlinkSync(filename);
     }
   }
-  restore(id: string, beforeMutation?: () => void): string[] {
-    const checkpoint = this.index.checkpoints.find((item) => item.id === id);
-    if (!checkpoint) throw new Error("Stale rewind preview; preview again");
+  private reconcileRestore(checkpoint: Checkpoint): void {
     if (checkpoint.restoring) {
       for (const change of checkpoint.changes.filter(pendingChange)) {
         if (
@@ -509,6 +518,21 @@ export class WorkspaceRewind {
           change.done = true;
       }
     }
+  }
+  private assertCompleteRestore(
+    checkpoint: Checkpoint,
+    completed: string[],
+  ): void {
+    const skipped = checkpoint.changes.filter((change) => incomplete(change));
+    if (skipped.length)
+      throw new Error(
+        `Rewind partial. Completed paths: ${JSON.stringify(completed)}. Skipped paths: ${skipped.map((change) => change.path).join(", ")}; incomplete capture cannot be restored.`,
+      );
+  }
+  restore(id: string, beforeMutation?: () => void): string[] {
+    const checkpoint = this.index.checkpoints.find((item) => item.id === id);
+    if (!checkpoint) throw new Error("Stale rewind preview; preview again");
+    this.reconcileRestore(checkpoint);
     const pending = checkpoint.changes.filter(pendingChange);
     for (const change of pending) this.validate(change);
     checkpoint.restoring = true;
@@ -529,11 +553,7 @@ export class WorkspaceRewind {
         `Rewind stopped: ${String(error)}. Completed paths: ${JSON.stringify(completed)}. Retry /rewind after resolving the conflict.`,
       );
     }
-    const skipped = checkpoint.changes.filter((change) => incomplete(change));
-    if (skipped.length)
-      throw new Error(
-        `Rewind partial. Completed paths: ${JSON.stringify(completed)}. Skipped paths: ${skipped.map((change) => change.path).join(", ")}; incomplete capture cannot be restored.`,
-      );
+    this.assertCompleteRestore(checkpoint, completed);
     this.index.checkpoints = this.index.checkpoints.filter(
       (item) => item !== checkpoint,
     );
