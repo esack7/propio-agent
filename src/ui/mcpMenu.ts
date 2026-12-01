@@ -78,6 +78,8 @@ function renderDetail(
   ui.info(
     `State: ${detail.enabled ? "enabled" : "disabled"} / ${detail.status}`,
   );
+  if (detail.origins?.length)
+    ui.info(`Sources: ${detail.origins.join(" → ")} (last wins)`);
   if (detail.transport === "streamable-http")
     ui.info(`Endpoint: ${detail.url}`);
   else {

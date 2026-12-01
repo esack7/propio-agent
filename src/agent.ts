@@ -729,6 +729,10 @@ export class Agent {
     this.mcpManager = new McpManager({
       ...Agent.buildMcpManagerOptions(Agent.resolveMcpOptions(options)),
       workspace: this.skillContext.cwd,
+      sourceRecords:
+        options.mcpConfig || options.mcpConfigPath
+          ? undefined
+          : options.configurationSnapshot?.mcp?.records,
     });
     this.summaryManager = new SummaryManager();
     this.summaryPolicy = {

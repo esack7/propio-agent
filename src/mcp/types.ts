@@ -48,6 +48,7 @@ export interface McpServerSummary {
 }
 
 export interface McpServerDetail {
+  readonly origins?: readonly string[];
   readonly name: string;
   readonly enabled: boolean;
   readonly status: McpServerStatus;

@@ -220,7 +220,8 @@ function settings(
   const source =
     input?.source ?? (project ? "project settings" : "user settings");
   const root = record(input === undefined ? {} : input.data, source, "/");
-  if (project) known(root, ["runtime", "permissions", "skills"], source, "/");
+  if (project)
+    known(root, ["runtime", "permissions", "skills", "mcp"], source, "/");
   const permissions = permissionSettings(root.permissions, source, project);
   const roots = skillSettings(root.skills, source);
   return {

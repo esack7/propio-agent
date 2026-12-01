@@ -1,3 +1,4 @@
+import { resolveProjectMcp, type McpSourceRecord } from "./projectMcp.js";
 import { loadMcpExecutionContexts } from "../mcp/executionContext.js";
 import {
   defaultUserSkillRoot,
@@ -189,7 +190,11 @@ export function loadConfigurationSnapshot(
   options: SourceOptions &
     Pick<ConfigurationInputs, "environment" | "cli" | "application">,
 ): ReturnType<typeof resolveProjectConfig> & {
-  readonly mcp?: Readonly<{ configPath: string; config: McpConfigFile }>;
+  readonly mcp?: Readonly<{
+    configPath: string;
+    config: McpConfigFile;
+    records: Record<string, McpSourceRecord>;
+  }>;
   readonly skillRoots: readonly Readonly<
     Omit<ReturnType<typeof skillRoots>[number], "origin"> & {
       readonly origin: Readonly<
@@ -221,14 +226,34 @@ export function loadConfigurationSnapshot(
   );
   return Object.freeze({
     ...snapshot,
-    ...(options.userMcpPath === undefined
+    ...(options.userMcpPath === undefined && input.project === undefined
       ? {}
       : {
           mcp: Object.freeze({
-            configPath: path.resolve(input.workspace, options.userMcpPath),
-            config: readMcpSnapshot(
-              path.resolve(input.workspace, options.userMcpPath),
+            configPath: path.resolve(
               input.workspace,
+              options.userMcpPath ??
+                path.join(input.home, ".propio", "mcp.json"),
+            ),
+            ...freezeMcp(
+              resolveProjectMcp({
+                project: input.project,
+                user: readMcpSnapshot(
+                  path.resolve(
+                    input.workspace,
+                    options.userMcpPath ??
+                      path.join(input.home, ".propio", "mcp.json"),
+                  ),
+                  input.workspace,
+                ),
+                userPath: path.resolve(
+                  input.workspace,
+                  options.userMcpPath ??
+                    path.join(input.home, ".propio", "mcp.json"),
+                ),
+                workspace: input.workspace,
+                home: input.home,
+              }),
             ),
           }),
         }),
