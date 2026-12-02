@@ -25,6 +25,7 @@ if (
       "--runInBand",
       "src/mcp/__tests__/connectionContext.test.ts",
       "src/mcp/__tests__/cleanup.test.ts",
+      "src/mcp/__tests__/remoteBoundary.test.ts",
       "src/mcp/__tests__/maturityWorkflow.test.ts",
     ],
     { stdio: "inherit" },

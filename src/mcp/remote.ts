@@ -1,5 +1,7 @@
-import { McpConnectionManager as ConnectionManager } from "./connectionManager.js";
-import type { McpConnectionOptions } from "./types.js";
+import {
+  McpConnectionManager as ConnectionManager,
+  type McpConnectionOptions,
+} from "@propio-ai/mcp";
 
 /** Remote-only production entry. Local stdio remains a CLI/host responsibility. */
 export class McpConnectionManager extends ConnectionManager {
@@ -15,4 +17,4 @@ export class McpConnectionManager extends ConnectionManager {
     super(options);
   }
 }
-export * from "./index.js";
+export * from "@propio-ai/mcp";

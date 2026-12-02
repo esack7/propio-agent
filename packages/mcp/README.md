@@ -32,6 +32,14 @@ are unsupported. Stdio requires a host adapter overriding the protected transpor
 factory. The CLI compatibility manager supplies that adapter and explicit cwd/env.
 The portable package never imports process launchers or the SDK package.
 
+In a source checkout, run `npm ci` after adding this workspace so npm installs
+the `@propio-ai/mcp` workspace link, then build in the root's dependency order.
+The historic `src/mcp/remote` entry forwards directly to this package; the
+historic MCP root retains the local stdio adapter for CLI compatibility.
+`npm run verify:primitive-packages -- mcp-package mcp-contracts` exercises the
+packed remote package and the separate local adapter, including a regression
+that refuses to load stdio through the remote compatibility entry.
+
 `protocol/` is the maintained portable runtime and declaration closure from
 @modelcontextprotocol/sdk 1.29.0, under PROTOCOL-LICENSE. The custom RemoteClient
 owns client negotiation and supported methods. Protocol framing, OAuth and HTTP/SSE
