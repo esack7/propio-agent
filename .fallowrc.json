@@ -20,7 +20,7 @@
     "src/tools/localOptions.ts",
     "src/tools/searchDisplay.ts"
   ],
-  "ignorePatterns": ["packages/agent/package.json"],
+  "ignorePatterns": ["packages/agent/package.json", "packages/mcp/protocol/**"],
   "ignoreDependencies": ["@propio-ai/mcp-remote-candidate"],
   "audit": {
     "healthBaseline": "docs/leaf-health-baseline.json"

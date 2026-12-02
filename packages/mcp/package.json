@@ -1,0 +1,90 @@
+{
+  "name": "@propio-ai/mcp",
+  "version": "2.0.0",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist",
+    "protocol",
+    "LICENSE",
+    "PROTOCOL-LICENSE",
+    "README.md",
+    "protocol-source.json"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./index": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./connectionManager": {
+      "types": "./dist/connectionManager.d.ts",
+      "import": "./dist/connectionManager.js"
+    },
+    "./remoteClient": {
+      "types": "./dist/remoteClient.d.ts",
+      "import": "./dist/remoteClient.js"
+    },
+    "./catalog": {
+      "types": "./dist/catalog.d.ts",
+      "import": "./dist/catalog.js"
+    },
+    "./cleanup": {
+      "types": "./dist/cleanup.d.ts",
+      "import": "./dist/cleanup.js"
+    },
+    "./content": {
+      "types": "./dist/content.d.ts",
+      "import": "./dist/content.js"
+    },
+    "./internalTypes": {
+      "types": "./dist/internalTypes.d.ts",
+      "import": "./dist/internalTypes.js"
+    },
+    "./oauth": {
+      "types": "./dist/oauth.d.ts",
+      "import": "./dist/oauth.js"
+    },
+    "./prompts": {
+      "types": "./dist/prompts.d.ts",
+      "import": "./dist/prompts.js"
+    },
+    "./resources": {
+      "types": "./dist/resources.d.ts",
+      "import": "./dist/resources.js"
+    },
+    "./toolName": {
+      "types": "./dist/toolName.d.ts",
+      "import": "./dist/toolName.js"
+    },
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js"
+    },
+    "./validation": {
+      "types": "./dist/validation.d.ts",
+      "import": "./dist/validation.js"
+    },
+    "./deferredSchemas": {
+      "types": "./dist/deferredSchemas.d.ts",
+      "import": "./dist/deferredSchemas.js"
+    }
+  },
+  "dependencies": {
+    "@propio-ai/tools": "2.0.0",
+    "eventsource-parser": "3.0.8",
+    "pkce-challenge": "5.0.1",
+    "zod": "4.4.3",
+    "zod-to-json-schema": "3.25.2",
+    "@propio-ai/providers": "0.9.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

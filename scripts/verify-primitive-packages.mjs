@@ -14,6 +14,26 @@ import { fileURLToPath } from "node:url";
 
 if (
   JSON.stringify(process.argv.slice(2)) ===
+  JSON.stringify(["mcp-package", "mcp-contracts"])
+) {
+  await import("./verify-mcp-feasibility.mjs");
+  execFileSync(
+    process.execPath,
+    [
+      "--experimental-vm-modules",
+      "node_modules/jest/bin/jest.js",
+      "--runInBand",
+      "src/mcp/__tests__/connectionContext.test.ts",
+      "src/mcp/__tests__/cleanup.test.ts",
+      "src/mcp/__tests__/maturityWorkflow.test.ts",
+    ],
+    { stdio: "inherit" },
+  );
+  process.exit(0);
+}
+
+if (
+  JSON.stringify(process.argv.slice(2)) ===
   JSON.stringify(["tool-packages", "tool-split"])
 ) {
   await import("./verify-tool-packages.mjs");
@@ -129,6 +149,7 @@ try {
     "context",
     "tools",
     "tools-local",
+    "mcp",
   ].map((name) => {
     const [artifact] = JSON.parse(
       run([

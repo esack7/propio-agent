@@ -1,0 +1,39 @@
+# @propio-ai/mcp
+
+Remote MCP catalogs, OAuth, discovery, deferred schema selection and typed results.
+Requires Node 22. Version 2.0.0 uses exact initial sibling versions; incompatible
+public API changes require a major version. Independent production adoption is pending.
+
+```js
+import { McpConnectionManager } from "@propio-ai/mcp";
+const manager = new McpConnectionManager({
+  config: {
+    mcpServers: {
+      docs: { transport: "streamable-http", url: "https://example.com/mcp" },
+    },
+  },
+  clientIdentity: { name: "my-app", version: "1.0.0" },
+});
+try {
+  await manager.initialize();
+  console.log(manager.listTools());
+} finally {
+  await manager.close();
+}
+```
+
+Construction performs no application I/O. Each manager owns catalogs and selections;
+OAuth requires an explicit owner, credential store and interaction. Calls support
+cancellation and deadlines without replay. See the repository MCP API documentation
+for resource/prompt authorization, output bounds and grant revision semantics.
+Deferred selection is exported from `@propio-ai/mcp/deferredSchemas`.
+Only manifest-listed entries are public; protocol internals and dist deep imports
+are unsupported. Stdio requires a host adapter overriding the protected transport
+factory. The CLI compatibility manager supplies that adapter and explicit cwd/env.
+The portable package never imports process launchers or the SDK package.
+
+`protocol/` is the maintained portable runtime and declaration closure from
+@modelcontextprotocol/sdk 1.29.0, under PROTOCOL-LICENSE. The custom RemoteClient
+owns client negotiation and supported methods. Protocol framing, OAuth and HTTP/SSE
+are retained upstream modules. Update this closure deliberately and rerun packed
+OAuth, cancellation, capability and owner regression tests before upgrading it.
