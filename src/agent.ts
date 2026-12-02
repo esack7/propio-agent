@@ -2386,16 +2386,10 @@ export class Agent {
   ): Promise<string> {
     const userSource = (options?.source ?? "user") === "user";
     const operationId = userSource ? randomUUID() : undefined;
-    const ownTrace =
-      userSource && !this.activeTraceRun
-        ? this.tryStartTraceRun(randomUUID())
-        : undefined;
-    if (operationId)
-      this.recordSkillOperation(
-        operationId,
-        "skill_invocation_started",
-        invocation.invocationId,
-      );
+    const ownTrace = this.startForkedSkillOperation(
+      operationId,
+      invocation.invocationId,
+    );
     let outcome = "failed";
     try {
       const result = await this.executeForkedSkill(
@@ -2415,17 +2409,47 @@ export class Agent {
         this.contextManager.insertExternalContext(delivered, undefined);
       return delivered;
     } finally {
-      if (operationId)
-        this.recordSkillOperation(
-          operationId,
-          `skill_invocation_${options?.signal?.aborted ? "cancelled" : outcome}`,
-          invocation.invocationId,
-        );
-      if (ownTrace) {
-        this.closeTraceRun(ownTrace);
-        this.lastTraceRunId = ownTrace.recorder.identity.runId;
-        this.activeTraceRun = undefined;
-      }
+      this.finishForkedSkillOperation(
+        operationId,
+        invocation.invocationId,
+        options?.signal?.aborted ? "cancelled" : outcome,
+        ownTrace,
+      );
+    }
+  }
+
+  private startForkedSkillOperation(
+    operationId: string | undefined,
+    invocationId: string,
+  ): AgentTraceRun | undefined {
+    if (!operationId) return undefined;
+    const ownTrace = !this.activeTraceRun
+      ? this.tryStartTraceRun(randomUUID())
+      : undefined;
+    this.recordSkillOperation(
+      operationId,
+      "skill_invocation_started",
+      invocationId,
+    );
+    return ownTrace;
+  }
+
+  private finishForkedSkillOperation(
+    operationId: string | undefined,
+    invocationId: string,
+    outcome: string,
+    ownTrace: AgentTraceRun | undefined,
+  ): void {
+    if (operationId)
+      this.recordSkillOperation(
+        operationId,
+        `skill_invocation_${outcome}`,
+        invocationId,
+      );
+    if (ownTrace) {
+      this.closeTraceRun(ownTrace);
+      this.lastTraceRunId = ownTrace.recorder.identity.runId;
+      this.activeTraceRun = undefined;
     }
   }
 
