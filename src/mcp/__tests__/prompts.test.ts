@@ -390,7 +390,7 @@ test.each([
     );
     try {
       await agent.initialize();
-      const { parseSession } = await import("../../context/persistence.js");
+      const { parseSession } = await import("../../application/persistence.js");
       const grants = parseSession(agent.exportSession()).metadata.sessionGrants;
       const allowed = mode === "allow" || mode === "ask";
       expect((await agent.listMcpPrompts("test")).status).toBe(

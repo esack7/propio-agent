@@ -1,16 +1,16 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ContextManager } from "../../context/contextManager.js";
+import { ContextManager } from "../../application/contextManager.js";
 import type { ConversationRecoveryChange } from "../../context/conversationManager.js";
 import {
   serializeSession,
   type SessionMetadata,
-} from "../../context/persistence.js";
+} from "../../application/persistence.js";
 import {
   DEFAULT_BUDGET_POLICY,
   DEFAULT_SUMMARY_POLICY,
-} from "../../context/types.js";
+} from "../../application/types.js";
 import {
   appendRecoveryJournal,
   readRecoveryJournal,

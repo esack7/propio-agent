@@ -1,9 +1,10 @@
+import { randomUUID } from "node:crypto";
 import {
   ConversationManager,
   type BuildPromptPlanOptions,
-} from "./conversationManager.js";
+} from "../context/conversationManager.js";
 import type { ConversationState } from "./types.js";
-import type { InvokedSkillRecord } from "../skills/types.js";
+import type { InvokedSkillRecord } from "./invocationState.js";
 import { cloneInvokedSkillRecord } from "../skills/shared.js";
 import { renderInvokedSkillBlock } from "./invokedSkillRenderer.js";
 import {
@@ -17,7 +18,13 @@ export class ContextManager extends ConversationManager {
   private invokedSkills: InvokedSkillRecord[] = [];
 
   recordInvokedSkill(record: InvokedSkillRecord): void {
-    this.invokedSkills.push(cloneInvokedSkillRecord(record));
+    this.invokedSkills.push(
+      cloneInvokedSkillRecord({
+        ...record,
+        invocationId: record.invocationId ?? randomUUID(),
+        invocationStateVersion: 1,
+      }),
+    );
   }
 
   getInvokedSkillCount(): number {

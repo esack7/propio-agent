@@ -1,5 +1,5 @@
 import type { Agent } from "../agent.js";
-import type { ConversationState } from "../context/types.js";
+import type { ConversationState } from "../application/types.js";
 import { handleInteractiveSubmission } from "../index.js";
 import { PASTE_THRESHOLD } from "../ui/input/constants.js";
 import { expandPastedRefs } from "../ui/input/expandSubmit.js";

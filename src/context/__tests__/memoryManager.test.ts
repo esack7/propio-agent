@@ -14,7 +14,7 @@ import type {
   PinnedMemoryRecord,
   PinFactInput,
   UpdateMemoryInput,
-} from "../types.js";
+} from "../../application/types.js";
 
 const userSource = { origin: "user" as const };
 

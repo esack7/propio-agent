@@ -23,7 +23,7 @@ import { createMockTool } from "./testHelpers.js";
 import { ToolRegistry } from "../tools/registry.js";
 import { createPlainSubmission } from "../ui/input/promptSubmission.js";
 import { createTempDirTracker } from "./tempDirs.js";
-import type { TurnEntry } from "../context/types.js";
+import type { TurnEntry } from "../application/types.js";
 
 describe("agent modes", () => {
   const { makeTempDir, cleanupTempDirs } = createTempDirTracker();

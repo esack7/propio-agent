@@ -1,4 +1,4 @@
-import type { InvokedSkillRecord } from "../skills/types.js";
+import type { InvokedSkillRecord } from "./invocationState.js";
 
 function compact(text: string | undefined): string {
   return text ? text.replace(/\s+/g, " ").trim() : "";

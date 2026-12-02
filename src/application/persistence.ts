@@ -1,3 +1,4 @@
+import { createTraceRevisionId } from "../trace/revisions.js";
 import { parseSessionTasks, type SessionTask } from "../sessions/taskList.js";
 import {
   SessionParseError,
@@ -14,8 +15,8 @@ import {
   type PersistedTurnRecord,
   type PersistedArtifactRecord,
   type PersistedPinnedMemoryRecord,
-} from "./codec.js";
-export { SessionParseError } from "./codec.js";
+} from "../context/codec.js";
+export { SessionParseError } from "../context/codec.js";
 import {
   ConversationState,
   RollingSummaryRecord,
@@ -23,7 +24,7 @@ import {
   SummaryPolicy,
 } from "./types.js";
 import type { SkillInvocationScope } from "../skills/types.js";
-import type { InvokedSkillRecord } from "../skills/types.js";
+import type { InvokedSkillRecord } from "./invocationState.js";
 import type { AgentMode } from "../modes/types.js";
 
 // ---------------------------------------------------------------------------
@@ -85,6 +86,7 @@ export interface PersistedSkillInvocationScope {
 }
 
 export interface PersistedInvokedSkillRecord {
+  readonly invocationStateVersion?: 1;
   readonly invocationId?: string;
   readonly name: string;
   readonly source: InvokedSkillRecord["source"];
@@ -165,6 +167,7 @@ function persistInvokedSkill(
   record: InvokedSkillRecord,
 ): PersistedInvokedSkillRecord {
   const result: Record<string, unknown> = {
+    invocationStateVersion: 1,
     name: record.name,
     source: record.source,
     skillRoot: record.skillRoot,
@@ -220,6 +223,12 @@ function validateSkillScope(scope: unknown, label: string): void {
 
 function validateInvokedSkillRecord(record: unknown, label: string): void {
   assertObject(record, label);
+  if (
+    record.invocationStateVersion !== undefined &&
+    record.invocationStateVersion !== 1
+  ) {
+    throw new SessionParseError("Unsupported invocation state version");
+  }
   assertString(record.name, `${label}.name`);
   assertString(record.source, `${label}.source`);
   assertString(record.skillRoot, `${label}.skillRoot`);
@@ -437,9 +446,13 @@ function restoreSkillScope(
 
 function restoreInvokedSkill(
   record: PersistedInvokedSkillRecord,
+  index: number,
 ): InvokedSkillRecord {
   return {
-    ...(record.invocationId ? { invocationId: record.invocationId } : {}),
+    invocationStateVersion: 1,
+    invocationId:
+      record.invocationId ??
+      createTraceRevisionId({ legacyInvocation: record, index }),
     name: record.name,
     source: record.source,
     skillRoot: record.skillRoot,
@@ -447,7 +460,14 @@ function restoreInvokedSkill(
     ...(record.arguments ? { arguments: record.arguments } : {}),
     content: record.content,
     invokedAt: record.invokedAt,
-    scope: restoreSkillScope(record.scope),
+    scope: restoreSkillScope({
+      ...record.scope,
+      allowedTools:
+        record.invocationStateVersion === undefined &&
+        record.scope.allowedTools?.length === 0
+          ? undefined
+          : record.scope.allowedTools,
+    }),
   };
 }
 

@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { jest } from "@jest/globals";
 import {
   ConversationManager,
@@ -10,12 +12,12 @@ import {
   type TokenEstimator,
   type ConversationState,
 } from "../index.js";
-import { ContextManager } from "../contextManager.js";
+import { ContextManager } from "../../application/contextManager.js";
 import {
   serializeSession,
   parseSession,
   restoreConversationState,
-} from "../persistence.js";
+} from "../../application/persistence.js";
 import {
   buildPopulatedManager,
   TEST_METADATA,
@@ -24,6 +26,15 @@ import {
 import { legacySessionFixture } from "./fixtures/legacySessions.js";
 
 describe("reusable context boundary", () => {
+  it("keeps every production context module independent of application skill records", () => {
+    const root = path.resolve("src/context");
+    for (const name of fs
+      .readdirSync(root)
+      .filter((name) => name.endsWith(".ts"))) {
+      const source = fs.readFileSync(path.join(root, name), "utf8");
+      expect(source).not.toMatch(/from\s+["'][^"']*(?:skills|application)\//);
+    }
+  });
   it("serializes omitted pinned memory from JavaScript consumers as an empty list", () => {
     const state = {
       preamble: [],

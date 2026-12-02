@@ -11,7 +11,7 @@ import {
   DEFAULT_SUMMARY_POLICY,
   TurnRecord,
   TurnEntry,
-} from "../types.js";
+} from "../../application/types.js";
 import { LLMProvider } from "@propio-ai/providers";
 import { ChatRequest, ChatStreamEvent } from "@propio-ai/providers";
 import { createTraceRevisionId } from "../../trace/revisions.js";

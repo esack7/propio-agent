@@ -7,7 +7,7 @@ import type {
   ToolInvocationRecord,
   TurnEntry,
   TurnRecord,
-} from "../../context/types.js";
+} from "../../application/types.js";
 import type { PromptPlanSnapshot } from "../../agent.js";
 import type { ChatMessage } from "@propio-ai/providers";
 import {

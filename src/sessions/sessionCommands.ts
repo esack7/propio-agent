@@ -1,4 +1,4 @@
-import { ConversationState } from "../context/types.js";
+import { ConversationState } from "../application/types.js";
 import {
   writeSnapshot,
   clearRecoveryCheckpoint,

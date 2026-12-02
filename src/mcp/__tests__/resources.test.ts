@@ -322,7 +322,7 @@ test.each([false, true])(
   "Agent retains inserted resource context with recording failure=%s",
   async (failRecording) => {
     const { createTestAgent } = await import("../../__tests__/testHelpers.js");
-    const { parseSession } = await import("../../context/persistence.js");
+    const { parseSession } = await import("../../application/persistence.js");
     const { readRecoveryJournal } =
       await import("../../sessions/recoveryJournal.js");
     const directory = mkdtempSync(path.join(root, "agent-"));
