@@ -1,5 +1,6 @@
 import { createConsumerFixture } from "./consumer-fixture.mjs";
 import assert from "node:assert/strict";
+import ts from "typescript";
 import { execFileSync } from "node:child_process";
 import {
   mkdtempSync,
@@ -40,29 +41,115 @@ function run(command, args, cwd = root) {
     stdio: "pipe",
   });
 }
-function assertPackageDependencies(name, dependencies) {
-  const allowed = new Set(["@propio-ai/providers"]);
-  if (name === "context") allowed.add("@propio-ai/trace");
+// Providers is independently released; no leaf may import another leaf.
+const allowedPackages = {
+  policy: new Set(),
+  skills: new Set(),
+  trace: new Set(["@propio-ai/providers"]),
+  context: new Set(["@propio-ai/providers"]),
+};
+function assertPackageDependencies(name, dependencies = {}) {
   for (const dependency of Object.keys(dependencies)) {
-    if (dependency.startsWith("@propio-ai/")) assert(allowed.has(dependency));
+    assertAllowedPackage(name, dependency, "manifest");
   }
 }
+function assertAllowedPackage(name, specifier, location) {
+  if (!specifier.startsWith("@propio-ai/")) return;
+  const packageName = specifier.split("/").slice(0, 2).join("/");
+  assert(
+    allowedPackages[name].has(packageName),
+    `${name}: ${location} imports forbidden package ${specifier}`,
+  );
+}
+function assertImport(name, specifier, filename, packageRoot) {
+  assertAllowedPackage(name, specifier, filename);
+  if (!specifier.startsWith(".")) return;
+  const resolved = path.resolve(path.dirname(filename), specifier);
+  const relative = path.relative(packageRoot, resolved);
+  assert(
+    relative !== ".." &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative),
+    `${filename} crosses package boundary: ${specifier}`,
+  );
+}
+function assertSourceGraph(name, directory, packageRoot) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const filename = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      assertSourceGraph(name, filename, packageRoot);
+    } else if (/\.(?:ts|js)$/.test(entry.name)) {
+      const source = ts.createSourceFile(
+        filename,
+        readFileSync(filename, "utf8"),
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      function visit(node) {
+        let specifier;
+        if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+          specifier = node.moduleSpecifier;
+        } else if (
+          ts.isImportTypeNode(node) &&
+          ts.isLiteralTypeNode(node.argument)
+        ) {
+          specifier = node.argument.literal;
+        } else if (
+          ts.isCallExpression(node) &&
+          (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+            (ts.isIdentifier(node.expression) &&
+              node.expression.text === "require"))
+        ) {
+          specifier = node.arguments[0];
+          assert(
+            specifier && ts.isStringLiteralLike(specifier),
+            `${filename}: nonliteral module import cannot be checked`,
+          );
+        } else if (ts.isExternalModuleReference(node)) {
+          specifier = node.expression;
+        }
+        if (specifier && ts.isStringLiteralLike(specifier)) {
+          assertImport(name, specifier.text, filename, packageRoot);
+        }
+        ts.forEachChild(node, visit);
+      }
+      visit(source);
+    }
+  }
+}
+
+function assertGraphRegressions() {
+  const directory = mkdtempSync(path.join(temporary, "graph-"));
+  const filename = path.join(directory, "fixture.d.ts");
+  for (const source of [
+    'import type { TraceSink } from "@propio-ai/trace";',
+    'export { value } from "@propio-ai/policy";',
+    'const value = import("@propio-ai/skills");',
+    'type Value = import("@propio-ai/trace").TraceSink;',
+    'import "../outside.js";',
+  ]) {
+    writeFileSync(filename, source);
+    assert.throws(() => assertSourceGraph("context", directory, directory));
+  }
+  writeFileSync(
+    filename,
+    'import type { ChatMessage } from "@propio-ai/providers";',
+  );
+  assertSourceGraph("context", directory, directory);
+  assert.throws(() => assertSourceGraph("policy", directory, directory));
+}
+
 try {
+  assertGraphRegressions();
   run("npm", ["run", "build"]);
   const artifacts = names.map((name) => {
     const manifest = JSON.parse(
       readFileSync(path.join(root, "packages", name, "package.json")),
     );
     assertPackageDependencies(name, manifest.dependencies);
-    for (const file of readdirSync(path.join(root, "packages", name, "src"))) {
-      const source = readFileSync(
-        path.join(root, "packages", name, "src", file),
-        "utf8",
-      );
-      assert(
-        !/['"]\.\.\//.test(source),
-        `${name}/${file} crosses package boundary`,
-      );
+    const packageRoot = path.join(root, "packages", name);
+    for (const directory of ["src", "dist"]) {
+      assertSourceGraph(name, path.join(packageRoot, directory), packageRoot);
     }
     const [packed] = JSON.parse(
       run("npm", [

@@ -8,7 +8,7 @@ import type {
   ChatRequest,
   ChatStreamEvent,
 } from "@propio-ai/providers";
-import { createTraceRevisionId } from "@propio-ai/trace/revisions";
+import { createHash } from "node:crypto";
 import {
   RollingSummaryRecord,
   RollingSummarySections,
@@ -319,7 +319,10 @@ function createSummaryRevisionId(
   content: string,
   coveredTurnIds: ReadonlyArray<string>,
 ): string {
-  return createTraceRevisionId({ content, coveredTurnIds });
+  // Keep the historical canonical key order so persisted revisions stay stable.
+  return `sha256:${createHash("sha256")
+    .update(JSON.stringify({ content, coveredTurnIds }))
+    .digest("hex")}`;
 }
 
 /**

@@ -2583,6 +2583,9 @@ All four require Node 22 and use coordinated version 2.0.0 with exact initial
 sibling dependencies. Incompatible changes require a major version. Providers
 retain their independent version policy.
 
+Policy, skills and trace import no sibling primitives; context depends only on
+providers among the Propio packages. Summary revision hashing stays in context.
+
 Context owns serializable external-content contracts and JSON validation shared
 with the runtime. Trace workspace capture and rewind remain application adapters;
 skill root discovery from application settings remains in the CLI. Imports and
