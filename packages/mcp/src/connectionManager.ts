@@ -348,6 +348,42 @@ function validateContextValues(
   }
 }
 
+function validateTransportSupport(
+  config: McpConfigFile,
+  supportsStdio: boolean,
+): void {
+  if (
+    !supportsStdio &&
+    Object.values(config.mcpServers ?? {}).some(
+      (server) => server.transport !== "streamable-http",
+    )
+  )
+    throw new Error(
+      "The remote MCP entry accepts only streamable-http servers",
+    );
+}
+
+function copyOAuthOptions(
+  oauth: McpConnectionOptions["oauth"],
+): McpConnectionOptions["oauth"] {
+  if (oauth && !oauth.owner.trim())
+    throw new Error("MCP OAuth requires an owner");
+  return (
+    oauth && {
+      ...oauth,
+      clientMetadata: structuredClone(oauth.clientMetadata),
+    }
+  );
+}
+
+function copyClientIdentity(
+  identity: McpConnectionOptions["clientIdentity"],
+): McpConnectionOptions["clientIdentity"] {
+  if (!identity.name.trim() || !identity.version.trim())
+    throw new Error("MCP client identity requires a name and version");
+  return { ...identity };
+}
+
 export class McpConnectionManager {
   /** Local hosts opt in only when they supply a stdio transport factory. */
   protected get supportsStdio(): boolean {
@@ -390,29 +426,10 @@ export class McpConnectionManager {
     this.authorizeResource = options.authorizeResource;
     this.authorizePrompt = options.authorizePrompt;
     this.config = validateMcpConfig(options.config);
-    if (
-      !this.supportsStdio &&
-      Object.values(this.config.mcpServers ?? {}).some(
-        (server) => server.transport !== "streamable-http",
-      )
-    )
-      throw new Error(
-        "The remote MCP entry accepts only streamable-http servers",
-      );
+    validateTransportSupport(this.config, this.supportsStdio);
     this.executionContexts = validateExecutionContexts(this.config, options);
-    if (options.oauth && !options.oauth.owner.trim())
-      throw new Error("MCP OAuth requires an owner");
-    this.oauth = options.oauth && {
-      ...options.oauth,
-      clientMetadata: structuredClone(options.oauth.clientMetadata),
-    };
-    if (
-      !options.clientIdentity.name.trim() ||
-      !options.clientIdentity.version.trim()
-    ) {
-      throw new Error("MCP client identity requires a name and version");
-    }
-    this.clientIdentity = { ...options.clientIdentity };
+    this.oauth = copyOAuthOptions(options.oauth);
+    this.clientIdentity = copyClientIdentity(options.clientIdentity);
     this.connectTimeoutMs = positiveTimeout(
       options.connectTimeoutMs,
       DEFAULT_CONNECT_TIMEOUT_MS,
