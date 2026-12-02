@@ -214,6 +214,9 @@ export interface AgentRuntimeOptions {
 
 /** Host-owned child tools and approved instructions; parent adapters are never copied. */
 export interface ChildRunInput {
+  /** Initiating tool operation, or a host-created slash invocation operation. */
+  readonly operationId?: string;
+  readonly skillInvocationId?: string;
   readonly text: string;
   readonly instructions?: string;
   readonly tools: (

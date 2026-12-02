@@ -13,6 +13,9 @@ export interface TraceIdentity {
   readonly policyRevisionId?: string;
   readonly toolScopeRevisionId?: string;
   readonly previousRunId?: string;
+  readonly parentRunId?: string;
+  readonly initiatingOperationId?: string;
+  readonly skillInvocationId?: string;
 }
 
 export interface TraceEventEnvelope<TPayload = unknown> {
@@ -54,6 +57,8 @@ export interface TraceSink {
 }
 
 export interface AgentTraceRecorder {
+  /** Allocate a distinct child run on the same host-owned sink. */
+  fork?(identity: TraceIdentity): AgentTraceRecorder;
   readonly identity: TraceIdentity;
   readonly captureLevel?: "standard" | "full";
   record(event: TraceEventInput, options?: TraceRecordOptions): void;

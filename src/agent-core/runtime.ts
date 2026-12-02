@@ -20,7 +20,9 @@ import type {
   ProviderRequestPurpose,
   ProviderTraceEvent,
 } from "@propio-ai/providers";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import type { AgentTraceRecorder } from "../trace/types.js";
 import { createTraceRevisionId } from "../trace/revisions.js";
 import { capturedProviderEventPayload } from "../trace/providerPayload.js";
 import { measureMessages } from "../diagnostics.js";
@@ -187,6 +189,7 @@ export class AgentRuntime {
   private interruptedToolCallIds: string[] = [];
   private cancellationReason: unknown;
   private running = false;
+  private readonly initiatingOperation = new AsyncLocalStorage<string>();
   private isChild = false;
   private childRunning = false;
   private childCompletion?: Promise<void>;
@@ -201,8 +204,22 @@ export class AgentRuntime {
     );
     const signal = AbortSignal.any(signals);
     const runId = randomUUID();
-    const envelope = (status: ChildRunResult["status"], text: string) =>
-      boundedChildResult(runId, status, text, limit);
+    const trace = this.createChildTrace(input, runId);
+    const envelope = (status: ChildRunResult["status"], text: string) => {
+      try {
+        trace?.record(
+          {
+            component: "agent",
+            type: "child_run_completed",
+            payload: { status },
+          },
+          { durable: true },
+        );
+      } catch {
+        /* Tracing must not change the child outcome. */
+      }
+      return boundedChildResult(runId, status, text, limit);
+    };
     if (signal.aborted) return envelope("cancelled", "Child run cancelled.");
     this.childRunning = true;
     let release!: () => void;
@@ -211,7 +228,7 @@ export class AgentRuntime {
     });
     let exhausted = false;
     try {
-      const child = this.createChildRuntime(input, () => {
+      const child = this.createChildRuntime(input, trace, () => {
         exhausted = true;
       });
       const text = await child.streamChat({ text: input.text }, () => {}, {
@@ -248,7 +265,78 @@ export class AgentRuntime {
     return limit;
   }
 
-  private createChildRuntime(input: ChildRunInput, onLimitReached: () => void) {
+  private createChildTrace(
+    input: ChildRunInput,
+    runId: string,
+  ): AgentTraceRecorder | undefined {
+    const parent = this.dependencies.trace;
+    if (!parent) return undefined;
+    const operationId =
+      input.operationId ?? this.initiatingOperation.getStore() ?? randomUUID();
+    const identity = {
+      sessionId: parent.identity.sessionId,
+      runId,
+      parentRunId: parent.identity.runId,
+      initiatingOperationId: operationId,
+      parentOperationId: operationId,
+      skillInvocationId: input.skillInvocationId,
+    };
+    try {
+      parent.record({
+        component: "agent",
+        type: "child_run_requested",
+        identity: { operationId },
+        payload: {
+          childRunId: runId,
+          skillInvocationId: input.skillInvocationId,
+        },
+      });
+      const recorder =
+        parent.fork?.(identity) ??
+        ({
+          identity,
+          captureLevel: parent.captureLevel,
+          record: (event, options) =>
+            parent.record(
+              { ...event, identity: { ...identity, ...event.identity } },
+              options,
+            ),
+        } satisfies AgentTraceRecorder);
+      // Isolate throwing host sinks as well as journals that report degradation.
+      const safe: AgentTraceRecorder = {
+        identity,
+        captureLevel: recorder.captureLevel,
+        record: (event, options) => {
+          try {
+            recorder.record(event, options);
+          } catch {
+            /* best effort */
+          }
+        },
+        captureMaterial: (value) => {
+          try {
+            return recorder.captureMaterial?.(value);
+          } catch {
+            return undefined;
+          }
+        },
+      };
+      safe.record({
+        component: "agent",
+        type: "child_run_started",
+        payload: {},
+      });
+      return safe;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private createChildRuntime(
+    input: ChildRunInput,
+    trace: AgentTraceRecorder | undefined,
+    onLimitReached: () => void,
+  ) {
     // Freeze the launch ceiling, then intersect current restrictions at dispatch.
     const parentScope = () =>
       this.dependencies.policy.resolveToolScope?.() ?? {
@@ -266,6 +354,7 @@ export class AgentRuntime {
       );
     let tools: AgentToolExecutor;
     const child = new AgentRuntime({
+      trace,
       provider: this.provider,
       model: this.model,
       context: new ConversationManager(),
@@ -1827,12 +1916,16 @@ export class AgentRuntime {
     let execResult: ToolExecutionResult;
     try {
       execResult = await this.awaitWithAbortSignal(
-        this.executeToolWithStatus(
-          toolName,
-          executionArgs,
-          abortSignal,
-          output.append,
-          this.toolAdmissions.get(toolCallId),
+        this.initiatingOperation.run(
+          this.toolOperationIds.get(toolCallId)!,
+          () =>
+            this.executeToolWithStatus(
+              toolName,
+              executionArgs,
+              abortSignal,
+              output.append,
+              this.toolAdmissions.get(toolCallId),
+            ),
         ),
         abortSignal,
       );

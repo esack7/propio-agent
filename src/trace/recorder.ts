@@ -42,6 +42,10 @@ export class RunTraceRecorder implements AgentTraceRecorder {
     this.sink.record(envelope, options);
   }
 
+  fork(identity: TraceIdentity): AgentTraceRecorder {
+    return new RunTraceRecorder(identity, this.sink);
+  }
+
   captureMaterial(value: unknown): TraceMaterialReference | undefined {
     return this.sink.captureMaterial?.(value);
   }
