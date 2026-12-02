@@ -1,15 +1,23 @@
 import { createServer } from "node:http";
 
-async function storePackage(request, key, packages, tarballs) {
+async function readPackage(request) {
   let body = "";
   for await (const chunk of request) body += chunk;
-  const data = JSON.parse(body);
-  const previous = packages.get(key) ?? { versions: {}, "dist-tags": {} };
+  return JSON.parse(body);
+}
+
+function storeAttachments(data, key, tarballs) {
   for (const [filename, attachment] of Object.entries(data._attachments ?? {}))
     tarballs.set(
       `${key}/-/${filename.split("/").at(-1)}`,
       Buffer.from(attachment.data, "base64"),
     );
+}
+
+async function storePackage(request, key, packages, tarballs) {
+  const data = await readPackage(request);
+  const previous = packages.get(key) ?? { versions: {}, "dist-tags": {} };
+  storeAttachments(data, key, tarballs);
   Object.assign(previous.versions, data.versions);
   Object.assign(previous["dist-tags"], data["dist-tags"]);
   packages.set(key, previous);

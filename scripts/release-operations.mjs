@@ -55,12 +55,17 @@ async function restoreTags(artifacts, registry, previous, error) {
   throw error;
 }
 
-/** Validate exact staging versions before changing latest; restore absent tags too. */
-export async function promoteCandidates(artifacts, registry, verify) {
+async function captureTags(artifacts, registry) {
   const previous = {};
   for (const artifact of artifacts)
     previous[artifact.name] = await registry.tags(artifact.name);
   await registry.recordTags?.(previous);
+  return previous;
+}
+
+/** Validate exact staging versions before changing latest; restore absent tags too. */
+export async function promoteCandidates(artifacts, registry, verify) {
+  const previous = await captureTags(artifacts, registry);
   await verify();
   try {
     for (const artifact of artifacts)
