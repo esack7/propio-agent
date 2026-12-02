@@ -2398,12 +2398,7 @@ export class Agent {
         options?.signal,
         operationId,
       );
-      outcome =
-        result.status === "cancelled"
-          ? "cancelled"
-          : result.status === "failed"
-            ? "failed"
-            : "completed";
+      outcome = this.forkedSkillOperationOutcome(result.status);
       const delivered = JSON.stringify(result);
       if (userSource)
         this.contextManager.insertExternalContext(delivered, undefined);
@@ -2416,6 +2411,11 @@ export class Agent {
         ownTrace,
       );
     }
+  }
+
+  private forkedSkillOperationOutcome(status: string): string {
+    if (status === "cancelled" || status === "failed") return status;
+    return "completed";
   }
 
   private startForkedSkillOperation(
