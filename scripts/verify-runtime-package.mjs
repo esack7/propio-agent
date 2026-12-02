@@ -12,6 +12,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 const root = fileURLToPath(new URL("../", import.meta.url));
+const runtimeManifest = JSON.parse(
+  readFileSync(path.join(root, "packages/agent-core/package.json"), "utf8"),
+);
 const temporary = mkdtempSync(path.join(tmpdir(), "propio-runtime-"));
 const env = {
   ...process.env,
@@ -58,7 +61,16 @@ try {
     mkdirSync(consumer);
     writeFileSync(
       path.join(consumer, "package.json"),
-      '{"private":true,"type":"module"}',
+      JSON.stringify({
+        private: true,
+        type: "module",
+        // The copied suites import provider errors directly. Linked installs
+        // require that dependency on the consumer, independently of the runtime.
+        dependencies: {
+          "@propio-ai/providers":
+            runtimeManifest.dependencies["@propio-ai/providers"],
+        },
+      }),
     );
     run(
       process.execPath,
