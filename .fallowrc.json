@@ -32,7 +32,8 @@
     "scripts/fixtures/server-consumer.mjs",
     "scripts/fixtures/runtime-construction.mjs",
     "scripts/fixtures/leaf-consumer.mjs",
-    "scripts/fixtures/tools-construction.mjs"
+    "scripts/fixtures/tools-construction.mjs",
+    "scripts/verify-registry-release.mjs"
   ],
   "ignorePatterns": ["packages/mcp/protocol/**"],
   "ignoreDependencies": [

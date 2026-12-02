@@ -99,11 +99,17 @@ jobs:
       - run: npm test
       - run: npm run fallow:audit
       - run: npm run fallow:check
-      - run: npm pack --workspace @propio-ai/agent --dry-run
-      - name: Require workspace release implementation
+      - name: Prepare verified release manifest and exact bytes
         run: |
-          echo "Publication is suspended until the workspace release-workflow slice is verified."
-          exit 1
+          npm install --global npm@10.9.9
+          npm run verify:primitive-packages -- release-workflow release
+        env:
+          PRIMITIVE_RELEASE_OUTPUT: release-preview
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: workspace-release-${{ github.sha }}
+          path: release-preview
+          if-no-files-found: error
       - name: Confirm main has not advanced
         shell: bash
         run: |
@@ -114,15 +120,19 @@ jobs:
             echo "main moved during validation; run the workflow again for $current_main_sha."
             exit 1
           fi
-      - name: Evaluate the release
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MODE: ${{ inputs.mode }}
+      - name: Publish verified workspace bytes
+        if: inputs.mode == 'publish'
         run: |
-          set -euo pipefail
-          if [[ "$MODE" == dry-run ]]; then
-            ./node_modules/.bin/semantic-release --dry-run
-          else
-            ./node_modules/.bin/semantic-release
-          fi
+          npm install --global npm@11.5.1
+          node scripts/publish-workspace.mjs release-preview
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          NPM_PUBLISH_ENABLED: ${{ vars.NPM_PUBLISH_ENABLED }}
+          NPM_RELEASE_OWNER: ${{ vars.NPM_RELEASE_OWNER }}
+          PRIMITIVE_REGISTRY_VERIFY: scripts/verify-registry-release.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: workspace-release-receipt-${{ github.sha }}
+          path: release-preview/registry-receipt.json
+          if-no-files-found: ignore

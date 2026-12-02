@@ -1,0 +1,39 @@
+# Workspace release and recovery
+
+The preview uses npm 10.9.9 and final coordinated 2.0.0 manifests, with providers
+remaining independently versioned at 0.9.0. The existing v1.1.4 baseline tag and
+its npm gitHead remain enforced by the manual workflow. Node 22 is the new minimum.
+See [the public API migration table](primitive-packages-migration.md) for replacement
+imports and compatibility policy. Each incompatible public API change requires a
+major; the first split release uses exact sibling versions.
+
+Run `PRIMITIVE_RELEASE_OUTPUT=/tmp/propio-preview npm run verify:primitive-packages -- release-workflow release`
+using npm 10.9.9. The `cli-pins` criterion repeats the same artifact exercise.
+The preview contains all nine tarballs and a versioned `release-manifest.json`
+recording revision, contents, SHA-256 and npm integrity, dependency order, final
+production closure, ordinary CLI installation closure, platform and recovery results.
+Source-only export conditions are removed from staged copies, and all retained
+targets must exist. The CLI includes a production shrinkwrap with final siblings,
+registry URLs and integrity digests. Development source manifests stay unchanged.
+
+The disposable registry accepts candidate writes only in memory and forwards only
+reads of third-party packages. Publication stops after three artifacts, retries
+matching versions, rejects a digest conflict and restores default tags after an
+injected promotion failure. These are dry-publication results, not public receipts.
+
+Inspect and retain the preview before the distinct npm publication decision. The
+manual workflow defaults to dry-run. Publish requires the exact current main SHA,
+`NPM_PUBLISH_ENABLED=true`, trusted publishing for every package and
+`NPM_RELEASE_OWNER` matching the existing package maintainers. New names must be
+available to that scope. No public publication is authorized by running the preview.
+
+On a partial release, retain the manifest and tarballs. Never regenerate a version
+already uploaded. Rerun against those exact bytes: existing versions are reused
+only if registry integrity matches; a conflict stops the operation. Uploads use
+`primitive-staging` in dependency order. Exact-version registry server and CLI
+acceptance runs before `latest` promotion. A promotion failure restores every
+previous `latest`, including removing tags that were previously absent. Inspect
+`registry-receipt.json` and resolve any restoration failure before retrying.
+Publication cannot be rolled back: restoring tags does not remove versions.
+Keep registry-receipt pending until an authorized release and its installed
+acceptance evidence have been reviewed.

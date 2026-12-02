@@ -110,7 +110,9 @@
     "test:outcomes:report": "node --test benchmarks/outcomes/report.test.mjs",
     "prepublishOnly": "node scripts/refuse-root-publish.mjs",
     "pack:cli": "npm pack --workspace @propio-ai/agent",
-    "verify:primitive-packages": "node scripts/verify-primitive-packages.mjs"
+    "verify:primitive-packages": "node scripts/verify-primitive-packages.mjs",
+    "release:preview": "node scripts/release-workspace.mjs",
+    "release:publish": "node scripts/publish-workspace.mjs"
   },
   "devDependencies": {
     "@jest/globals": "30.4.1",
