@@ -40,14 +40,20 @@ const env = {
   NODE_PATH: "",
   npm_config_cache: path.join(temporary, "cache"),
 };
-function run(args, cwd) {
+const tooling = path.join(temporary, "tooling");
+const npm = path.join(tooling, "node_modules/npm/bin/npm-cli.js");
+function run(args, cwd, bootstrap = false) {
   return new Promise((resolve, reject) => {
-    const child = spawn("npm", args, {
-      cwd,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: 600000,
-    });
+    const child = spawn(
+      bootstrap ? "npm" : process.execPath,
+      bootstrap ? args : [npm, ...args],
+      {
+        cwd,
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 600000,
+      },
+    );
     let stdout = "",
       stderr = "";
     child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -115,6 +121,21 @@ const adapter = {
   },
 };
 try {
+  // Bootstrap only with the host npm; all artifact and consumer operations use
+  // the exact tool version independently of the runner's global npm version.
+  await run(
+    [
+      "install",
+      "--prefix",
+      tooling,
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "npm@10.9.9",
+    ],
+    temporary,
+    true,
+  );
   assert.equal(
     (await run(["--version"], root)).trim(),
     "10.9.9",
