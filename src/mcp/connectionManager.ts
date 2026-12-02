@@ -765,6 +765,31 @@ export class McpConnectionManager {
     return runtime.connectionId === connectionId && !this.closed;
   }
 
+  private watchMetadataCatalogs(
+    runtime: McpServerRuntime,
+    client: Client,
+    connectionId: number,
+  ): void {
+    if (client.getServerCapabilities()?.resources?.listChanged) {
+      client.setNotificationHandler(
+        ResourceListChangedNotificationSchema,
+        () => {
+          if (
+            runtime.connectionId === connectionId &&
+            runtime.client === client
+          )
+            runtime.resourceRevision = (runtime.resourceRevision ?? 0) + 1;
+        },
+      );
+    }
+    if (client.getServerCapabilities()?.prompts?.listChanged) {
+      client.setNotificationHandler(PromptListChangedNotificationSchema, () => {
+        if (runtime.connectionId === connectionId && runtime.client === client)
+          runtime.promptRevision = (runtime.promptRevision ?? 0) + 1;
+      });
+    }
+  }
+
   private async connectServer(name: string): Promise<void> {
     await this.clearingCredentials.get(name);
     const runtime = this.getRuntime(name);
@@ -815,30 +840,7 @@ export class McpConnectionManager {
         throw new Error("MCP connection replaced");
       runtime.client = client;
       runtime.transport = transport;
-      if (client.getServerCapabilities()?.resources?.listChanged) {
-        client.setNotificationHandler(
-          ResourceListChangedNotificationSchema,
-          () => {
-            if (
-              runtime.connectionId === connectionId &&
-              runtime.client === client
-            )
-              runtime.resourceRevision = (runtime.resourceRevision ?? 0) + 1;
-          },
-        );
-      }
-      if (client.getServerCapabilities()?.prompts?.listChanged) {
-        client.setNotificationHandler(
-          PromptListChangedNotificationSchema,
-          () => {
-            if (
-              runtime.connectionId === connectionId &&
-              runtime.client === client
-            )
-              runtime.promptRevision = (runtime.promptRevision ?? 0) + 1;
-          },
-        );
-      }
+      this.watchMetadataCatalogs(runtime, client, connectionId);
       finishCatalogStartup = this.watchCatalog(runtime, client, connectionId);
       const remoteTools = await this.listAllTools(client);
       const tools = this.createManagedTools(name, remoteTools);
