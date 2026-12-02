@@ -90,6 +90,7 @@ try {
       "steering",
       "registryApprovalBatch",
       "childRuntime",
+      "childContracts",
       "runtime",
     ]) {
       let source = readFileSync(
