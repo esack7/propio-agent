@@ -128,10 +128,10 @@ try {
       slice: "runtime-package",
       criterion: "runtime",
       npm: "10.9.9",
-      artifacts: artifacts.map(({ name, version, integrity }) => ({
-        name,
-        version,
-        integrity,
+      artifacts: artifacts.map((artifact) => ({
+        name: artifact.name,
+        version: artifact.version,
+        integrity: artifact.integrity,
       })),
     }),
   );
