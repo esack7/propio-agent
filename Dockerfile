@@ -1,4 +1,4 @@
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 
 WORKDIR /app
 
@@ -9,8 +9,9 @@ WORKDIR /app
 # same size on every 64-bit target, but GCC 14 makes the mismatch an error.
 RUN apk add --no-cache python3 make g++
 
-COPY package.json npm-shrinkwrap.json tsconfig.json ./
-RUN CFLAGS="-Wno-error=incompatible-pointer-types" npm install
+COPY package.json package-lock.json tsconfig.json ./
+COPY packages/agent/package.json ./packages/agent/package.json
+RUN CFLAGS="-Wno-error=incompatible-pointer-types" npm ci
 # Fail the build rather than ship an image that cannot lock.
 RUN node -e "require('os-lock')"
 
@@ -31,7 +32,7 @@ RUN --mount=type=bind,target=/provider-source \
       npm install --omit=dev --no-save --package-lock=false "/provider-source/$PROPIO_LOCAL_PROVIDERS_TARBALL"; \
     fi
 
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 

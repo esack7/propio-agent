@@ -99,7 +99,11 @@ jobs:
       - run: npm test
       - run: npm run fallow:audit
       - run: npm run fallow:check
-      - run: npm pack --dry-run
+      - run: npm pack --workspace @propio-ai/agent --dry-run
+      - name: Require workspace release implementation
+        run: |
+          echo "Publication is suspended until the workspace release-workflow slice is verified."
+          exit 1
       - name: Confirm main has not advanced
         shell: bash
         run: |

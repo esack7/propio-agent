@@ -89,7 +89,7 @@ it("packs a registry-only MCP consumer and preserves the public tools consumer",
     const staging = join(temp, "staging");
     mkdirSync(staging);
     const manifest = JSON.parse(
-      readFileSync(join(root, "package.json"), "utf8"),
+      readFileSync(join(root, "packages/agent/package.json"), "utf8"),
     );
     writeFileSync(join(staging, "package.json"), JSON.stringify(manifest));
     execFileSync(

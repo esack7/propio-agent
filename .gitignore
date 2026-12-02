@@ -6,3 +6,13 @@ dist
 .fallow/
 .tmp-*/
 .playwright-mcp/
+packages/agent/dist/
+packages/agent/bin/
+packages/agent/examples/
+packages/agent/docs/
+packages/agent/benchmarks/
+packages/agent/README.md
+packages/agent/LICENSE
+packages/agent/Dockerfile
+packages/agent/docker-compose.yml
+*.tgz

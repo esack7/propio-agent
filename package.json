@@ -1,6 +1,6 @@
 {
   "name": "@propio-ai/agent",
-  "version": "1.1.4",
+  "version": "2.0.0",
   "description": "Multi-provider AI agent CLI supporting Ollama, OpenRouter, OpenAI, Meta, Gemini, xAI, Cloudflare, and Anthropic",
   "type": "module",
   "main": "dist/index.js",
@@ -52,9 +52,6 @@
       "import": "./dist/tools/local.js"
     }
   },
-  "bin": {
-    "propio": "./bin/propio.cjs"
-  },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -78,41 +75,12 @@
     "cloudflare",
     "anthropic"
   ],
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  },
-  "files": [
-    "dist",
-    "examples/context-consumer.mjs",
-    "examples/skills-consumer.mjs",
-    "examples/mcp-consumer.mjs",
-    "examples/mcp-workflow-consumer.mjs",
-    "docs/configuration-consumers.md",
-    "docs/limits.md",
-    "bin/propio.cjs",
-    "bin/propio-sandbox",
-    "docker-compose.yml",
-    "Dockerfile",
-    "LICENSE",
-    "README.md",
-    "npm-shrinkwrap.json",
-    "examples/tools-consumer.mjs",
-    "examples/agent-core-consumer.mjs",
-    "examples/session-protocol-consumer.mjs",
-    "docs/session-protocol.md",
-    "examples/policy-consumer.mjs",
-    "benchmarks/traceCapture.mjs",
-    "docs/openai-subscription.md",
-    "examples/session-stores-consumer.mjs"
-  ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
     "build": "npm run clean && tsc",
-    "prepack": "npm run build",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
     "example:context": "node examples/context-consumer.mjs",
@@ -140,21 +108,10 @@
     "test:outcomes:safety": "node --test benchmarks/outcomes/safety.test.mjs",
     "test:outcomes:runner": "node --test benchmarks/outcomes/runner.test.mjs",
     "eval:outcomes:report": "node benchmarks/outcomes/report.mjs",
-    "test:outcomes:report": "node --test benchmarks/outcomes/report.test.mjs"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "1.29.0",
-    "@propio-ai/providers": "0.9.0",
-    "ajv": "8.20.0",
-    "chalk": "5.6.2",
-    "cli-highlight": "^2.1.11",
-    "jose": "6.2.12",
-    "marked": "^18.0.5",
-    "minimatch": "^10.2.5",
-    "yaml": "^2.9.0",
-    "yocto-spinner": "^1.2.1",
-    "zod": "4.4.3",
-    "cross-spawn": "7.0.6"
+    "test:outcomes:report": "node --test benchmarks/outcomes/report.test.mjs",
+    "prepublishOnly": "node scripts/refuse-root-publish.mjs",
+    "pack:cli": "npm pack --workspace @propio-ai/agent",
+    "verify:primitive-packages": "node scripts/verify-primitive-packages.mjs"
   },
   "devDependencies": {
     "@jest/globals": "30.4.1",
@@ -172,6 +129,25 @@
     "ts-node": "10.9.2",
     "tsx": "^4.23.0",
     "typescript": "6.0.3"
+  },
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "packageManager": "npm@10.9.9",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "@propio-ai/providers": "0.9.0",
+    "ajv": "8.20.0",
+    "chalk": "5.6.2",
+    "cli-highlight": "^2.1.11",
+    "jose": "6.2.12",
+    "marked": "^18.0.5",
+    "minimatch": "^10.2.5",
+    "yaml": "^2.9.0",
+    "yocto-spinner": "^1.2.1",
+    "zod": "4.4.3",
+    "cross-spawn": "7.0.6"
   },
   "optionalDependencies": {
     "@napi-rs/keyring": "2.1.1",

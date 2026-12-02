@@ -20,7 +20,7 @@ A TypeScript CLI agent that supports multiple LLM providers (Ollama, OpenRouter,
 
 ## Prerequisites
 
-- Node.js 20+ with npm
+- Node.js 22+ with npm
 - Docker and Docker Compose _(sandbox mode only)_
 - [Ollama](https://ollama.ai/) _(Ollama provider only)_
 
@@ -45,7 +45,7 @@ npx @propio-ai/agent --help
 For local development in this repository:
 
 ```bash
-npm install
+npm ci
 ```
 
 Run `npm start` from the directory you want to use as the workspace root. After a global install, run the `propio` command from any directory; it reads provider settings from `~/.propio/providers.json`.
@@ -1132,7 +1132,7 @@ The CLI exposes this state through `/context`, `/context prompt`, `/context memo
 
 The provisional `@propio-ai/agent/context` entry point exposes context management
 without CLI startup, configuration loading, workspace discovery, or filesystem
-writes. It requires Node.js 20+ and uses the common provider message contracts.
+writes. It requires Node.js 22+ and uses the common provider message contracts.
 
 ```typescript
 import { ConversationManager } from "@propio-ai/agent/context";
@@ -1251,7 +1251,7 @@ npm run example:skills -- /work/project '[{"source":"project","skillRoot":"/work
 
 The subpath follows the agent package version and remains provisional until a real
 second production consumer validates the boundary. It uses YAML and minimatch,
-imports no agent internals, and retains Node.js 20+ requirements. Future standalone
+imports no agent internals, and retains Node.js 22+ requirements. Future standalone
 extraction and publication require separate repository and release decisions.
 
 ### Reusable MCP API (provisional)
@@ -1859,7 +1859,7 @@ Alternatively, add `--network=host` to the docker run command.
 `@propio-ai/agent/agent-core` exposes `AgentRuntime`, a headless model/tool loop.
 The CLI's `Agent` uses this same runtime. Importing or constructing it performs no
 configuration discovery, session access, directory scans, process startup, or
-terminal rendering. It requires Node.js 20+ and uses the public provider,
+terminal rendering. It requires Node.js 22+ and uses the public provider,
 context, and executable-tool contracts.
 
 ```typescript

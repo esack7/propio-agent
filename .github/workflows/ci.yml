@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         node:
-          - "20"
+          - "22"
           - "24.10.0"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -29,9 +29,11 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      - run: npm install --global npm@10.9.9
       - run: npm ci
       - run: npm run format:check
       - run: npm run build
+      - run: npm run verify:primitive-packages -- workspace-baseline baseline
       - run: npm test
       - run: npm run test:outcomes:runner
       - run: npm run test:outcomes:safety
@@ -48,6 +50,7 @@ jobs:
         with:
           node-version: "24.10.0"
           cache: npm
+      - run: npm install --global npm@10.9.9
       - run: npm ci
       - run: npm run fallow:audit
       - run: npm run fallow:check

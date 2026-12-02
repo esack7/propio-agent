@@ -27,7 +27,7 @@ function stagePackage() {
   const staged = path.join(root, "package");
   fs.mkdirSync(staged);
   const manifest = JSON.parse(
-    fs.readFileSync(path.join(repo, "package.json"), "utf8"),
+    fs.readFileSync(path.join(repo, "packages/agent/package.json"), "utf8"),
   );
   fs.writeFileSync(path.join(staged, "package.json"), JSON.stringify(manifest));
   // Never clean or replace the shared worktree's dist while Jest workers use it.
@@ -42,7 +42,6 @@ function stagePackage() {
     "docs",
     "README.md",
     "LICENSE",
-    "npm-shrinkwrap.json",
     "docker-compose.yml",
     "Dockerfile",
   ]) {

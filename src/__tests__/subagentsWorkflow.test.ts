@@ -16,7 +16,11 @@ it("runs the packed public consumer and compiled CLI with deterministic delegati
   try {
     const staged = path.join(root, "package");
     fs.mkdirSync(staged);
-    for (const entry of ["package.json", "bin", "README.md", "LICENSE"])
+    fs.copyFileSync(
+      "packages/agent/package.json",
+      path.join(staged, "package.json"),
+    );
+    for (const entry of ["bin", "README.md", "LICENSE"])
       fs.cpSync(entry, path.join(staged, entry), { recursive: true });
     run(process.execPath, [
       "node_modules/typescript/bin/tsc",
