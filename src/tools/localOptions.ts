@@ -1,3 +1,1 @@
-export interface PathToolOptions {
-  readonly resolvePath: (rawPath: unknown) => string;
-}
+export * from "@propio-ai/tools-local/localOptions";

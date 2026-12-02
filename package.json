@@ -80,7 +80,7 @@
   },
   "scripts": {
     "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
-    "build": "npm run clean && npm run build --workspace @propio-ai/policy --workspace @propio-ai/skills --workspace @propio-ai/trace --workspace @propio-ai/context && tsc",
+    "build": "npm run clean && npm run build --workspace @propio-ai/policy --workspace @propio-ai/skills --workspace @propio-ai/trace --workspace @propio-ai/context --workspace @propio-ai/tools --workspace @propio-ai/tools-local && tsc",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
     "example:context": "node examples/context-consumer.mjs",
@@ -151,7 +151,9 @@
     "@propio-ai/policy": "2.0.0",
     "@propio-ai/skills": "2.0.0",
     "@propio-ai/trace": "2.0.0",
-    "@propio-ai/context": "2.0.0"
+    "@propio-ai/context": "2.0.0",
+    "@propio-ai/tools": "2.0.0",
+    "@propio-ai/tools-local": "2.0.0"
   },
   "optionalDependencies": {
     "@napi-rs/keyring": "2.1.1",

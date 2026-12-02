@@ -1,0 +1,105 @@
+{
+  "name": "@propio-ai/tools-local",
+  "version": "2.0.0",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./local": {
+      "types": "./dist/local.d.ts",
+      "import": "./dist/local.js"
+    },
+    "./localTools": {
+      "types": "./dist/localTools.d.ts",
+      "import": "./dist/localTools.js"
+    },
+    "./localOptions": {
+      "types": "./dist/localOptions.d.ts",
+      "import": "./dist/localOptions.js"
+    },
+    "./bash": {
+      "types": "./dist/bash.d.ts",
+      "import": "./dist/bash.js"
+    },
+    "./read": {
+      "types": "./dist/read.d.ts",
+      "import": "./dist/read.js"
+    },
+    "./write": {
+      "types": "./dist/write.d.ts",
+      "import": "./dist/write.js"
+    },
+    "./edit": {
+      "types": "./dist/edit.d.ts",
+      "import": "./dist/edit.js"
+    },
+    "./grep": {
+      "types": "./dist/grep.d.ts",
+      "import": "./dist/grep.js"
+    },
+    "./find": {
+      "types": "./dist/find.d.ts",
+      "import": "./dist/find.js"
+    },
+    "./ls": {
+      "types": "./dist/ls.d.ts",
+      "import": "./dist/ls.js"
+    },
+    "./shared": {
+      "types": "./dist/shared.d.ts",
+      "import": "./dist/shared.js"
+    },
+    "./containedFiles": {
+      "types": "./dist/containedFiles.d.ts",
+      "import": "./dist/containedFiles.js"
+    },
+    "./fileChangeDisplay": {
+      "types": "./dist/fileChangeDisplay.d.ts",
+      "import": "./dist/fileChangeDisplay.js"
+    },
+    "./lineDiff": {
+      "types": "./dist/lineDiff.d.ts",
+      "import": "./dist/lineDiff.js"
+    },
+    "./searchDisplay": {
+      "types": "./dist/searchDisplay.d.ts",
+      "import": "./dist/searchDisplay.js"
+    },
+    "./nodeShell": {
+      "types": "./dist/nodeShell.d.ts",
+      "import": "./dist/nodeShell.js"
+    },
+    "./runShellCommand": {
+      "types": "./dist/runShellCommand.d.ts",
+      "import": "./dist/runShellCommand.js"
+    },
+    "./processGroups": {
+      "types": "./dist/processGroups.d.ts",
+      "import": "./dist/processGroups.js"
+    },
+    "./backgroundJobs": {
+      "types": "./dist/backgroundJobs.d.ts",
+      "import": "./dist/backgroundJobs.js"
+    }
+  },
+  "dependencies": {
+    "@propio-ai/providers": "0.9.0",
+    "@propio-ai/policy": "2.0.0",
+    "@propio-ai/tools": "2.0.0",
+    "minimatch": "^10.2.5"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

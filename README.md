@@ -2593,3 +2593,31 @@ in-memory constructors perform no application I/O. Skill scanning/materializatio
 and trace journal/export operations require explicit roots, paths or sinks.
 These packages remain provisional until their independent production consumers
 are recorded; packed synthetic acceptance does not establish that maturity.
+
+### Primitive tool workspaces
+
+New consumers import `ToolRegistry`, `createExecutableTool`, JSON validation and
+execution/display contracts from `@propio-ai/tools`. Operator questions, conversation
+task lists and bounded web fetching also live there. The package has no dependency
+on local tools, process execution, terminal rendering or application configuration.
+Its serializable MCP result types reuse the context package's external-content
+contract; policy supplies tool capability metadata.
+
+Import `createLocalTools`, `executeNodeShell` and `BackgroundJobs` from
+`@propio-ai/tools-local` for explicit Node filesystem and shell access. Pass an
+absolute workspace root and shell executor. Each owner supplies its own jobs and
+awaits `jobs.close()` at disposal. Construction does not access files or launch
+processes. Calls retain the existing path, cancellation and job ownership semantics;
+workspace resolution is not a sandbox.
+
+The historic agent `/tools/core`, `/tools/local` and `/tools` entries forward during
+the migration window. Named module entries listed in each package manifest are
+compatibility APIs; undocumented deep imports fail. Both packages require Node 22,
+use coordinated version 2.0.0 and exact initial sibling versions, and require a major
+for incompatible API changes. Independent production adoption remains pending.
+
+The `tool-packages tool-split` primitive verifier packs separate portable and local
+consumers, installs production dependencies with npm 10.9.9 using ordinary and
+linked layouts, checks runtime and NodeNext entries, and exercises JSON validation,
+registry state, files, shell execution and background job isolation/cleanup. It
+prints the candidate revision, tarball integrities and installed package paths.
