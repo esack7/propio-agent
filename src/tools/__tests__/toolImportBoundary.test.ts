@@ -10,7 +10,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -69,10 +68,20 @@ function checkDeclarationGraph(
   for (const entry of ts.preProcessFile(readFileSync(filename, "utf8"))
     .importedFiles) {
     if (entry.fileName.startsWith("@propio-ai/tools/")) {
-      const target = createRequire(filename)
-        .resolve(entry.fileName)
-        .replace(/\.js$/, ".d.ts");
-      checkDeclarationGraph(target, visited);
+      const { resolvedModule } = ts.resolveModuleName(
+        entry.fileName,
+        filename,
+        {
+          module: ts.ModuleKind.NodeNext,
+          moduleResolution: ts.ModuleResolutionKind.NodeNext,
+        },
+        ts.sys,
+        undefined,
+        undefined,
+        ts.ModuleKind.ESNext,
+      );
+      expect(resolvedModule).toBeDefined();
+      checkDeclarationGraph(resolvedModule!.resolvedFileName, visited);
       continue;
     }
     if (!entry.fileName.startsWith(".")) {
