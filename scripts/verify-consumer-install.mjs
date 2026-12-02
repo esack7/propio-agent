@@ -17,6 +17,17 @@ import { packageSourceDigest } from "./artifact-source.mjs";
 import { installedArtifact } from "./installed-artifact.mjs";
 
 const criterion = process.argv[3] ?? "consumer";
+// Local runs exercise the same scenario on the host. Only the acceptance CI
+// receipt certifies the required Ubuntu image; never label a local run Ubuntu.
+const browserPlatform =
+  process.platform === "linux"
+    ? readFileSync("/etc/os-release", "utf8")
+    : process.platform;
+if (criterion === "consumer" && process.env.GITHUB_ACTIONS === "true") {
+  assert.equal(process.platform, "linux", "Browser acceptance requires Linux");
+  assert.match(browserPlatform, /^ID=ubuntu$/m);
+  assert.match(browserPlatform, /^VERSION_ID="24\.04"$/m);
+}
 assert(
   ["consumer", "headless", "workspace", "boundary", "isolation"].includes(
     criterion,
@@ -236,15 +247,6 @@ try {
       if (["consumer", "headless"].includes(criterion)) {
         const browserEnv = {};
         if (criterion === "consumer") {
-          assert.equal(
-            process.platform,
-            "linux",
-            "Browser acceptance runs on Ubuntu 24.04",
-          );
-          assert.match(
-            readFileSync("/etc/os-release", "utf8"),
-            /VERSION_ID="24.04"/,
-          );
           const browserTools = path.join(temporary, "browser-tooling");
           cpSync(path.join(root, "scripts/browser-tooling"), browserTools, {
             recursive: true,
@@ -283,7 +285,8 @@ try {
             ...JSON.parse(scenarioOutput.trim().split("\n").at(-1)),
             playwright: "1.51.1",
             chromiumRevision: "1161",
-            platform: "ubuntu-24.04",
+            platform: browserPlatform,
+            acceptanceEnvironment: process.env.GITHUB_ACTIONS === "true",
           };
       }
       // Separate compiler tooling cannot supply runtime dependencies to the package

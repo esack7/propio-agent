@@ -67,3 +67,12 @@ owns structural recorded-provider contracts. They do not import providers or
 context. The installed NodeNext consumer checks bidirectional assignability with
 the independent providers package and context, so contract drift fails acceptance.
 Tools-local imports these contracts through tools, preserving the design graph.
+
+## Consumer acceptance environments
+
+`npm run verify:primitive-packages -- consumer-install consumer` runs the
+browser scenario on the local host, including macOS, with locked Playwright and
+Chromium and both install layouts. Its receipt records the actual platform and
+marks local runs with `acceptanceEnvironment: false`. Local success does not
+certify Ubuntu acceptance. GitHub Actions requires Ubuntu 24.04 before starting
+the scenario; the Node 22/24 acceptance matrix remains authoritative.
