@@ -15,6 +15,7 @@ export interface SkillInvocation {
 export type SkillInvocationSource = "user" | "model";
 
 export interface SkillInvocationOptions {
+  readonly signal?: AbortSignal;
   readonly source?: SkillInvocationSource;
 }
 

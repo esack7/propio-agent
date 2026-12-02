@@ -505,7 +505,7 @@ export async function runInteractiveTurn(
   submission: UiPromptSubmission,
   context: InteractiveSubmissionContext,
   options: {
-    beforeTurn?: () => Promise<void>;
+    beforeTurn?: (signal: AbortSignal) => Promise<string | void>;
     errorPrefix: string;
   },
 ): Promise<number | null> {
@@ -544,11 +544,13 @@ export async function runInteractiveTurn(
   context.setActiveTurnInput?.(turnInput);
 
   try {
-    if (options.beforeTurn) {
-      await options.beforeTurn();
+    const result = await options.beforeTurn?.(abortController.signal);
+    if (typeof result === "string") {
+      ui.beginAssistantResponse();
+      ui.writeAssistant(result);
+    } else {
+      await turnSession.runTurn(submission, abortController.signal);
     }
-
-    await turnSession.runTurn(submission, abortController.signal);
 
     if (abortController.signal.aborted) {
       return resolveInteractiveTurnAbortExitCode(
@@ -693,10 +695,13 @@ async function handleSkillSubmission(
     context,
     {
       errorPrefix: "Failed to activate skill: ",
-      beforeTurn: async () => {
-        await agent.invokeSkill(skillName, rawSkillArgs, {
+      beforeTurn: async (signal) => {
+        const forked = agent.isForkedSkill(skillName);
+        const result = await agent.invokeSkill(skillName, rawSkillArgs, {
           source: "user",
+          signal,
         });
+        if (forked) return result;
       },
     },
   );

@@ -148,6 +148,7 @@ import type {
   McpServerSummary,
   McpToolSummary,
 } from "./mcp/types.js";
+import { SkillTool } from "./tools/skill.js";
 import { loadLocalSkills } from "./skills/loader.js";
 import type {
   InvokedSkillRecord,
@@ -694,11 +695,16 @@ export class Agent {
       taskToolInvoker: (instruction, context) => {
         if (!this.delegationRuntime || !this.activeTurn)
           throw new Error("Task delegation is unavailable outside a turn.");
+        let allowed: Set<string> | undefined;
         return this.delegationRuntime.runChild({
           text: instruction,
           signal: context?.signal,
           instructions: [this.baseRules, this.agentsMdContent].join("\n\n"),
-          tools: () => this.createChildTaskTools(),
+          tools: (child) =>
+            this.createChildTaskTools(child, (names) => {
+              allowed = names;
+            }),
+          resolveToolScope: () => ({ allowedTools: allowed }),
         });
       },
       questionChannel: () => this.questionChannel,
@@ -728,18 +734,8 @@ export class Agent {
         maxTimeoutMs: this.runtimeConfig.bashMaxTimeoutMs,
       },
       skillToolInvoker: {
-        invokeSkill: async (
-          name: string,
-          argumentsText: string | undefined,
-          options:
-            | {
-                readonly source?: "model";
-              }
-            | undefined,
-        ) => {
-          await this.invokeSkill(name, argumentsText, options);
-          return `Activated skill ${name}.`;
-        },
+        invokeSkill: (name, argumentsText, options) =>
+          this.invokeSkill(name, argumentsText, options),
       },
     });
     this.mcpManager = new McpManager({
@@ -2359,6 +2355,32 @@ export class Agent {
       scope,
     };
 
+    let allowed =
+      skill.allowedTools === undefined
+        ? undefined
+        : new Set(skill.allowedTools);
+    if (skill.context === "fork") {
+      const runtime =
+        this.activeTurn && this.delegationRuntime
+          ? this.delegationRuntime
+          : this.createRuntime();
+      const result = await runtime.runChild({
+        text: content,
+        signal: options?.signal,
+        operationId: randomUUID(),
+        skillInvocationId: invocationRecord.invocationId,
+        instructions: [this.baseRules, this.agentsMdContent].join("\n\n"),
+        tools: (child) =>
+          this.createChildTaskTools(child, (names) => {
+            allowed = names;
+          }),
+        resolveToolScope: () => ({ allowedTools: allowed }),
+      });
+      const delivered = JSON.stringify(result);
+      if (source === "user")
+        this.contextManager.insertExternalContext(delivered, undefined);
+      return delivered;
+    }
     this.contextManager.recordInvokedSkill(invocationRecord);
     this.recordConfigurationChange("skill_invoked", "skill_scope");
     return invocationRecord.content;
@@ -2374,10 +2396,8 @@ export class Agent {
     if (source === "model" && skill.disableModelInvocation === true) {
       throw new Error(`Skill is not model-invocable: ${skill.name}`);
     }
-    if (skill.context === "fork") {
-      throw new Error(
-        `Skill "${skill.name}" requests forked execution, which is not supported yet.`,
-      );
+    if (skill.context === "fork" && skill.agent) {
+      throw new Error(`Unsupported skill agent: ${skill.agent}`);
     }
   }
 
@@ -3180,7 +3200,15 @@ export class Agent {
     }
   }
 
-  private createChildTaskTools(): ToolRegistry {
+  isForkedSkill(name: string): boolean {
+    return this.getSkillRegistry().get(name)?.context === "fork";
+  }
+
+  private createChildTaskTools(
+    child?: AgentRuntime,
+    narrow?: (names: Set<string>) => void,
+  ): ToolRegistry {
+    let inlineAllowed: Set<string> | undefined;
     const registry = new ToolRegistry();
     for (const tool of createTaskTools(new SessionTaskList()))
       registry.register(tool, true);
@@ -3202,6 +3230,43 @@ export class Agent {
         true,
       );
     }
+    if (child)
+      registry.register(
+        new SkillTool({
+          invokeSkill: async (name, argumentsText) => {
+            const skill = this.getSkillRegistry().get(name);
+            if (!skill)
+              throw createMissingSkillError(
+                name,
+                this.getSkillRegistry().list(),
+              );
+            this.validateSkillForInvocation(skill, "model");
+            if (skill.context === "fork") {
+              return JSON.stringify(
+                await child.runChild({ text: "nested", tools: () => registry }),
+              );
+            }
+            const content = this.getSkillRegistry().materialize(name, {
+              arguments: argumentsText,
+            });
+            if (skill.allowedTools !== undefined) {
+              const current = registry
+                .getEnabledSchemas()
+                .map((schema) => schema.function.name);
+              inlineAllowed = new Set(
+                current.filter(
+                  (name) =>
+                    skill.allowedTools!.includes(name) &&
+                    (!inlineAllowed || inlineAllowed.has(name)),
+                ),
+              );
+              narrow?.(inlineAllowed);
+            }
+            return content;
+          },
+        }),
+        true,
+      );
     return registry;
   }
 

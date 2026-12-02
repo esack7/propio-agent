@@ -24,11 +24,11 @@ function skillTitle(args: Readonly<Record<string, unknown>>): string {
 export class SkillTool implements PresentedTool {
   readonly name = "skill";
   readonly metadata: ToolMetadata = {
-    capabilities: ["read"],
-    readOnly: true,
+    capabilities: ["external"],
+    readOnly: false,
     concurrencySafe: false,
   };
-  readonly description = "Activate a loaded inline skill.";
+  readonly description = "Invoke a loaded skill and return its result.";
 
   constructor(private readonly invoker: SkillToolInvoker) {}
 
@@ -80,12 +80,8 @@ export class SkillTool implements PresentedTool {
     const argumentsText =
       typeof args.arguments === "string" ? args.arguments : undefined;
 
-    await this.invoker.invokeSkill(name, argumentsText, {
+    return this.invoker.invokeSkill(name, argumentsText, {
       source: "model",
     });
-
-    return argumentsText
-      ? `Activated skill ${name} with arguments.`
-      : `Activated skill ${name}.`;
   }
 }
