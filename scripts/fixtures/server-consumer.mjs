@@ -176,10 +176,12 @@ try {
             ],
           };
         else {
-          assert.equal(typeof last.content, "string");
+          assert.equal(last.toolResults?.length, 1);
+          const result = last.toolResults[0];
+          assert.equal(typeof result.content, "string");
           yield {
             type: "assistant_text",
-            delta: `Echo result: ${last.content}`,
+            delta: `Echo result: ${result.content}`,
           };
         }
       },
