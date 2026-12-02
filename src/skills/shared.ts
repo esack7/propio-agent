@@ -1,8 +1,4 @@
-import type {
-  InvokedSkillRecord,
-  Skill,
-  SkillLoadDiagnostic,
-} from "./types.js";
+import type { Skill, SkillLoadDiagnostic } from "./types.js";
 
 export function createMissingSkillError(
   name: string,
@@ -41,24 +37,5 @@ export function cloneSkill(skill: Skill): Skill {
     ...(skill.arguments ? { arguments: [...skill.arguments] } : {}),
     ...(skill.allowedTools ? { allowedTools: [...skill.allowedTools] } : {}),
     ...(skill.paths ? { paths: [...skill.paths] } : {}),
-  };
-}
-
-function cloneInvocationScope(
-  scope: InvokedSkillRecord["scope"],
-): InvokedSkillRecord["scope"] {
-  return {
-    ...scope,
-    ...(scope.allowedTools ? { allowedTools: [...scope.allowedTools] } : {}),
-    ...(scope.warnings ? { warnings: [...scope.warnings] } : {}),
-  };
-}
-
-export function cloneInvokedSkillRecord(
-  record: InvokedSkillRecord,
-): InvokedSkillRecord {
-  return {
-    ...record,
-    scope: cloneInvocationScope(record.scope),
   };
 }

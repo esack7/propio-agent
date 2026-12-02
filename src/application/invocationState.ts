@@ -13,3 +13,22 @@ export interface InvokedSkillRecord {
   readonly invokedAt: string;
   readonly scope: SkillInvocationScope;
 }
+
+function cloneInvocationScope(
+  scope: InvokedSkillRecord["scope"],
+): InvokedSkillRecord["scope"] {
+  return {
+    ...scope,
+    ...(scope.allowedTools ? { allowedTools: [...scope.allowedTools] } : {}),
+    ...(scope.warnings ? { warnings: [...scope.warnings] } : {}),
+  };
+}
+
+export function cloneInvokedSkillRecord(
+  record: InvokedSkillRecord,
+): InvokedSkillRecord {
+  return {
+    ...record,
+    scope: cloneInvocationScope(record.scope),
+  };
+}

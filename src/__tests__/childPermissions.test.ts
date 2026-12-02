@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -461,7 +462,12 @@ it("filters deferred discovery and selection without granting approval, and keep
       (request) => {
         expect(request.tools?.map((s) => s.function.name)).toContain(names[0]);
         return [
-          call(MCP_DISCOVERY, { name: names[2], revision: selection.revision }),
+          call(MCP_DISCOVERY, {
+            name: names[2],
+            revision: createHash("sha256")
+              .update(JSON.stringify(catalog[2]))
+              .digest("hex"),
+          }),
         ];
       },
       (request) => {

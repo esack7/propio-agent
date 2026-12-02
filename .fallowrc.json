@@ -1,0 +1,3 @@
+{
+  "entry": ["src/__tests__/fixtures/subagents-consumer.mjs"]
+}

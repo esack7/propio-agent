@@ -56,8 +56,6 @@ export interface Skill extends SkillMetadata {
   readonly skillFile: string;
 }
 
-export type { InvokedSkillRecord } from "../application/invocationState.js";
-
 export type SkillLoadDiagnosticSeverity = "info" | "warning" | "error";
 
 export interface SkillLoadDiagnostic {

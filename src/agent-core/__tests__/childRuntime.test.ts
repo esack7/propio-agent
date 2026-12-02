@@ -51,7 +51,7 @@ function runtime(
     context: new ConversationManager(),
     tools,
     policy,
-    systemPrompt: "APPROVED",
+    systemPrompt: "PARENT_ONLY_INSTRUCTIONS",
     integrations,
   });
 }
@@ -86,6 +86,7 @@ it("keeps parent and sibling conversations private while all three counters reac
     const round = requests[key]!.push(prompt);
     if (key !== "parent") {
       expect(prompt).not.toContain("PARENT_PRIVATE");
+      expect(prompt).not.toContain("PARENT_ONLY_INSTRUCTIONS");
       expect(prompt).not.toContain("PARENT_ROUND_");
       expect(prompt).not.toContain("PARENT_TOOL_PRIVATE");
       expect(prompt).toContain("APPROVED_CHILD");
@@ -290,4 +291,16 @@ it("inherits parent cancellation and settles a pending child interaction only on
       })
     ).status,
   ).toBe("cancelled");
+});
+
+it("preserves a genuine replacement character at the UTF-8 truncation boundary", async () => {
+  const parent = runtime(
+    providerFor(() => [text("a".repeat(42) + "�" + "overflow".repeat(10))]),
+  );
+  const result = await parent.runChild({
+    text: "child",
+    resultLimitBytes: 64,
+    tools: () => new ToolRegistry(),
+  });
+  expect(result.text).toBe("a".repeat(42) + "�\n[result truncated]");
 });

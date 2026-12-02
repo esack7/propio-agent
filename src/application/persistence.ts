@@ -448,11 +448,8 @@ function restoreInvokedSkill(
   record: PersistedInvokedSkillRecord,
   index: number,
 ): InvokedSkillRecord {
-  return {
-    invocationStateVersion: 1,
-    invocationId:
-      record.invocationId ??
-      createTraceRevisionId({ legacyInvocation: record, index }),
+  // Hash the historical restored shape before applying new empty-list semantics.
+  const historical = {
     name: record.name,
     source: record.source,
     skillRoot: record.skillRoot,
@@ -460,6 +457,14 @@ function restoreInvokedSkill(
     ...(record.arguments ? { arguments: record.arguments } : {}),
     content: record.content,
     invokedAt: record.invokedAt,
+    scope: restoreSkillScope(record.scope),
+  };
+  return {
+    ...historical,
+    invocationStateVersion: 1,
+    invocationId:
+      record.invocationId ??
+      createTraceRevisionId({ legacyInvocation: historical, index }),
     scope: restoreSkillScope({
       ...record.scope,
       allowedTools:

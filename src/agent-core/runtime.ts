@@ -173,9 +173,10 @@ function boundedChildResult(
   const truncated = bytes.length > limit;
   const marker = "\n[result truncated]";
   const bounded = truncated
-    ? new TextDecoder("utf-8", { fatal: false })
-        .decode(bytes.subarray(0, limit - Buffer.byteLength(marker)))
-        .replace(/\ufffd$/, "") + marker
+    ? new TextDecoder("utf-8").decode(
+        bytes.subarray(0, limit - Buffer.byteLength(marker)),
+        { stream: true },
+      ) + marker
     : text;
   return { runId, status, text: bounded, truncated };
 }
