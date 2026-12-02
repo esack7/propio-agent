@@ -121,7 +121,19 @@ try {
     "--json",
   ]);
   const installedPaths = installed
-    .filter(([, entry]) => !entry.link)
+    .filter(([location, entry]) => {
+      if (entry.link) return false;
+      // Linked installs include empty scope namespace records in the lock,
+      // even when that scope exists only beneath a package's store directory.
+      // These records describe no artifact and need not exist at the root.
+      if (
+        /(?:^|\/)node_modules\/@[^/]+$/.test(location) &&
+        Object.keys(entry).length === 0
+      )
+        return false;
+      assert.equal(typeof entry.version, "string", location);
+      return true;
+    })
     .map(([location, entry]) => {
       const directory = realpathSync(path.join(consumer, location));
       const manifest = JSON.parse(
