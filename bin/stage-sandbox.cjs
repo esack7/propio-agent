@@ -21,15 +21,21 @@ function copyPackage(directory, target, application = false) {
 
 function copyFiles(directory, target, files) {
   fs.mkdirSync(target, { recursive: true });
-  for (const entry of files ?? fs.readdirSync(directory)) {
-    if (["node_modules", ".git"].includes(entry)) continue;
-    // Optional release assets (notably shrinkwrap) may not exist in a checkout.
-    if (!fs.existsSync(path.join(directory, entry))) continue;
+  const entries = files ?? fs.readdirSync(directory);
+  for (const entry of entries.filter((entry) => isShippedFile(directory, entry))) {
     fs.cpSync(path.join(directory, entry), path.join(target, entry), {
       recursive: true,
       dereference: true,
     });
   }
+}
+
+function isShippedFile(directory, entry) {
+  // Optional release assets (notably shrinkwrap) may not exist in a checkout.
+  return (
+    !["node_modules", ".git"].includes(entry) &&
+    fs.existsSync(path.join(directory, entry))
+  );
 }
 
 function copyDependencies(directory, target, manifest) {
