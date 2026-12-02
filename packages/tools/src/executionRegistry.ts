@@ -206,7 +206,6 @@ export class ToolRegistry {
    * @returns Promise resolving to the string result from the tool, or an error message if execution fails
    */
   // Public executor contract read structurally by AgentRuntime.
-  // fallow-ignore-next-line unused-class-member
   readonly managesExecutionAdmission = true;
 
   async executeWithStatus(

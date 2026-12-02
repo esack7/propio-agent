@@ -29,17 +29,29 @@ function run(command, args, cwd = root) {
 }
 const names = ["policy", "context", "tools", "tools-local"];
 function moduleReference(node) {
-  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
-    return node.moduleSpecifier;
-  if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument))
-    return node.argument.literal;
-  if (!ts.isCallExpression(node)) return;
+  if (isStaticReference(node)) return node.moduleSpecifier;
+  switch (node.kind) {
+    case ts.SyntaxKind.ImportType:
+      return importTypeReference(node);
+    case ts.SyntaxKind.CallExpression:
+      return callReference(node);
+  }
+}
+function isStaticReference(node) {
+  return ts.isImportDeclaration(node) || ts.isExportDeclaration(node);
+}
+function importTypeReference(node) {
+  if (ts.isLiteralTypeNode(node.argument)) return node.argument.literal;
+}
+function isRequire(expression) {
+  return ts.isIdentifier(expression) && expression.text === "require";
+}
+function callReference(node) {
   const dynamic = node.expression.kind === ts.SyntaxKind.ImportKeyword;
-  const requireCall =
-    ts.isIdentifier(node.expression) && node.expression.text === "require";
-  if (!dynamic && !requireCall) return;
+  if (!dynamic && !isRequire(node.expression)) return;
   const argument = node.arguments[0];
-  assert(argument && ts.isStringLiteralLike(argument), "Nonliteral import");
+  assert(argument, "Missing import argument");
+  assert(ts.isStringLiteralLike(argument), "Nonliteral import");
   return argument;
 }
 function assertReference(name, manifest, filename, value) {
@@ -61,6 +73,9 @@ function assertReference(name, manifest, filename, value) {
   }
   if (/^(node:|fs$|fs\/|path$|crypto$|child_process$|util$)/.test(value))
     return;
+  assertDependency(name, manifest, filename, value);
+}
+function assertDependency(name, manifest, filename, value) {
   const dependency = value.startsWith("@")
     ? value.split("/").slice(0, 2).join("/")
     : value.split("/")[0];
@@ -125,6 +140,15 @@ function installConsumer(artifacts, local, strategy) {
   const lock = JSON.parse(
     readFileSync(path.join(consumer, "package-lock.json")),
   );
+  assertInstalledClosure(lock, local);
+  verifyConsumer(consumer, local, strategy);
+  return {
+    local,
+    strategy,
+    installed: Object.keys(lock.packages).filter(Boolean),
+  };
+}
+function assertInstalledClosure(lock, local) {
   const forbidden = [
     "@propio-ai/agent",
     "cross-spawn",
@@ -150,6 +174,8 @@ function installConsumer(artifacts, local, strategy) {
         !location.endsWith(`node_modules/${dependency}`),
         `Forbidden installed dependency: ${location}`,
       );
+}
+function verifyConsumer(consumer, local, strategy) {
   if (strategy === "linked")
     run(
       process.execPath,
@@ -179,6 +205,9 @@ function installConsumer(artifacts, local, strategy) {
     consumer,
   );
   run(process.execPath, ["verify.mjs"], consumer);
+  verifyEntries(consumer, local);
+}
+function verifyEntries(consumer, local) {
   const selected = local ? ["tools", "tools-local"] : ["tools"];
   const entries = selected.flatMap((name) =>
     Object.keys(
@@ -229,11 +258,6 @@ function installConsumer(artifacts, local, strategy) {
     ],
     consumer,
   );
-  return {
-    local,
-    strategy,
-    installed: Object.keys(lock.packages).filter(Boolean),
-  };
 }
 try {
   execFileSync(
