@@ -5,20 +5,19 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { stageMcpCandidate } from "./pack-mcp-candidate.mjs";
 
 const temporary = mkdtempSync(path.join(tmpdir(), "propio-mcp-feasibility-"));
 const consumer = path.join(temporary, "consumer");
 const tooling = path.join(temporary, "tooling");
 const npmVersion = "10.9.9";
-const candidate = "@modelcontextprotocol/sdk@1.29.0";
+const candidate = "@propio-ai/mcp-remote-candidate@0.0.0-feasibility.1";
 const env = {
   ...process.env,
   NODE_PATH: "",
@@ -32,26 +31,6 @@ function npm(args, cwd = consumer) {
     encoding: "utf8",
     timeout: 300000,
   });
-}
-function compile(source, destination) {
-  if (source instanceof URL) source = fileURLToPath(source);
-  mkdirSync(destination, { recursive: true });
-  for (const entry of readdirSync(source, { withFileTypes: true })) {
-    const input = path.join(source, entry.name);
-    if (entry.isDirectory()) compile(input, path.join(destination, entry.name));
-    else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".d.ts")) {
-      const output = ts.transpileModule(readFileSync(input, "utf8"), {
-        compilerOptions: {
-          target: ts.ScriptTarget.ES2022,
-          module: ts.ModuleKind.ES2022,
-        },
-      }).outputText;
-      writeFileSync(
-        path.join(destination, entry.name.replace(/\.ts$/, ".js")),
-        output,
-      );
-    }
-  }
 }
 
 try {
@@ -72,19 +51,26 @@ try {
       `npm@${npmVersion}`,
       "jest@30.4.2",
       "@jest/globals@30.4.1",
+      "@modelcontextprotocol/sdk@1.29.0",
     ],
     { cwd: temporary, env, stdio: "pipe", timeout: 300000 },
   );
   assert.equal(npm(["--version"]).trim(), npmVersion);
-  // Default optional dependencies and lifecycle behavior are deliberately retained.
+  const staging = path.join(temporary, "candidate");
+  mkdirSync(staging);
+  const source = stageMcpCandidate(staging);
+  const packed = JSON.parse(
+    npm(["pack", "--json", "--pack-destination", temporary], staging),
+  )[0];
+  const tarball = path.join(temporary, packed.filename);
+  // Default optional dependencies and lifecycle behavior are retained.
   npm([
     "install",
     "--omit=dev",
     "--save-exact",
     "--no-audit",
     "--no-fund",
-    candidate,
-    "ajv@8.20.0",
+    tarball,
   ]);
   const lockText = readFileSync(
     path.join(consumer, "package-lock.json"),
@@ -99,39 +85,76 @@ try {
       location,
     ),
   );
-  const artifact = lock.packages["node_modules/@modelcontextprotocol/sdk"];
-  assert.equal(artifact.version, "1.29.0");
+  const artifact =
+    lock.packages["node_modules/@propio-ai/mcp-remote-candidate"];
+  assert.equal(artifact.version, "0.0.0-feasibility.1");
+  assert.equal(artifact.integrity, packed.integrity);
+  assert(
+    !installed.some(([location]) =>
+      location.endsWith("/@modelcontextprotocol/sdk"),
+    ),
+  );
   assert.match(artifact.integrity, /^sha512-/);
   const tree = npm(["ls", "--omit=dev", "--all", "--json"]);
   const paths = forbidden.map(([location]) => ({
     location,
     explanation: npm(["explain", location, "--json"]),
   }));
-  // Transpile the existing portable implementation and OAuth scenarios, never
-  // resolving runtime dependencies from the producer or the verifier's tooling.
-  compile(new URL("../src/mcp/", import.meta.url), path.join(consumer, "mcp"));
-  mkdirSync(path.join(consumer, "tools"));
-  const validator = ts.transpileModule(
-    readFileSync(
-      new URL("../src/tools/argumentValidation.ts", import.meta.url),
-      "utf8",
-    ),
-    {
-      compilerOptions: {
-        module: ts.ModuleKind.ES2022,
-        target: ts.ScriptTarget.ES2022,
-      },
-    },
-  ).outputText;
-  writeFileSync(path.join(consumer, "tools/argumentValidation.js"), validator);
-  cpSync(
+  // Only test/server fixtures use SDK/Jest from the separate tooling install.
+  // Every client import resolves through the installed production package entry.
+  const fixtures = path.join(consumer, "tests");
+  mkdirSync(path.join(fixtures, "fixtures"), { recursive: true });
+  function fixture(input, output, typescript = false) {
+    let text = readFileSync(input, "utf8");
+    if (typescript)
+      text = ts.transpileModule(text, {
+        compilerOptions: {
+          module: ts.ModuleKind.ES2022,
+          target: ts.ScriptTarget.ES2022,
+        },
+      }).outputText;
+    text = text
+      .replaceAll('"../index.js"', '"@propio-ai/mcp-remote-candidate"')
+      .replaceAll('"./mcp/index.js"', '"@propio-ai/mcp-remote-candidate"')
+      .replace(
+        /(["'])@modelcontextprotocol\/sdk\/([^"']+)\1/g,
+        (_match, quote, relative) =>
+          quote +
+          path.join(
+            tooling,
+            "node_modules/@modelcontextprotocol/sdk/dist/esm",
+            relative,
+          ) +
+          quote,
+      );
+    writeFileSync(output, text);
+  }
+  fixture(
+    new URL("../src/mcp/__tests__/scopedOAuth.test.ts", import.meta.url),
+    path.join(fixtures, "scopedOAuth.test.js"),
+    true,
+  );
+  fixture(
+    new URL("../src/mcp/__tests__/fixtures/oauth.ts", import.meta.url),
+    path.join(fixtures, "fixtures/oauth.js"),
+    true,
+  );
+  fixture(
     new URL("./fixtures/mcp-feasibility/remote.test.mjs", import.meta.url),
-    path.join(consumer, "remote.test.mjs"),
+    path.join(fixtures, "remote.test.mjs"),
+  );
+  fixture(
+    new URL("./fixtures/mcp-feasibility/contracts.test.mjs", import.meta.url),
+    path.join(fixtures, "contracts.test.mjs"),
   );
   const config = {
     rootDir: consumer,
     transform: {},
-    testMatch: ["**/scopedOAuth.test.js", "**/remote.test.mjs"],
+    testMatch: [
+      "**/scopedOAuth.test.js",
+      "**/remote.test.mjs",
+      "**/contracts.test.mjs",
+    ],
     testTimeout: 30000,
     moduleNameMapper: {
       "^@jest/globals$": path.join(
@@ -165,6 +188,13 @@ try {
     criterion: "mcp-feasibility",
     candidate,
     artifact,
+    source,
+    reviewedRevision: process.env.MCP_FEASIBILITY_REVISION ?? null,
+    packed: {
+      filename: packed.filename,
+      integrity: packed.integrity,
+      shasum: packed.shasum,
+    },
     node: process.version,
     npm: npmVersion,
     installed,
@@ -178,6 +208,11 @@ try {
   if (process.env.MCP_FEASIBILITY_OUTPUT) {
     const output = path.resolve(process.env.MCP_FEASIBILITY_OUTPUT);
     mkdirSync(output, { recursive: true });
+    cpSync(tarball, path.join(output, packed.filename));
+    cpSync(
+      path.join(staging, "source-manifest.json"),
+      path.join(output, "source-manifest.json"),
+    );
     writeFileSync(path.join(output, "package-lock.json"), lockText);
     writeFileSync(path.join(output, "installed-tree.json"), tree);
     writeFileSync(
@@ -189,7 +224,7 @@ try {
   assert.equal(
     receipt.accepted,
     true,
-    "Candidate rejected: headless and all remote/OAuth/cancellation probes must pass. See docs/mcp-feasibility.md for the pending scope decision.",
+    "Candidate rejected: headless and all remote/OAuth/cancellation probes must pass. See docs/mcp-feasibility.md for the maintained candidate contract.",
   );
 } finally {
   rmSync(temporary, { recursive: true, force: true });

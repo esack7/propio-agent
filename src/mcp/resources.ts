@@ -1,4 +1,4 @@
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "./remoteClient.js";
 import { projectMcpResult } from "./content.js";
 import type { McpToolResult } from "./types.js";
 

@@ -1,4 +1,7 @@
 {
-  "entry": ["src/__tests__/fixtures/subagents-consumer.mjs"],
+  "entry": [
+    "src/__tests__/fixtures/subagents-consumer.mjs",
+    "src/mcp/remote.ts"
+  ],
   "ignorePatterns": ["packages/agent/package.json"]
 }

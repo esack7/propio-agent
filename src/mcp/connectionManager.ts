@@ -22,8 +22,7 @@ import {
 import { closeClientBestEffort } from "./cleanup.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { ExplicitStdioTransport } from "./stdioTransport.js";
+import { RemoteClient, type Client } from "./remoteClient.js";
 import { isAbsolute } from "node:path";
 import {
   PromptListChangedNotificationSchema,
@@ -623,10 +622,10 @@ export class McpConnectionManager {
     return adapter;
   }
 
-  private createTransport(
+  private async createTransport(
     name: string,
     config: McpServerConfigEntry,
-  ): Transport {
+  ): Promise<Transport> {
     if (config.transport !== "streamable-http") {
       return this.createStdioTransport(name, config);
     }
@@ -645,10 +644,11 @@ export class McpConnectionManager {
     });
   }
 
-  private createStdioTransport(
+  private async createStdioTransport(
     name: string,
     config: McpStdioConfigEntry,
-  ): Transport {
+  ): Promise<Transport> {
+    const { ExplicitStdioTransport } = await import("./stdioTransport.js");
     return new ExplicitStdioTransport(
       config.command,
       [...(config.args ?? [])],
@@ -662,14 +662,27 @@ export class McpConnectionManager {
     );
   }
 
-  private createConnection(
+  private async createConnection(
     runtime: McpServerRuntime,
     config: McpServerConfigEntry,
     connectionId: number,
-  ): { client: Client; transport: Transport } {
-    const transport = this.createTransport(runtime.name, config);
+  ): Promise<{ client: Client; transport: Transport }> {
+    const transport = await this.createTransport(runtime.name, config);
 
-    const client = new Client(this.clientIdentity);
+    if (this.closed || runtime.connectionId !== connectionId) {
+      void transport.close();
+      throw new Error("MCP connection replaced");
+    }
+    const client: Client =
+      config.transport === "streamable-http"
+        ? new RemoteClient(this.clientIdentity)
+        : new (
+            await import("@modelcontextprotocol/sdk/client/index.js")
+          ).Client(this.clientIdentity);
+    if (this.closed || runtime.connectionId !== connectionId) {
+      void transport.close();
+      throw new Error("MCP connection replaced");
+    }
     runtime.client = client;
     runtime.transport = transport;
     client.onerror = (error) => {
@@ -783,7 +796,7 @@ export class McpConnectionManager {
       return;
     runtime.status = "pending";
 
-    const { client, transport } = this.createConnection(
+    const { client, transport } = await this.createConnection(
       runtime,
       config,
       connectionId,

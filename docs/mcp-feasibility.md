@@ -1,79 +1,78 @@
 # Remote MCP client feasibility
 
-Status: blocked pending an owner scope decision. SDK 1.29.0 passed all 10 OAuth
-and cancellation probes but failed the production dependency closure. An isolated
-install of client 2.4.0 also includes cross-spawn. No custom client is authorized or implemented by this slice.
-The headless acceptance requirement remains unchanged.
+The owner authorized implementing and maintaining a custom remote client after
+both upstream candidates failed the production dependency requirement. The
+original slice base and failed receipts remain authoritative historical evidence;
+this implementation does not replace or rewrite them. No further scope decision
+is pending.
 
-The first exact candidate is `@modelcontextprotocol/sdk@1.29.0`, matching the
-current production integration. The known failing dependency path is SDK →
-`cross-spawn` → `path-key`, `shebang-command` (→ `shebang-regex`), and
-`which` (→ `isexe`). Importing only the HTTP subpath does not remove these
-installed production dependencies. The upstream split v2 client is another path
-to evaluate, but no exact v2 artifact or passing installation is claimed here.
-Do not treat inspection of an upstream source manifest as artifact evidence.
+## Maintained candidate
+
+`@propio-ai/mcp-remote-candidate@0.0.0-feasibility.1` is a local, unpublished
+feasibility artifact. Its public remote entry rejects stdio configuration. The
+production connection manager uses the custom `RemoteClient` for HTTP, including
+negotiation, capability checks and typed request methods. Existing manager-owned
+pagination, catalog invalidation, output validation, owner-scoped OAuth storage,
+refresh/revocation protections, deadlines and result projection remain shared.
+The CLI/local entry continues to load the original SDK client and explicit stdio
+adapter lazily for local connections.
+
+The candidate reuses the pinned SDK 1.29.0 portable protocol framing,
+Streamable HTTP/SSE transport, OAuth, schemas and their statically imported
+portable helpers. `scripts/pack-mcp-candidate.mjs` stages their complete module
+closure from the locked development SDK, includes its MIT license, records
+module hashes and declares the portable modules' external dependencies at exact
+installed versions. It does not install the SDK in the production consumer,
+prune an installed tree, or disable optional dependencies. The upstream client,
+stdio implementation and process-launching dependencies are not part of that
+portable closure. This is an explicitly maintained source distribution; upstream
+security fixes to reused modules must be reviewed alongside custom-client fixes.
+The feasibility artifact is JavaScript-only; the subsequent mcp-package slice
+owns the final package boundary, public declarations and publication policy.
+
+## Runner evidence
 
 The runner invokes:
 
 ```sh
 MCP_FEASIBILITY_OUTPUT=/absolute/disposable/evidence \
+MCP_FEASIBILITY_REVISION=<full-reviewed-commit-sha> \
   npm run verify:primitive-packages -- mcp-feasibility mcp-feasibility
 ```
 
-This uses npm 10.9.9 with a fresh cache and empty production consumer, preserving
-default optional dependencies. It records the complete lockfile, installed tree,
-exact SDK integrity/resolution, forbidden installed paths and `npm explain`
-chains. It runs the existing scoped OAuth suite against the isolated candidate,
-including discovery, PKCE, state rejection, refresh rotation/serialization,
-revocation races, deadlines, unsafe endpoints, and owner isolation. A loopback
-Streamable HTTP probe carries forward the HTTP cancellation scenario: pre-abort
-makes zero calls, in-flight abort reports unknown completion, a subsequent tool
-call succeeds on the same connection, and invocation counts exclude replay.
-Verifier/Jest dependencies live separately from the production consumer. Source
-is transpiled using the repository compiler; no producer runtime dependency
-resolution or CLI install is used. The existing manager still imports its stdio
-adapter; this probe does not certify that manager as remote-only.
+The harness packs the local candidate, installs that exact tarball into an empty
+production consumer using npm 10.9.9, a fresh cache and default optionals, and
+runs the existing scoped OAuth and HTTP cancellation scenarios through its
+installed public remote entry. Additional installed-entry contracts exercise
+paginated discovery, HTTP session isolation, SSE list-change notifications,
+resource/prompt capability and authorization handling, typed media/structured
+results and independently disposed owners. The server SDK and Jest live in a
+separate tooling install; no production-client import is mapped to that install.
+The producer's node_modules and transpiled producer client files cannot satisfy
+client imports in these probes.
 
-The verifier fails if either the probes fail or a forbidden dependency remains;
-a functional SDK with `cross-spawn` is not acceptance. Missing installation or
-probe evidence also cannot count as success. The runner owns execution, reviewed
-revision attribution and preservation of these generated receipts. No completed
-install or probe result is asserted in this document.
+The output retains the exact tarball, npm SHA-512 integrity and SHA-1 shasum,
+source-manifest SHA-256 (the exact local candidate content identity), every staged
+module's SHA-256, optional runner-supplied reviewed Git SHA, production lockfile,
+installed dependency tree and forbidden-path explanations. The verifier rejects
+an installed SDK, any forbidden shell/terminal dependency or any failed probe.
+A receipt with a null reviewedRevision must be attributed to the reviewed commit
+by the runner before being used as final review evidence. The source digest and
+tarball integrity identify the exercised bytes independently of that attribution.
+The runner owns execution and retention of receipts; this document does not
+assert an unexecuted passing result.
 
-If the SDK path fails, alternatives are an exact maintained remote-only client
-with the same probes, an upstream dependency split, or a maintained custom client.
-Pruning installed dependencies, disabling default optionals, bundling away an
-installed dependency, or relaxing headless acceptance are not passing paths.
+## Failed upstream receipts (retained)
 
-A custom client would own JSON-RPC lifecycle and negotiation, Streamable HTTP
-sessions/SSE framing, discovery/pagination/notifications, typed errors/results,
-request cancellation/deadlines and bounded shutdown. Its OAuth responsibilities
-include protected-resource and authorization-server discovery, issuer/endpoint
-validation, registration, PKCE/state, refresh rotation, scope challenges,
-owner-scoped revision-safe persistence and revocation races. Existing owner
-storage and application interaction contracts should be retained.
+SDK 1.29.0 passed 10/10 OAuth and cancellation probes but installed cross-spawn.
+Its dependency path is SDK → cross-spawn → path-key, shebang-command
+(→ shebang-regex), and which (→ isexe). Client 2.4.0 independently installed
+cross-spawn with default production optionals; behavior probes were unnecessary
+once its dependency closure failed.
 
-Planning estimate (not measured): 3–5 engineer-weeks for implementation and
-protocol/OAuth/security regression coverage, plus 1–2 engineer-days per month for
-upstream protocol/security monitoring and compatibility updates; major protocol
-changes could require another week or more. An upstream split reduces that
-maintenance burden but has an external schedule.
-
-Outstanding owner decision, after runner evidence confirms failed candidates:
-authorize this custom-client scope and maintenance commitment, select an exact
-alternative maintained candidate, or defer MCP extraction. Do not begin custom
-protocol implementation before that decision.
-
-## Executed candidate evidence
-
-SDK 1.29.0 was installed from its exact registry artifact in a fresh production
-consumer with default optionals. The existing scoped OAuth suite and remote
-cancellation fixture passed 10/10 tests. The receipt reports headless=false and
-accepted=false because cross-spawn is installed. Client 2.4.0 was independently
-installed from its exact registry artifact with default production optionals. Its
-installed lock and tree also contain cross-spawn. Behavior probes were not run for
-2.4.0 because this dependency closure already rejects it.
-
-The meta-repo retains lockfiles, installed trees and receipts under
-specs/primitive-packages/evidence/mcp-sdk-1.29.0 and mcp-client-2.4.0.
-These are failed feasibility receipts. Acceptance remains pending.
+The meta-repo retains the original lockfiles, installed trees and receipts under
+`specs/primitive-packages/evidence/mcp-sdk-1.29.0` and `mcp-client-2.4.0`.
+Neither failed receipt certifies this custom candidate. Final acceptance requires
+a new passing installed-candidate receipt. Local stdio parity remains covered by
+the repository's existing local adapter tests; the complete server dependency
+tree will be checked again in consumer-install.
