@@ -108,7 +108,9 @@ it("enforces source flags and unsupported agents before making a child request; 
   await expect(agent.invokeSkill("named")).rejects.toThrow(
     "Unsupported skill agent",
   );
-  expect(await agent.invokeSkill("inline", "value")).toBe("INLINE value");
+  expect(await agent.invokeSkill("inline", "value")).toBe(
+    `Base directory for this skill: ${join(roots[roots.length - 1], ".propio", "skills", "inline")}\nINLINE value`,
+  );
   expect(requests).toHaveLength(0);
 });
 

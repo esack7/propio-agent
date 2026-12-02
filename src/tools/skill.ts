@@ -52,7 +52,7 @@ export class SkillTool implements PresentedTool {
       function: {
         name: "skill",
         description:
-          "Expands a loaded skill into the conversation. The skill becomes active immediately and can apply allowed-tools restrictions while it runs.",
+          "Invoke a loaded skill. Inline skills become active in this conversation; forked skills run in an isolated child and return its result. Skill allowed-tools restrictions narrow the available tools.",
         parameters: {
           type: "object",
           properties: {

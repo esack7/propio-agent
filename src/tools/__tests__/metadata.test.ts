@@ -54,11 +54,11 @@ describe("tool metadata", () => {
     });
   });
 
-  it("marks the skill tool as a read that must not run concurrently", () => {
+  it("marks the skill tool as capable of effects and nonconcurrent because it can fork", () => {
     const tool = new SkillTool({} as never);
     expect(tool.metadata).toEqual({
-      capabilities: ["read"],
-      readOnly: true,
+      capabilities: ["external"],
+      readOnly: false,
       concurrencySafe: false,
     });
   });
