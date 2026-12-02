@@ -21,9 +21,7 @@
         "latest": "1.4.0",
         "primitive-staging": "2.0.0"
       },
-      "maintainers": [
-        "esack7 <isaacheist@gmail.com>"
-      ]
+      "maintainers": ["esack7 <isaacheist@gmail.com>"]
     },
     "nextMajor": 2,
     "owner": "esack7",
@@ -32,9 +30,7 @@
       {
         "name": "@propio-ai/policy",
         "available": false,
-        "maintainers": [
-          "esack7 <isaacheist@gmail.com>"
-        ],
+        "maintainers": ["esack7 <isaacheist@gmail.com>"],
         "previousTags": {
           "latest": "2.0.0",
           "primitive-staging": "2.0.0"
@@ -44,9 +40,7 @@
       {
         "name": "@propio-ai/skills",
         "available": false,
-        "maintainers": [
-          "esack7 <isaacheist@gmail.com>"
-        ],
+        "maintainers": ["esack7 <isaacheist@gmail.com>"],
         "previousTags": {
           "latest": "2.0.0",
           "primitive-staging": "2.0.0"
@@ -56,9 +50,7 @@
       {
         "name": "@propio-ai/trace",
         "available": false,
-        "maintainers": [
-          "esack7 <isaacheist@gmail.com>"
-        ],
+        "maintainers": ["esack7 <isaacheist@gmail.com>"],
         "previousTags": {
           "latest": "2.0.0",
           "primitive-staging": "2.0.0"
@@ -68,9 +60,7 @@
       {
         "name": "@propio-ai/context",
         "available": false,
-        "maintainers": [
-          "esack7 <isaacheist@gmail.com>"
-        ],
+        "maintainers": ["esack7 <isaacheist@gmail.com>"],
         "previousTags": {
           "latest": "2.0.0",
           "primitive-staging": "2.0.0"
@@ -80,9 +70,7 @@
       {
         "name": "@propio-ai/tools",
         "available": false,
-        "maintainers": [
-          "esack7 <isaacheist@gmail.com>"
-        ],
+        "maintainers": ["esack7 <isaacheist@gmail.com>"],
         "previousTags": {
           "latest": "2.0.0",
           "primitive-staging": "2.0.0"
@@ -92,9 +80,7 @@
       {
         "name": "@propio-ai/tools-local",
         "available": false,
-        "maintainers": [
-          "esack7 <isaacheist@gmail.com>"
-        ],
+        "maintainers": ["esack7 <isaacheist@gmail.com>"],
         "previousTags": {
           "latest": "2.0.0",
           "primitive-staging": "2.0.0"
@@ -104,9 +90,7 @@
       {
         "name": "@propio-ai/mcp",
         "available": false,
-        "maintainers": [
-          "esack7 <isaacheist@gmail.com>"
-        ],
+        "maintainers": ["esack7 <isaacheist@gmail.com>"],
         "previousTags": {
           "latest": "2.0.0",
           "primitive-staging": "2.0.0"
@@ -116,9 +100,7 @@
       {
         "name": "@propio-ai/agent-core",
         "available": false,
-        "maintainers": [
-          "esack7 <isaacheist@gmail.com>"
-        ],
+        "maintainers": ["esack7 <isaacheist@gmail.com>"],
         "previousTags": {
           "latest": "2.0.0",
           "primitive-staging": "2.0.0"
@@ -128,9 +110,7 @@
       {
         "name": "@propio-ai/agent",
         "available": false,
-        "maintainers": [
-          "esack7 <isaacheist@gmail.com>"
-        ],
+        "maintainers": ["esack7 <isaacheist@gmail.com>"],
         "previousTags": {
           "latest": "1.4.0",
           "primitive-staging": "2.0.0"

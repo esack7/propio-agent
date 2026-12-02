@@ -10,10 +10,7 @@
         "file": "release.yml"
       }
     },
-    "permissions": [
-      "createPackage",
-      "manageDistTags"
-    ]
+    "permissions": ["createPackage", "manageDistTags"]
   },
   "after": [
     {
@@ -26,11 +23,7 @@
         },
         "environment": null
       },
-      "permissions": [
-        "createPackage",
-        "createStagedPackage",
-        "manageDistTags"
-      ]
+      "permissions": ["createPackage", "createStagedPackage", "manageDistTags"]
     }
   ],
   "verifiedAt": "2026-12-02T14:58:30.098Z"

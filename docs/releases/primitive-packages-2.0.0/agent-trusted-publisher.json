@@ -12,10 +12,7 @@
         },
         "environment": null
       },
-      "permissions": [
-        "createPackage",
-        "createStagedPackage"
-      ],
+      "permissions": ["createPackage", "createStagedPackage"],
       "createdAt": "2026-07-28T03:51:21.295Z"
     }
   ],
@@ -27,10 +24,7 @@
         "file": "release.yml"
       }
     },
-    "permissions": [
-      "createPackage",
-      "manageDistTags"
-    ]
+    "permissions": ["createPackage", "manageDistTags"]
   },
   "after": [
     {
@@ -43,11 +37,7 @@
         },
         "environment": null
       },
-      "permissions": [
-        "createPackage",
-        "createStagedPackage",
-        "manageDistTags"
-      ]
+      "permissions": ["createPackage", "createStagedPackage", "manageDistTags"]
     }
   ],
   "verifiedAt": "2026-12-02T14:58:38.905Z"
