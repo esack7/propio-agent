@@ -22,7 +22,7 @@ import { acquireSessionWriter } from "../../sessions/sessionWriter.js";
 import { selectStartupSession, restoreStartupSession } from "../resume.js";
 import { parseCliArgs } from "../args.js";
 
-const repo = fileURLToPath(new URL("../../../", import.meta.url));
+const repo = fileURLToPath(new URL("../../../../../", import.meta.url));
 let directory: string;
 let compiled: string;
 let buildRoot: string;

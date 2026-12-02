@@ -795,7 +795,7 @@ describe("isolation and boundary (a7)", () => {
   });
 
   const directory = fileURLToPath(
-    new URL("../../../packages/agent-core/src/", import.meta.url),
+    new URL("../../../../agent-core/src/", import.meta.url),
   );
   const sources = [
     "commands.ts",

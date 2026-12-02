@@ -13,46 +13,57 @@
   ],
   "exports": {
     ".": {
+      "propio-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./summaryManager": {
+      "propio-source": "./src/summaryManager.ts",
       "types": "./dist/summaryManager.d.ts",
       "import": "./dist/summaryManager.js"
     },
     "./conversationManager": {
+      "propio-source": "./src/conversationManager.ts",
       "types": "./dist/conversationManager.d.ts",
       "import": "./dist/conversationManager.js"
     },
     "./codec": {
+      "propio-source": "./src/codec.ts",
       "types": "./dist/codec.d.ts",
       "import": "./dist/codec.js"
     },
     "./tokenEstimator": {
+      "propio-source": "./src/tokenEstimator.ts",
       "types": "./dist/tokenEstimator.d.ts",
       "import": "./dist/tokenEstimator.js"
     },
     "./coreTypes": {
+      "propio-source": "./src/coreTypes.ts",
       "types": "./dist/coreTypes.d.ts",
       "import": "./dist/coreTypes.js"
     },
     "./promptBuilder": {
+      "propio-source": "./src/promptBuilder.ts",
       "types": "./dist/promptBuilder.d.ts",
       "import": "./dist/promptBuilder.js"
     },
     "./memoryManager": {
+      "propio-source": "./src/memoryManager.ts",
       "types": "./dist/memoryManager.d.ts",
       "import": "./dist/memoryManager.js"
     },
     "./turnUtils": {
+      "propio-source": "./src/turnUtils.ts",
       "types": "./dist/turnUtils.d.ts",
       "import": "./dist/turnUtils.js"
     },
     "./protocolJson": {
+      "propio-source": "./src/protocolJson.ts",
       "types": "./dist/protocolJson.d.ts",
       "import": "./dist/protocolJson.js"
     },
     "./contentTypes": {
+      "propio-source": "./src/contentTypes.ts",
       "types": "./dist/contentTypes.d.ts",
       "import": "./dist/contentTypes.js"
     }

@@ -609,7 +609,7 @@ describe("describing a call changes nothing", () => {
 
 describe("the boundary", () => {
   const directory = join(dirname(fileURLToPath(import.meta.url)), "..");
-  const root = join(directory, "../..");
+  const root = join(directory, "../../../..");
   const source = (name: string) =>
     readFileSync(
       join(

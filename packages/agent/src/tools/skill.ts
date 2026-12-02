@@ -28,6 +28,7 @@ export class SkillTool implements PresentedTool {
     readOnly: true,
     concurrencySafe: false,
   };
+  // Read through PresentedTool by the public tools registry.
   readonly description = "Invoke a loaded skill and return its result.";
 
   constructor(private readonly invoker: SkillToolInvoker) {}
@@ -46,6 +47,7 @@ export class SkillTool implements PresentedTool {
     });
   }
 
+  // Called through ExecutableTool by the public tools registry.
   getSchema(): ChatTool {
     return {
       type: "function",

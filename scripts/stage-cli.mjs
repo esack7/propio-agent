@@ -10,7 +10,7 @@ execFileSync("npm", ["run", "build", "--workspaces=false"], {
   stdio: "inherit",
 });
 const manifest = JSON.parse(readFileSync(path.join(target, "package.json")));
-// Copy only the production allowlist. Source remains at the root until extraction.
+// Copy only distribution assets from the production allowlist.
 for (const entry of new Set([...manifest.files, "README.md", "LICENSE"])) {
   if (entry === "npm-shrinkwrap.json") continue;
   const destination = path.join(target, entry);

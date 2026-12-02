@@ -1,6 +1,6 @@
 services:
   agent:
-    build: .
+    image: propio-agent-sandbox
     stdin_open: true
     tty: true
     environment:

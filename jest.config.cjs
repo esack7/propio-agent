@@ -15,8 +15,12 @@ module.exports = {
       },
     ],
   },
-  roots: ["<rootDir>/src"],
+  roots: ["<rootDir>/packages/agent/src"],
   testMatch: ["**/__tests__/**/*.test.ts"],
   moduleFileExtensions: ["ts", "tsx", "js", "jsx", "json", "node"],
-  collectCoverageFrom: ["src/**/*.ts", "!src/**/*.test.ts", "!src/**/index.ts"],
+  collectCoverageFrom: [
+    "packages/agent/src/**/*.ts",
+    "!packages/agent/src/**/*.test.ts",
+    "!packages/agent/src/**/index.ts",
+  ],
 };

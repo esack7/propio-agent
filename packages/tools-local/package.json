@@ -13,82 +13,102 @@
   ],
   "exports": {
     ".": {
+      "propio-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./local": {
+      "propio-source": "./src/local.ts",
       "types": "./dist/local.d.ts",
       "import": "./dist/local.js"
     },
     "./localTools": {
+      "propio-source": "./src/localTools.ts",
       "types": "./dist/localTools.d.ts",
       "import": "./dist/localTools.js"
     },
     "./localOptions": {
+      "propio-source": "./src/localOptions.ts",
       "types": "./dist/localOptions.d.ts",
       "import": "./dist/localOptions.js"
     },
     "./bash": {
+      "propio-source": "./src/bash.ts",
       "types": "./dist/bash.d.ts",
       "import": "./dist/bash.js"
     },
     "./read": {
+      "propio-source": "./src/read.ts",
       "types": "./dist/read.d.ts",
       "import": "./dist/read.js"
     },
     "./write": {
+      "propio-source": "./src/write.ts",
       "types": "./dist/write.d.ts",
       "import": "./dist/write.js"
     },
     "./edit": {
+      "propio-source": "./src/edit.ts",
       "types": "./dist/edit.d.ts",
       "import": "./dist/edit.js"
     },
     "./grep": {
+      "propio-source": "./src/grep.ts",
       "types": "./dist/grep.d.ts",
       "import": "./dist/grep.js"
     },
     "./find": {
+      "propio-source": "./src/find.ts",
       "types": "./dist/find.d.ts",
       "import": "./dist/find.js"
     },
     "./ls": {
+      "propio-source": "./src/ls.ts",
       "types": "./dist/ls.d.ts",
       "import": "./dist/ls.js"
     },
     "./shared": {
+      "propio-source": "./src/shared.ts",
       "types": "./dist/shared.d.ts",
       "import": "./dist/shared.js"
     },
     "./containedFiles": {
+      "propio-source": "./src/containedFiles.ts",
       "types": "./dist/containedFiles.d.ts",
       "import": "./dist/containedFiles.js"
     },
     "./fileChangeDisplay": {
+      "propio-source": "./src/fileChangeDisplay.ts",
       "types": "./dist/fileChangeDisplay.d.ts",
       "import": "./dist/fileChangeDisplay.js"
     },
     "./lineDiff": {
+      "propio-source": "./src/lineDiff.ts",
       "types": "./dist/lineDiff.d.ts",
       "import": "./dist/lineDiff.js"
     },
     "./searchDisplay": {
+      "propio-source": "./src/searchDisplay.ts",
       "types": "./dist/searchDisplay.d.ts",
       "import": "./dist/searchDisplay.js"
     },
     "./nodeShell": {
+      "propio-source": "./src/nodeShell.ts",
       "types": "./dist/nodeShell.d.ts",
       "import": "./dist/nodeShell.js"
     },
     "./runShellCommand": {
+      "propio-source": "./src/runShellCommand.ts",
       "types": "./dist/runShellCommand.d.ts",
       "import": "./dist/runShellCommand.js"
     },
     "./processGroups": {
+      "propio-source": "./src/processGroups.ts",
       "types": "./dist/processGroups.d.ts",
       "import": "./dist/processGroups.js"
     },
     "./backgroundJobs": {
+      "propio-source": "./src/backgroundJobs.ts",
       "types": "./dist/backgroundJobs.d.ts",
       "import": "./dist/backgroundJobs.js"
     }

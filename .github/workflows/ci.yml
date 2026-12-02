@@ -33,7 +33,7 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run build
-      - run: npm run verify:primitive-packages -- workspace-baseline baseline
+      - run: npm run verify:primitive-packages -- cli-composition cli
       - run: npm test
       - run: npm run test:outcomes:runner
       - run: npm run test:outcomes:safety
@@ -52,6 +52,11 @@ jobs:
           cache: npm
       - run: npm install --global npm@10.9.9
       - run: npm ci
+      - run: npm run fallow:audit
+      - run: npm run fallow:check
+      # Packaging must not change the source graph used by the quality gates.
+      - run: npm run build
+      - run: npm run pack:cli -- --pack-destination /tmp
       - run: npm run fallow:audit
       - run: npm run fallow:check
 

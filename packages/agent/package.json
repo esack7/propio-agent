@@ -5,49 +5,62 @@
   "type": "module",
   "main": "dist/index.js",
   "exports": {
-    ".": "./dist/index.js",
+    ".": {
+      "propio-source": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
     "./context": {
+      "propio-source": "./src/context/index.ts",
       "types": "./dist/context/index.d.ts",
       "import": "./dist/context/index.js"
     },
     "./skills": {
+      "propio-source": "./src/skills/index.ts",
       "types": "./dist/skills/index.d.ts",
       "import": "./dist/skills/index.js"
     },
     "./mcp": {
+      "propio-source": "./src/mcp/index.ts",
       "types": "./dist/mcp/index.d.ts",
       "import": "./dist/mcp/index.js"
     },
     "./tools": {
+      "propio-source": "./src/tools/index.ts",
       "types": "./dist/tools/index.d.ts",
       "import": "./dist/tools/index.js"
     },
     "./policy": {
+      "propio-source": "./src/policy/index.ts",
       "types": "./dist/policy/index.d.ts",
       "import": "./dist/policy/index.js"
     },
-    "./*": "./*",
     "./agent-core": {
+      "propio-source": "./src/agent-core/index.ts",
       "types": "./dist/agent-core/index.d.ts",
       "import": "./dist/agent-core/index.js"
     },
     "./trace": {
+      "propio-source": "./src/trace/index.ts",
       "types": "./dist/trace/index.d.ts",
       "import": "./dist/trace/index.js"
     },
     "./auth": {
+      "propio-source": "./src/auth/index.ts",
       "types": "./dist/auth/index.d.ts",
       "import": "./dist/auth/index.js"
     },
     "./sessions": {
+      "propio-source": "./src/sessions/index.ts",
       "types": "./dist/sessions/index.d.ts",
       "import": "./dist/sessions/index.js"
     },
     "./tools/core": {
+      "propio-source": "./src/tools/core.ts",
       "types": "./dist/tools/core.d.ts",
       "import": "./dist/tools/core.js"
     },
     "./tools/local": {
+      "propio-source": "./src/tools/local.ts",
       "types": "./dist/tools/local.d.ts",
       "import": "./dist/tools/local.js"
     }
@@ -104,7 +117,9 @@
     "examples/policy-consumer.mjs",
     "benchmarks/traceCapture.mjs",
     "docs/openai-subscription.md",
-    "examples/session-stores-consumer.mjs"
+    "examples/session-stores-consumer.mjs",
+    "bin/stage-sandbox.cjs",
+    "docs/primitive-packages-migration.md"
   ],
   "engines": {
     "node": ">=22"
@@ -112,13 +127,10 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",
     "@propio-ai/providers": "0.9.0",
-    "ajv": "8.20.0",
     "chalk": "5.6.2",
     "cli-highlight": "^2.1.11",
     "jose": "6.2.12",
     "marked": "^18.0.5",
-    "minimatch": "^10.2.5",
-    "yaml": "^2.9.0",
     "yocto-spinner": "^1.2.1",
     "zod": "4.4.3",
     "cross-spawn": "7.0.6",
@@ -137,5 +149,9 @@
   },
   "scripts": {
     "prepack": "node stage.mjs"
+  },
+  "devDependencies": {
+    "@jest/globals": "30.4.1",
+    "ajv": "8.20.0"
   }
 }

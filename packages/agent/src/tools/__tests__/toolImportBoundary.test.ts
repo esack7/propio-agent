@@ -16,7 +16,7 @@ import ts from "typescript";
 import { ToolRegistry } from "../core.js";
 import { createLocalTools, type ShellExecutor } from "../local.js";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
 
 it("keeps independent workspace roots, shell limits and output limits", async () => {
   const seen: Parameters<ShellExecutor>[0][] = [];

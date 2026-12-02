@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const repo = fileURLToPath(new URL("../../../", import.meta.url));
+const repo = fileURLToPath(new URL("../../../../../", import.meta.url));
 let directory: string;
 let workspace: string;
 let home: string;
@@ -164,7 +164,7 @@ it("rejects invalid CLI capture before provider initialization", () => {
 
 it("keeps session commands and failure hints on the startup trace root without credentials", () => {
   const source = (file: string) =>
-    new URL(file, new URL("../../../", import.meta.url)).href;
+    new URL(file, new URL("../../../../../", import.meta.url)).href;
   const script = `
     import { handleInteractiveSubmission, runNonInteractiveSession, runInteractiveTurn } from ${JSON.stringify(source("src/index.ts"))};
     import { getDefaultSessionsDir } from ${JSON.stringify(source("src/sessions/sessionHistory.ts"))};

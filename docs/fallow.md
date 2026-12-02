@@ -1,6 +1,23 @@
 # Fallow baseline
 
-This repository pins `fallow` at `3.3.0` in `devDependencies`. This version supports the repository's Node.js 20 minimum. Run `npm ci` before analysis so Fallow resolves the repository's dependency graph.
+Workspace export maps include an opt-in `propio-source` condition pointing to the
+corresponding TypeScript source. `.fallowrc.json` selects that condition so Fallow
+always analyzes public imports against source, whether `dist` is absent, built,
+or staged by `npm pack`. Normal Node and TypeScript consumers continue to select
+the existing JavaScript and declaration entries; application compilation does
+not enable this condition or use cross-package source aliases.
+
+Previously, generated exports changed reference tracking after packing: interface
+members appeared unused and health analysis reported 303 findings. With source
+resolution those findings disappear without recording a new inherited baseline,
+raising thresholds, or disabling rules. The three unused-class-member suppressions
+in the CLI credential store and skill tool are consequently unnecessary. CI runs
+both quality gates immediately after installation and again after build and CLI
+packing, retaining dead-code, duplication and health regression checks in both
+states. Keep each source condition aligned with its public export when adding or
+moving entries.
+
+This repository pins `fallow` at `3.3.0` in `devDependencies`. This version supports the repository's Node.js 22 minimum. Run `npm ci` before analysis so Fallow resolves the repository's dependency graph.
 
 ```bash
 npm run fallow:check

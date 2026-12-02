@@ -13,74 +13,92 @@
   ],
   "exports": {
     "./sessionId": {
+      "propio-source": "./src/sessionId.ts",
       "types": "./dist/sessionId.d.ts",
       "import": "./dist/sessionId.js"
     },
     "./storeAdapters": {
+      "propio-source": "./src/storeAdapters.ts",
       "types": "./dist/storeAdapters.d.ts",
       "import": "./dist/storeAdapters.js"
     },
     "./commands": {
+      "propio-source": "./src/commands.ts",
       "types": "./dist/commands.d.ts",
       "import": "./dist/commands.js"
     },
     "./childBoundary": {
+      "propio-source": "./src/childBoundary.ts",
       "types": "./dist/childBoundary.d.ts",
       "import": "./dist/childBoundary.js"
     },
     "./approval": {
+      "propio-source": "./src/approval.ts",
       "types": "./dist/approval.d.ts",
       "import": "./dist/approval.js"
     },
     "./input": {
+      "propio-source": "./src/input.ts",
       "types": "./dist/input.d.ts",
       "import": "./dist/input.js"
     },
     "./toolOutput": {
+      "propio-source": "./src/toolOutput.ts",
       "types": "./dist/toolOutput.d.ts",
       "import": "./dist/toolOutput.js"
     },
     "./protocolSchemas": {
+      "propio-source": "./src/protocolSchemas.ts",
       "types": "./dist/protocolSchemas.d.ts",
       "import": "./dist/protocolSchemas.js"
     },
     "./runtime": {
+      "propio-source": "./src/runtime.ts",
       "types": "./dist/runtime.d.ts",
       "import": "./dist/runtime.js"
     },
     "./types": {
+      "propio-source": "./src/types.ts",
       "types": "./dist/types.d.ts",
       "import": "./dist/types.js"
     },
     "./stores": {
+      "propio-source": "./src/stores.ts",
       "types": "./dist/stores.d.ts",
       "import": "./dist/stores.js"
     },
     "./session": {
+      "propio-source": "./src/session.ts",
       "types": "./dist/session.d.ts",
       "import": "./dist/session.js"
     },
     "./protocol": {
+      "propio-source": "./src/protocol.ts",
       "types": "./dist/protocol.d.ts",
       "import": "./dist/protocol.js"
     },
     "./events": {
+      "propio-source": "./src/events.ts",
       "types": "./dist/events.d.ts",
       "import": "./dist/events.js"
     },
     "./diagnostics": {
+      "propio-source": "./src/diagnostics.ts",
       "types": "./dist/diagnostics.d.ts",
       "import": "./dist/diagnostics.js"
     },
     ".": {
+      "propio-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./index": {
+      "propio-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./protocolJson": {
+      "propio-source": "./src/protocolJson.ts",
       "types": "./dist/protocolJson.d.ts",
       "import": "./dist/protocolJson.js"
     }
