@@ -1838,7 +1838,7 @@ The provider now retries once without tools, surfaces a status message in the UI
 | `docker: command not found`                       | Install [Docker Desktop](https://docs.docker.com/get-docker/) |
 | `Cannot connect to Docker daemon`                 | Start Docker Desktop or the Docker service                    |
 | `no such file or directory: ./docker-compose.yml` | Run from the agent project directory                          |
-| `image not found`                                 | Run `docker image rm propio-agent-sandbox`                                    |
+| `image not found`                                 | Run `docker image rm propio-agent-sandbox`                    |
 
 ---
 
