@@ -2631,3 +2631,20 @@ host adapter and forwards portable contracts. Stdio process dependencies remain
 application-owned. The library requires Node 22, uses coordinated version 2.0.0
 and exact initial sibling dependencies; incompatible changes require a major.
 Packed synthetic acceptance does not establish independent production maturity.
+
+### Primitive runtime workspace
+
+New headless consumers import `AgentRuntime`, `AgentSession`, protocol parsing,
+numbered event logs and `InMemorySessionStore` from `@propio-ai/agent-core`.
+The historic `/agent-core` entry forwards during the migration window; portable
+session contracts and the in-memory adapter forward from `/sessions` as well.
+File-backed stores, credential loading and CLI composition remain application-owned.
+Agent-core depends only on providers, context, tools, policy and trace. Deferred
+schema selection now belongs to tools and remains forwarded by MCP.
+
+The package requires Node 22, follows coordinated version 2.0.0 with exact initial
+sibling versions, and requires a major for incompatible changes. Applications own
+snapshot codecs, restoration, tool authorization and trace sinks. Run
+`npm run verify:primitive-packages -- runtime-package runtime` to exercise packed
+public imports with protocol/resume, steering, approval, child ceilings, bounded
+results and runtime trace regression coverage in ordinary and linked installs.

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "@jest/globals";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import type {
@@ -794,7 +794,9 @@ describe("isolation and boundary (a7)", () => {
     expect(second.taken()).toEqual([]);
   });
 
-  const directory = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const directory = fileURLToPath(
+    new URL("../../../packages/agent-core/src/", import.meta.url),
+  );
   const sources = [
     "commands.ts",
     "session.ts",
@@ -821,11 +823,13 @@ describe("isolation and boundary (a7)", () => {
       expect(specifiers.length).toBeGreaterThan(0);
       for (const specifier of specifiers) {
         expect(specifier).toMatch(
-          /^(?:\.\/(?:approval|commands|events|input|session|protocol|protocolSchemas|protocolJson)\.js|\.\.\/policy\/index\.js|@propio-ai\/context\/protocolJson|zod)$/,
+          /^(?:\.\/(?:approval|commands|events|input|session|protocol|protocolSchemas|protocolJson)\.js|@propio-ai\/policy|@propio-ai\/context\/protocolJson|zod)$/,
         );
       }
       // The policy import is types only, so nothing of it loads at run time.
-      expect(text).not.toMatch(/import\s+\{[^}]*\}\s+from\s+["']\.\.\/policy/);
+      expect(text).not.toMatch(
+        /import\s+\{[^}]*\}\s+from\s+["']@propio-ai\/policy/,
+      );
     },
   );
 

@@ -307,11 +307,6 @@
         "count": 3
       }
     },
-    "packages/mcp/src/deferredSchemas.ts": {
-      "crap_high": {
-        "count": 2
-      }
-    },
     "packages/mcp/src/oauth.ts": {
       "crap_high": {
         "count": 5
@@ -341,6 +336,64 @@
         "count": 4
       },
       "crap_moderate": {
+        "count": 2
+      }
+    },
+    "packages/agent-core/src/childBoundary.ts": {
+      "crap_critical": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "packages/agent-core/src/commands.ts": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "packages/agent-core/src/protocol.ts": {
+      "crap_high": {
+        "count": 2
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "packages/agent-core/src/runtime.ts": {
+      "crap_high": {
+        "count": 23
+      },
+      "crap_moderate": {
+        "count": 17
+      }
+    },
+    "packages/agent-core/src/session.ts": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 6
+      }
+    },
+    "packages/agent-core/src/sessionId.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "packages/agent-core/src/toolOutput.ts": {
+      "crap_moderate": {
+        "count": 4
+      }
+    },
+    "packages/tools/src/deferredSchemas.ts": {
+      "crap_high": {
         "count": 2
       }
     }

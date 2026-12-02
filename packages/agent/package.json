@@ -128,7 +128,8 @@
     "@propio-ai/context": "2.0.0",
     "@propio-ai/tools": "2.0.0",
     "@propio-ai/tools-local": "2.0.0",
-    "@propio-ai/mcp": "2.0.0"
+    "@propio-ai/mcp": "2.0.0",
+    "@propio-ai/agent-core": "2.0.0"
   },
   "optionalDependencies": {
     "@napi-rs/keyring": "2.1.1",

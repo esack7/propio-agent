@@ -22,7 +22,10 @@
     "src/mcp/catalog.ts",
     "src/mcp/internalTypes.ts",
     "src/mcp/prompts.ts",
-    "src/mcp/remoteClient.ts"
+    "src/mcp/remoteClient.ts",
+    "src/agent-core/childBoundary.ts",
+    "src/agent-core/commands.ts",
+    "src/agent-core/protocolJson.ts"
   ],
   "ignorePatterns": ["packages/agent/package.json", "packages/mcp/protocol/**"],
   "ignoreDependencies": [

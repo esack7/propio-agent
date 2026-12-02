@@ -1,0 +1,99 @@
+{
+  "name": "@propio-ai/agent-core",
+  "version": "2.0.0",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    "./sessionId": {
+      "types": "./dist/sessionId.d.ts",
+      "import": "./dist/sessionId.js"
+    },
+    "./storeAdapters": {
+      "types": "./dist/storeAdapters.d.ts",
+      "import": "./dist/storeAdapters.js"
+    },
+    "./commands": {
+      "types": "./dist/commands.d.ts",
+      "import": "./dist/commands.js"
+    },
+    "./childBoundary": {
+      "types": "./dist/childBoundary.d.ts",
+      "import": "./dist/childBoundary.js"
+    },
+    "./approval": {
+      "types": "./dist/approval.d.ts",
+      "import": "./dist/approval.js"
+    },
+    "./input": {
+      "types": "./dist/input.d.ts",
+      "import": "./dist/input.js"
+    },
+    "./toolOutput": {
+      "types": "./dist/toolOutput.d.ts",
+      "import": "./dist/toolOutput.js"
+    },
+    "./protocolSchemas": {
+      "types": "./dist/protocolSchemas.d.ts",
+      "import": "./dist/protocolSchemas.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js"
+    },
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js"
+    },
+    "./stores": {
+      "types": "./dist/stores.d.ts",
+      "import": "./dist/stores.js"
+    },
+    "./session": {
+      "types": "./dist/session.d.ts",
+      "import": "./dist/session.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "import": "./dist/protocol.js"
+    },
+    "./events": {
+      "types": "./dist/events.d.ts",
+      "import": "./dist/events.js"
+    },
+    "./diagnostics": {
+      "types": "./dist/diagnostics.d.ts",
+      "import": "./dist/diagnostics.js"
+    },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./index": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./protocolJson": {
+      "types": "./dist/protocolJson.d.ts",
+      "import": "./dist/protocolJson.js"
+    }
+  },
+  "dependencies": {
+    "@propio-ai/context": "2.0.0",
+    "@propio-ai/tools": "2.0.0",
+    "@propio-ai/policy": "2.0.0",
+    "@propio-ai/trace": "2.0.0",
+    "@propio-ai/providers": "0.9.0",
+    "zod": "4.4.3"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

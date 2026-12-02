@@ -19,3 +19,18 @@ npm run fallow:audit
 ```
 
 That script executes `fallow audit --gate all`. It is intentionally available for a subsequent CI change; this cleanup does not alter release CI.
+
+The primitive extraction uses `docs/leaf-health-baseline.json` to retain inherited
+complexity counts when implementations move across package boundaries. The runtime
+slice adds counts measured with Fallow 3.3.0 from the original `src/agent-core/*.ts`,
+`src/sessions/sessionId.ts` and `src/diagnostics.ts` at
+`b1f0f57b37e4b4d0408b3f43d7436d6045707bd3`, under their new
+`packages/agent-core/src/` paths. Measurement uses a disposable directory containing
+those source modules without tests, matching the audit's source-only complexity
+analysis, and `fallow health --complexity --save-baseline`. It does not capture
+the extracted implementation as a new baseline. The existing deferred-schema counts
+move from MCP to tools alongside that implementation. Counts above these inherited
+per-file categories still fail the audit; dead code and duplication remain gated.
+
+The three agent-core compatibility forwarding modules are explicit analysis entries
+because consumers can import their historic paths without a repository-local caller.

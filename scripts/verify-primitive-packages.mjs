@@ -14,6 +14,14 @@ import { fileURLToPath } from "node:url";
 
 if (
   JSON.stringify(process.argv.slice(2)) ===
+  JSON.stringify(["runtime-package", "runtime"])
+) {
+  await import("./verify-runtime-package.mjs");
+  process.exit(0);
+}
+
+if (
+  JSON.stringify(process.argv.slice(2)) ===
   JSON.stringify(["mcp-package", "mcp-contracts"])
 ) {
   await import("./verify-mcp-feasibility.mjs");
@@ -151,6 +159,7 @@ try {
     "tools",
     "tools-local",
     "mcp",
+    "agent-core",
   ].map((name) => {
     const [artifact] = JSON.parse(
       run([
