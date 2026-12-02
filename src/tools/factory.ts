@@ -1,3 +1,4 @@
+import type { TaskToolInvoker } from "./task.js";
 import type { QuestionChannel } from "./question.js";
 import type { SessionTaskList } from "../sessions/taskList.js";
 import { ToolRegistry } from "./registry.js";
@@ -9,6 +10,7 @@ export function createDefaultToolRegistry(
   options: LocalToolOptions & {
     readonly skillToolInvoker?: SkillToolInvoker;
     readonly taskList?: SessionTaskList;
+    readonly taskToolInvoker?: TaskToolInvoker;
     readonly questionChannel?: () => QuestionChannel | undefined;
   },
 ): ToolRegistry {
