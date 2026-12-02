@@ -251,14 +251,21 @@ try {
           `import { trapApplicationIO } from './io-traps.mjs'; trapApplicationIO({loading:true}); for(const entry of ${JSON.stringify(primitiveEntries)}) await import(entry);`,
         );
         run(process.execPath, ["imports.mjs"], consumer);
-        for (const operation of ["readFileSync", "existsSync", "lstatSync"]) {
+        for (const operation of [
+          "fs.readFileSync(target);",
+          "fs.existsSync(target);",
+          "fs.lstatSync(target);",
+          'fs.openSync(target, "r");',
+          "await fs.promises.readFile(target);",
+          "globalThis.capturedRead(target);",
+        ]) {
           writeFileSync(
             path.join(consumer, "bad-import.mjs"),
-            `import fs from 'node:fs'; fs.${operation}(new URL('./package.json',import.meta.url));`,
+            `import fs from 'node:fs'; const target = new URL('./package.json',import.meta.url); ${operation}`,
           );
           writeFileSync(
             path.join(consumer, "negative.mjs"),
-            "import {trapApplicationIO} from './io-traps.mjs'; trapApplicationIO({loading:true}); await import('./bad-import.mjs');",
+            "import fs from 'node:fs'; import {trapApplicationIO} from './io-traps.mjs'; globalThis.capturedRead = fs.readFileSync; trapApplicationIO({loading:true}); await import('./bad-import.mjs');",
           );
           assert.throws(
             () => run(process.execPath, ["negative.mjs"], consumer),
