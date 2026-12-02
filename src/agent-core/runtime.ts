@@ -217,6 +217,12 @@ export class AgentRuntime {
         );
       } catch {
         /* Tracing must not change the child outcome. */
+      } finally {
+        try {
+          trace?.close?.();
+        } catch {
+          /* best effort */
+        }
       }
       return boundedChildResult(runId, status, text, limit);
     };
@@ -272,7 +278,9 @@ export class AgentRuntime {
     const parent = this.dependencies.trace;
     if (!parent) return undefined;
     const operationId =
-      input.operationId ?? this.initiatingOperation.getStore() ?? randomUUID();
+      input.operationId ?? this.initiatingOperation.getStore();
+    if (!operationId)
+      throw new Error("Traced child runs require an initiating operation ID");
     const identity = {
       sessionId: parent.identity.sessionId,
       runId,
@@ -291,17 +299,8 @@ export class AgentRuntime {
           skillInvocationId: input.skillInvocationId,
         },
       });
-      const recorder: AgentTraceRecorder =
-        parent.fork?.(identity) ??
-        ({
-          identity,
-          captureLevel: parent.captureLevel,
-          record: (event, options) =>
-            parent.record(
-              { ...event, identity: { ...identity, ...event.identity } },
-              options,
-            ),
-        } satisfies AgentTraceRecorder);
+      const recorder = parent.fork?.(identity);
+      if (!recorder) return undefined;
       // Isolate throwing host sinks as well as journals that report degradation.
       const safe: AgentTraceRecorder = {
         identity,
@@ -313,13 +312,18 @@ export class AgentRuntime {
             /* best effort */
           }
         },
-        captureMaterial: (value) => {
-          try {
-            return recorder.captureMaterial?.(value);
-          } catch {
-            return undefined;
-          }
-        },
+        close: () => recorder.close?.(),
+        ...(recorder.captureMaterial
+          ? {
+              captureMaterial: (value: unknown) => {
+                try {
+                  return recorder.captureMaterial?.(value);
+                } catch {
+                  return undefined;
+                }
+              },
+            }
+          : {}),
       };
       safe.record({
         component: "agent",

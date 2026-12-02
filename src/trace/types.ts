@@ -57,8 +57,9 @@ export interface TraceSink {
 }
 
 export interface AgentTraceRecorder {
-  /** Allocate a distinct child run on the same host-owned sink. */
+  /** Allocate a distinct child journal through the host. */
   fork?(identity: TraceIdentity): AgentTraceRecorder;
+  close?(): void;
   readonly identity: TraceIdentity;
   readonly captureLevel?: "standard" | "full";
   record(event: TraceEventInput, options?: TraceRecordOptions): void;

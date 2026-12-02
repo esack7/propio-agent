@@ -1722,6 +1722,22 @@ export class Agent {
       get captureLevel() {
         return recorder.captureLevel;
       },
+      fork(identity) {
+        const run = agent.createTraceRun?.(identity);
+        if (!run) throw new Error("Child trace factory unavailable");
+        return {
+          identity: run.recorder.identity,
+          captureLevel: run.recorder.captureLevel,
+          record: (event, options) => run.recorder.record(event, options),
+          ...(run.recorder.captureMaterial
+            ? {
+                captureMaterial: (value: unknown) =>
+                  run.recorder.captureMaterial?.(value),
+              }
+            : {}),
+          close: () => run.close?.(),
+        };
+      },
       captureMaterial(value) {
         return recorder.captureMaterial?.(value);
       },

@@ -40,12 +40,6 @@ export class RunTraceRecorder implements AgentTraceRecorder {
     this.sink.record(envelope, options);
   }
 
-  // AgentRuntime calls this through the optional AgentTraceRecorder contract.
-  // fallow-ignore-next-line unused-class-member
-  fork(identity: TraceIdentity): AgentTraceRecorder {
-    return new RunTraceRecorder(identity, this.sink);
-  }
-
   captureMaterial(value: unknown): TraceMaterialReference | undefined {
     return this.sink.captureMaterial?.(value);
   }
