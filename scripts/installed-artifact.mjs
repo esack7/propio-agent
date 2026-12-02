@@ -57,6 +57,40 @@ function scanArtifacts(directory, artifacts, visited) {
   }
 }
 
+function runtimeReport() {
+  const previous = process.report.excludeNetwork;
+  try {
+    process.report.excludeNetwork = true;
+    return process.report.getReport();
+  } finally {
+    process.report.excludeNetwork = previous;
+  }
+}
+
+function libcFromLdd(content) {
+  if (content.includes("musl")) return "musl";
+  if (content.includes("GNU C Library")) return "glibc";
+  return null;
+}
+
+function libcFromReport(report) {
+  if (report.header?.glibcVersionRuntime) return "glibc";
+  const musl = report.sharedObjects?.some(
+    (file) => file.includes("libc.musl-") || file.includes("ld-musl-"),
+  );
+  return musl ? "musl" : null;
+}
+
+function detectLibc(probes) {
+  const readLdd =
+    probes.readLdd ?? (() => readFileSync("/usr/bin/ldd", "utf8"));
+  try {
+    return libcFromLdd(readLdd());
+  } catch {
+    return libcFromReport((probes.getReport ?? runtimeReport)());
+  }
+}
+
 /** Detect Linux libc using npm's filesystem probe, then Node's runtime report. */
 export function hostPlatform(
   platform = process.platform,
@@ -64,38 +98,7 @@ export function hostPlatform(
   probes = {},
 ) {
   if (platform !== "linux") return { platform, arch };
-  const readLdd =
-    probes.readLdd ?? (() => readFileSync("/usr/bin/ldd", "utf8"));
-  let libc;
-  try {
-    const content = readLdd();
-    libc = content.includes("musl")
-      ? "musl"
-      : content.includes("GNU C Library")
-        ? "glibc"
-        : null;
-  } catch {
-    const getReport =
-      probes.getReport ??
-      (() => {
-        const previous = process.report.excludeNetwork;
-        try {
-          process.report.excludeNetwork = true;
-          return process.report.getReport();
-        } finally {
-          process.report.excludeNetwork = previous;
-        }
-      });
-    const report = getReport();
-    libc = report.header?.glibcVersionRuntime
-      ? "glibc"
-      : report.sharedObjects?.some(
-            (file) => file.includes("libc.musl-") || file.includes("ld-musl-"),
-          )
-        ? "musl"
-        : null;
-  }
-  return { platform, arch, libc };
+  return { platform, arch, libc: detectLibc(probes) };
 }
 
 function isIncompatibleOptional(entry, host) {
