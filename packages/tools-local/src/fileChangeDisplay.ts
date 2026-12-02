@@ -1,3 +1,5 @@
+/// <reference types="node" preserve="true" />
+
 import { createHash } from "node:crypto";
 import * as fsPromises from "node:fs/promises";
 import {

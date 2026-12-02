@@ -1,3 +1,5 @@
+/// <reference types="node" preserve="true" />
+
 import type { ChildProcess } from "child_process";
 
 /** How long a command's process group gets to exit after SIGTERM. */

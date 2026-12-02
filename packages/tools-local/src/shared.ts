@@ -1,3 +1,5 @@
+/// <reference types="node" preserve="true" />
+
 import * as fsPromises from "fs/promises";
 import * as path from "path";
 import { listContainedFiles } from "./containedFiles.js";
