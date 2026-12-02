@@ -31,6 +31,7 @@ import type { AgentDiagnosticEvent } from "../diagnostics.js";
 import type { PromptSubmission } from "./input.js";
 import type {
   AgentRuntimeOptions,
+  AgentToolExecutor,
   AgentPromptOmission,
   AgentToolPolicyDecision,
   AgentToolScope,
