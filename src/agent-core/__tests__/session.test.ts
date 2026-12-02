@@ -815,13 +815,13 @@ describe("isolation and boundary (a7)", () => {
   });
 
   it.each(sources)(
-    "$name imports only agent-core siblings and policy types",
+    "$name imports only agent-core siblings, policy types and the context JSON contract",
     ({ text }) => {
       const specifiers = [...text.matchAll(IMPORT)].map((match) => match[1]);
       expect(specifiers.length).toBeGreaterThan(0);
       for (const specifier of specifiers) {
         expect(specifier).toMatch(
-          /^(?:\.\/(?:approval|commands|events|input|session|protocol|protocolSchemas|protocolJson)\.js|\.\.\/policy\/index\.js|zod)$/,
+          /^(?:\.\/(?:approval|commands|events|input|session|protocol|protocolSchemas|protocolJson)\.js|\.\.\/policy\/index\.js|@propio-ai\/context\/protocolJson|zod)$/,
         );
       }
       // The policy import is types only, so nothing of it loads at run time.

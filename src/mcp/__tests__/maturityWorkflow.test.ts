@@ -67,6 +67,21 @@ test("compiled CLI wiring and clean installed consumer complete the MCP workflow
       staged,
     ),
   );
+  // Install the exact unpublished leaf candidates alongside the CLI tarball.
+  const leaves = ["policy", "skills", "trace", "context"].map((name) => {
+    const [artifact] = JSON.parse(
+      run("npm", [
+        "pack",
+        "--workspace",
+        `@propio-ai/${name}`,
+        "--ignore-scripts",
+        "--json",
+        "--pack-destination",
+        root,
+      ]),
+    );
+    return path.join(root, artifact.filename);
+  });
   const consumer = path.join(root, "consumer");
   fs.mkdirSync(consumer);
   fs.writeFileSync(
@@ -86,6 +101,7 @@ test("compiled CLI wiring and clean installed consumer complete the MCP workflow
       "--no-audit",
       "--no-fund",
       path.join(root, packed[0].filename),
+      ...leaves,
     ],
     consumer,
   );

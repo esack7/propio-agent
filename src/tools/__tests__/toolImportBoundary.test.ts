@@ -68,7 +68,9 @@ function checkDeclarationGraph(
   for (const entry of ts.preProcessFile(readFileSync(filename, "utf8"))
     .importedFiles) {
     if (!entry.fileName.startsWith(".")) {
-      expect(entry.fileName).toBe("@propio-ai/providers");
+      expect(entry.fileName).toMatch(
+        /^@propio-ai\/(?:providers|context\/contentTypes|policy\/capabilities)$/,
+      );
       continue;
     }
     const target = resolve(
