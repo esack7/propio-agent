@@ -156,6 +156,23 @@ export function formatOperatorGuidance(text: string): string {
 
 const MAX_CONCURRENT_TOOL_CALLS = 4;
 
+function boundedChildResult(
+  runId: string,
+  status: ChildRunResult["status"],
+  text: string,
+  limit: number,
+): ChildRunResult {
+  const bytes = Buffer.from(text);
+  const truncated = bytes.length > limit;
+  const marker = "\n[result truncated]";
+  const bounded = truncated
+    ? new TextDecoder("utf-8", { fatal: false })
+        .decode(bytes.subarray(0, limit - Buffer.byteLength(marker)))
+        .replace(/\ufffd$/, "") + marker
+    : text;
+  return { runId, status, text: bounded, truncated };
+}
+
 export class AgentRuntime {
   private static readonly MAX_EMPTY_TOOL_ONLY_STREAK = 3;
   private static readonly MAX_CONTEXT_RETRY_LEVEL = 3;
@@ -184,20 +201,8 @@ export class AgentRuntime {
     );
     const signal = AbortSignal.any(signals);
     const runId = randomUUID();
-    const envelope = (
-      status: ChildRunResult["status"],
-      text: string,
-    ): ChildRunResult => {
-      const bytes = Buffer.from(text);
-      const truncated = bytes.length > limit;
-      const marker = "\n[result truncated]";
-      const bounded = truncated
-        ? new TextDecoder("utf-8", { fatal: false })
-            .decode(bytes.subarray(0, limit - Buffer.byteLength(marker)))
-            .replace(/\ufffd$/, "") + marker
-        : text;
-      return { runId, status, text: bounded, truncated };
-    };
+    const envelope = (status: ChildRunResult["status"], text: string) =>
+      boundedChildResult(runId, status, text, limit);
     if (signal.aborted) return envelope("cancelled", "Child run cancelled.");
     this.childRunning = true;
     let release!: () => void;
@@ -206,37 +211,9 @@ export class AgentRuntime {
     });
     let exhausted = false;
     try {
-      // The factory receives the child only after the nesting guard is installed.
-      let tools: AgentToolExecutor;
-      const child = new AgentRuntime({
-        provider: this.provider,
-        model: this.model,
-        context: new ConversationManager(),
-        systemPrompt: input.instructions ?? "",
-        policy: {
-          ...this.dependencies.policy,
-          maxIterations:
-            this.turnIterationLimit ?? this.runtimeConfig.maxIterations,
-          useNoProgressDetector: false,
-        },
-        tools: {
-          getEnabledSchemas: () => tools.getEnabledSchemas(),
-          executeWithStatus: (...args) => tools.executeWithStatus(...args),
-          get validateArguments() {
-            return tools.validateArguments?.bind(tools);
-          },
-          get managesExecutionAdmission() {
-            return tools.managesExecutionAdmission;
-          },
-          getToolMetadata: (name) => tools.getToolMetadata?.(name),
-        },
-        integrations: input.integrations,
-        onDiagnosticEvent: (event) => {
-          if (event.type === "max_iterations_reached") exhausted = true;
-        },
+      const child = this.createChildRuntime(input, () => {
+        exhausted = true;
       });
-      child.isChild = true;
-      tools = input.tools(child);
       const text = await child.streamChat({ text: input.text }, () => {}, {
         abortSignal: signal,
       });
@@ -247,19 +224,53 @@ export class AgentRuntime {
           )
         : envelope("success", text);
     } catch {
-      return signal.aborted
-        ? envelope("cancelled", "Child run cancelled.")
-        : exhausted
-          ? envelope(
-              "limit_reached",
-              "Child reached its iteration limit before a final answer.",
-            )
-          : envelope("failed", "Child run failed.");
+      if (signal.aborted) return envelope("cancelled", "Child run cancelled.");
+      if (exhausted)
+        return envelope(
+          "limit_reached",
+          "Child reached its iteration limit before a final answer.",
+        );
+      return envelope("failed", "Child run failed.");
     } finally {
       this.childRunning = false;
       release();
       this.childCompletion = undefined;
     }
+  }
+
+  private createChildRuntime(input: ChildRunInput, onLimitReached: () => void) {
+    // The factory receives the child only after the nesting guard is installed.
+    let tools: AgentToolExecutor;
+    const child = new AgentRuntime({
+      provider: this.provider,
+      model: this.model,
+      context: new ConversationManager(),
+      systemPrompt: input.instructions ?? "",
+      policy: {
+        ...this.dependencies.policy,
+        maxIterations:
+          this.turnIterationLimit ?? this.runtimeConfig.maxIterations,
+        useNoProgressDetector: false,
+      },
+      tools: {
+        getEnabledSchemas: () => tools.getEnabledSchemas(),
+        executeWithStatus: (...args) => tools.executeWithStatus(...args),
+        get validateArguments() {
+          return tools.validateArguments?.bind(tools);
+        },
+        get managesExecutionAdmission() {
+          return tools.managesExecutionAdmission;
+        },
+        getToolMetadata: (name) => tools.getToolMetadata?.(name),
+      },
+      integrations: input.integrations,
+      onDiagnosticEvent: (event) => {
+        if (event.type === "max_iterations_reached") onLimitReached();
+      },
+    });
+    child.isChild = true;
+    tools = input.tools(child);
+    return child;
   }
 
   private currentTurnOperationId: string | undefined;
