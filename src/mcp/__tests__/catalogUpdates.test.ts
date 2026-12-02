@@ -16,7 +16,7 @@ import {
 } from "../../policy/index.js";
 import { ToolArgumentValidator } from "../../tools/argumentValidation.js";
 import { jest } from "@jest/globals";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { RemoteClient as Client } from "@propio-ai/mcp/remoteClient";
 import { McpConnectionManager } from "../connectionManager.js";
 
 const tool = (name: string, required = false) => ({
