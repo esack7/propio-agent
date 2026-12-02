@@ -39,6 +39,8 @@ export class RemoteClient extends Protocol<
   constructor(private readonly identity: Implementation) {
     super({ enforceStrictCapabilities: true });
   }
+  // Dispatched through the shared Client union by the manager/resource/prompt adapters.
+  // fallow-ignore-next-line unused-class-members
   async connect(transport: Transport, options?: RequestOptions): Promise<void> {
     await super.connect(transport);
     try {
@@ -65,9 +67,13 @@ export class RemoteClient extends Protocol<
       throw error;
     }
   }
+  // Dispatched through the shared Client union by the manager/resource/prompt adapters.
+  // fallow-ignore-next-line unused-class-members
   getServerCapabilities() {
     return this.capabilities;
   }
+  // Dispatched through the shared Client union by the manager/resource/prompt adapters.
+  // fallow-ignore-next-line unused-class-members
   getInstructions() {
     return this.instructions;
   }
@@ -99,6 +105,8 @@ export class RemoteClient extends Protocol<
   protected assertTaskHandlerCapability(): void {
     throw new Error("MCP tasks are unsupported");
   }
+  // Dispatched through the shared Client union by the manager/resource/prompt adapters.
+  // fallow-ignore-next-line unused-class-members
   callTool(
     params: CallToolRequest["params"],
     _schema?: undefined,
@@ -110,6 +118,8 @@ export class RemoteClient extends Protocol<
       options,
     );
   }
+  // Dispatched through the shared Client union by the manager/resource/prompt adapters.
+  // fallow-ignore-next-line unused-class-members
   listPrompts(params?: PaginatedRequest["params"], options?: RequestOptions) {
     return this.request(
       { method: "prompts/list", params },
@@ -117,6 +127,8 @@ export class RemoteClient extends Protocol<
       options,
     );
   }
+  // Dispatched through the shared Client union by the manager/resource/prompt adapters.
+  // fallow-ignore-next-line unused-class-members
   getPrompt(params: GetPromptRequest["params"], options?: RequestOptions) {
     return this.request(
       { method: "prompts/get", params },
@@ -124,6 +136,8 @@ export class RemoteClient extends Protocol<
       options,
     );
   }
+  // Dispatched through the shared Client union by the manager/resource/prompt adapters.
+  // fallow-ignore-next-line unused-class-members
   listResources(params?: PaginatedRequest["params"], options?: RequestOptions) {
     return this.request(
       { method: "resources/list", params },
@@ -131,6 +145,8 @@ export class RemoteClient extends Protocol<
       options,
     );
   }
+  // Dispatched through the shared Client union by the manager/resource/prompt adapters.
+  // fallow-ignore-next-line unused-class-members
   listResourceTemplates(
     params?: PaginatedRequest["params"],
     options?: RequestOptions,
@@ -141,6 +157,8 @@ export class RemoteClient extends Protocol<
       options,
     );
   }
+  // Dispatched through the shared Client union by the manager/resource/prompt adapters.
+  // fallow-ignore-next-line unused-class-members
   readResource(
     params: ReadResourceRequest["params"],
     options?: RequestOptions,

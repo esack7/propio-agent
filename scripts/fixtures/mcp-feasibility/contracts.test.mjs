@@ -24,6 +24,15 @@ async function waitFor(predicate) {
   }
 }
 
+function sendRpcResponse(response, message, handler) {
+  const payload = handler
+    ? { result: handler() }
+    : { error: { code: -32601, message: "unknown method" } };
+  response
+    .writeHead(200, { "content-type": "application/json" })
+    .end(JSON.stringify({ jsonrpc: "2.0", id: message.id, ...payload }));
+}
+
 function createContractServer() {
   let sequence = 0;
   let calls = 0;
@@ -103,20 +112,7 @@ function createContractServer() {
       unsupportedRequests++;
     const handlers = handlersFor(message, request, response, session);
     const handler = handlers[message.method];
-    if (!handler) {
-      response.writeHead(200, { "content-type": "application/json" }).end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: message.id,
-          error: { code: -32601, message: "unknown method" },
-        }),
-      );
-      return;
-    }
-    const result = handler();
-    response
-      .writeHead(200, { "content-type": "application/json" })
-      .end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+    sendRpcResponse(response, message, handler);
   });
   return {
     server,
