@@ -27,6 +27,27 @@ export function verifiedPlatformManifest(bytes, entry, name, readManifest) {
   );
 }
 
+function readLockedConstraints(entry, name, directory, npmRun) {
+  const staging = mkdtempSync(path.join(directory, "optional-platform-"));
+  try {
+    const [packed] = JSON.parse(
+      npmRun(["pack", entry.resolved, "--ignore-scripts", "--json"], staging),
+    );
+    assert.equal(path.basename(packed.filename), packed.filename);
+    const filename = path.join(staging, packed.filename);
+    return verifiedPlatformManifest(readFileSync(filename), entry, name, () =>
+      JSON.parse(
+        execFileSync("tar", ["-xOf", filename, "package/package.json"], {
+          encoding: "utf8",
+          maxBuffer: 4 * 1024 * 1024,
+        }),
+      ),
+    );
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
 /** npm 10 omits libc from locks. Fetch outside the production install, without scripts. */
 export function supplementOptionalPlatforms(lock, directory, npmRun) {
   const packages = { ...lock.packages };
@@ -48,32 +69,8 @@ export function supplementOptionalPlatforms(lock, directory, npmRun) {
     const key = `${name}@${entry.version}:${entry.integrity}`;
     let constraints = cache.get(key);
     if (!constraints) {
-      const staging = mkdtempSync(path.join(directory, "optional-platform-"));
-      try {
-        const [packed] = JSON.parse(
-          npmRun(
-            ["pack", entry.resolved, "--ignore-scripts", "--json"],
-            staging,
-          ),
-        );
-        assert.equal(path.basename(packed.filename), packed.filename);
-        const filename = path.join(staging, packed.filename);
-        constraints = verifiedPlatformManifest(
-          readFileSync(filename),
-          entry,
-          name,
-          () =>
-            JSON.parse(
-              execFileSync("tar", ["-xOf", filename, "package/package.json"], {
-                encoding: "utf8",
-                maxBuffer: 4 * 1024 * 1024,
-              }),
-            ),
-        );
-        cache.set(key, constraints);
-      } finally {
-        rmSync(staging, { recursive: true, force: true });
-      }
+      constraints = readLockedConstraints(entry, name, directory, npmRun);
+      cache.set(key, constraints);
     }
     packages[location] = { ...constraints, ...entry };
     evidence.push({

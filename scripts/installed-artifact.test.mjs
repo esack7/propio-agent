@@ -172,6 +172,28 @@ test("libc filtering preserves required compatible optional artifacts", () => {
   }
 });
 
+function assertRejectedPlatformManifests(bytes, entry, name, manifest) {
+  assert.throws(
+    () =>
+      verifiedPlatformManifest(
+        Buffer.from("different bytes"),
+        entry,
+        name,
+        () => manifest,
+      ),
+    /integrity mismatch/,
+  );
+  for (const invalid of [
+    { ...manifest, name: "wrong" },
+    { ...manifest, version: "0.0.0" },
+  ]) {
+    assert.throws(
+      () => verifiedPlatformManifest(bytes, entry, name, () => invalid),
+      /Artifact .* mismatch/,
+    );
+  }
+}
+
 test("npm 10 omitted libc is supplemented only from verified artifact manifests", () => {
   const bytes = Buffer.from("exact locked artifact bytes");
   const entry = {
@@ -210,25 +232,7 @@ test("npm 10 omitted libc is supplemented only from verified artifact manifests"
           () => installedProductionPaths(consumer, lock, host),
           /Missing physical production artifact/,
         );
-      assert.throws(
-        () =>
-          verifiedPlatformManifest(
-            Buffer.from("different bytes"),
-            entry,
-            name,
-            () => manifest,
-          ),
-        /integrity mismatch/,
-      );
-      for (const invalid of [
-        { ...manifest, name: "wrong" },
-        { ...manifest, version: "0.0.0" },
-      ]) {
-        assert.throws(
-          () => verifiedPlatformManifest(bytes, entry, name, () => invalid),
-          /Artifact .* mismatch/,
-        );
-      }
+      assertRejectedPlatformManifests(bytes, entry, name, manifest);
     }
   } finally {
     rmSync(consumer, { recursive: true, force: true });
