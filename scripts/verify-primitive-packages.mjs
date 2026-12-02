@@ -1,3 +1,4 @@
+import { createConsumerFixture } from "./consumer-fixture.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
@@ -10,6 +11,14 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+if (
+  JSON.stringify(process.argv.slice(2)) ===
+  JSON.stringify(["leaf-packages", "leaf-contracts"])
+) {
+  await import("./verify-leaf-packages.mjs");
+  process.exit(0);
+}
 
 if (
   JSON.stringify(process.argv.slice(2)) ===
@@ -105,12 +114,20 @@ try {
       required,
     );
   }
-  const consumer = path.join(temporary, "consumer");
-  mkdirSync(consumer);
-  writeFileSync(
-    path.join(consumer, "package.json"),
-    JSON.stringify({ private: true, type: "module" }),
-  );
+  const leaves = ["policy", "skills", "trace", "context"].map((name) => {
+    const [artifact] = JSON.parse(
+      run([
+        "pack",
+        "--workspace",
+        `@propio-ai/${name}`,
+        "--json",
+        "--pack-destination",
+        temporary,
+      ]),
+    );
+    return path.join(temporary, artifact.filename);
+  });
+  const consumer = createConsumerFixture(temporary);
   run(
     [
       "install",
@@ -118,6 +135,7 @@ try {
       "--no-audit",
       "--no-fund",
       path.join(temporary, packed.filename),
+      ...leaves,
     ],
     consumer,
   );

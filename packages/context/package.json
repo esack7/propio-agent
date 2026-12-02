@@ -1,0 +1,67 @@
+{
+  "name": "@propio-ai/context",
+  "version": "2.0.0",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./summaryManager": {
+      "types": "./dist/summaryManager.d.ts",
+      "import": "./dist/summaryManager.js"
+    },
+    "./conversationManager": {
+      "types": "./dist/conversationManager.d.ts",
+      "import": "./dist/conversationManager.js"
+    },
+    "./codec": {
+      "types": "./dist/codec.d.ts",
+      "import": "./dist/codec.js"
+    },
+    "./tokenEstimator": {
+      "types": "./dist/tokenEstimator.d.ts",
+      "import": "./dist/tokenEstimator.js"
+    },
+    "./coreTypes": {
+      "types": "./dist/coreTypes.d.ts",
+      "import": "./dist/coreTypes.js"
+    },
+    "./promptBuilder": {
+      "types": "./dist/promptBuilder.d.ts",
+      "import": "./dist/promptBuilder.js"
+    },
+    "./memoryManager": {
+      "types": "./dist/memoryManager.d.ts",
+      "import": "./dist/memoryManager.js"
+    },
+    "./turnUtils": {
+      "types": "./dist/turnUtils.d.ts",
+      "import": "./dist/turnUtils.js"
+    },
+    "./protocolJson": {
+      "types": "./dist/protocolJson.d.ts",
+      "import": "./dist/protocolJson.js"
+    },
+    "./contentTypes": {
+      "types": "./dist/contentTypes.d.ts",
+      "import": "./dist/contentTypes.js"
+    }
+  },
+  "dependencies": {
+    "@propio-ai/providers": "0.9.0",
+    "zod": "4.4.3"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

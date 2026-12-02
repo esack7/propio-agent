@@ -1,8 +1,23 @@
 {
   "entry": [
     "src/__tests__/fixtures/subagents-consumer.mjs",
-    "src/mcp/remote.ts"
+    "src/mcp/remote.ts",
+    "src/context/turnUtils.ts",
+    "src/policy/approval.ts",
+    "src/policy/modes.ts",
+    "src/policy/presets.ts",
+    "src/policy/store.ts",
+    "src/skills/discovery.ts",
+    "src/skills/registry.ts",
+    "src/trace/inspection.ts",
+    "src/trace/journal.ts",
+    "src/trace/measurements.ts",
+    "src/trace/playback.ts",
+    "src/trace/recorder.ts"
   ],
   "ignorePatterns": ["packages/agent/package.json"],
-  "ignoreDependencies": ["@propio-ai/mcp-remote-candidate"]
+  "ignoreDependencies": ["@propio-ai/mcp-remote-candidate"],
+  "audit": {
+    "healthBaseline": "docs/leaf-health-baseline.json"
+  }
 }

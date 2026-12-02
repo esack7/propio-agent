@@ -2570,3 +2570,26 @@ skills never executes them or grants permissions.
 Credential-free integrated acceptance lives in
 `src/__tests__/subagentsWorkflow.test.ts`; it packs a disposable build, installs a
 consumer and drives the compiled CLI against a local scripted provider.
+
+### Primitive leaf workspaces
+
+`@propio-ai/policy`, `@propio-ai/skills`, `@propio-ai/trace` and
+`@propio-ai/context` now own the reusable implementations. Existing
+`@propio-ai/agent/policy`, `/skills`, `/trace` and `/context` imports forward to
+these packages during the migration window. New consumers should import the
+standalone package roots. The explicit named module subpaths in each manifest
+are compatibility APIs; wildcard and `dist/` imports are unsupported.
+All four require Node 22 and use coordinated version 2.0.0 with exact initial
+sibling dependencies. Incompatible changes require a major version. Providers
+retain their independent version policy.
+
+Policy, skills and trace import no sibling primitives; context depends only on
+providers among the Propio packages. Summary revision hashing stays in context.
+
+Context owns serializable external-content contracts and JSON validation shared
+with the runtime. Trace workspace capture and rewind remain application adapters;
+skill root discovery from application settings remains in the CLI. Imports and
+in-memory constructors perform no application I/O. Skill scanning/materialization
+and trace journal/export operations require explicit roots, paths or sinks.
+These packages remain provisional until their independent production consumers
+are recorded; packed synthetic acceptance does not establish that maturity.
