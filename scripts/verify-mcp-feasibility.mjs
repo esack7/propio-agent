@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -109,7 +110,31 @@ try {
     ),
   );
   assert.match(artifact.integrity, /^sha512-/);
-  const tree = npm(["ls", "--omit=dev", "--all", "--json"]);
+  // npm 10's linked-layout `ls` walks .store entries as independent roots and
+  // incorrectly requires their development dependencies. Ask npm for the
+  // logical production graph, and verify its physical artifacts separately.
+  const tree = npm([
+    "ls",
+    "--package-lock-only",
+    "--omit=dev",
+    "--all",
+    "--json",
+  ]);
+  const installedPaths = installed
+    .filter(([, entry]) => !entry.link)
+    .map(([location, entry]) => {
+      const directory = realpathSync(path.join(consumer, location));
+      const manifest = JSON.parse(
+        readFileSync(path.join(directory, "package.json"), "utf8"),
+      );
+      assert.equal(manifest.version, entry.version, location);
+      return {
+        location,
+        path: directory,
+        name: manifest.name,
+        version: manifest.version,
+      };
+    });
   const paths = forbidden.map(([location]) => ({
     location,
     explanation: npm(["explain", location, "--json"]),
@@ -253,6 +278,7 @@ void [selection, store, result];
     node: process.version,
     npm: npmVersion,
     installed,
+    installedPaths,
     forbidden: paths,
     probes,
     probeOutput,
