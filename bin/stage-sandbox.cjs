@@ -22,7 +22,9 @@ function copyPackage(directory, target, application = false) {
 function copyFiles(directory, target, files) {
   fs.mkdirSync(target, { recursive: true });
   const entries = files ?? fs.readdirSync(directory);
-  for (const entry of entries.filter((entry) => isShippedFile(directory, entry))) {
+  for (const entry of entries.filter((entry) =>
+    isShippedFile(directory, entry),
+  )) {
     fs.cpSync(path.join(directory, entry), path.join(target, entry), {
       recursive: true,
       dereference: true,
