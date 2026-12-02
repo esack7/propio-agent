@@ -64,6 +64,14 @@ tools, policy, trace, providers; agent -> all public primitives. Validate type,
 dynamic and emitted imports as each family moves. SDK process dependencies prevent
 claiming the current install as headless; mcp-feasibility is the next slice.
 
+During staging, the private root also declares these runtime dependencies because
+it still owns and executes the source. Keep both manifests synchronized until
+extraction moves the source into its owning workspaces. Fallow checks dependency
+usage against the root source; its unused-dependency rules are disabled only for
+the CLI staging manifest, whose generated files are excluded from analysis.
+Remove that scoped exception when the CLI owns its source. The isolated packed
+installation checks the staging manifest's production closure independently.
+
 ## Reproducible baseline proof
 
 `npm run verify:primitive-packages -- workspace-baseline baseline` rejects unknown

@@ -128,6 +128,6 @@
     "os-lock": "2.0.0"
   },
   "scripts": {
-    "prepack": "node ../../scripts/stage-cli.mjs"
+    "prepack": "node stage.mjs"
   }
 }
