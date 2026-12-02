@@ -48,30 +48,39 @@ function readLockedConstraints(entry, name, directory, npmRun) {
   }
 }
 
+function needsPlatformMetadata([, entry]) {
+  if (!entry.optional || entry.link || !entry.version) return false;
+  return ["os", "cpu", "libc"].some((key) => entry[key] === undefined);
+}
+
+function cachedLockedConstraints(cache, entry, name, directory, npmRun) {
+  assert(
+    entry.resolved && entry.integrity,
+    `Missing locked optional artifact: ${name}`,
+  );
+  const key = `${name}@${entry.version}:${entry.integrity}`;
+  if (!cache.has(key)) {
+    cache.set(key, readLockedConstraints(entry, name, directory, npmRun));
+  }
+  return cache.get(key);
+}
+
 /** npm 10 omits libc from locks. Fetch outside the production install, without scripts. */
 export function supplementOptionalPlatforms(lock, directory, npmRun) {
   const packages = { ...lock.packages };
   const evidence = [];
   const cache = new Map();
-  for (const [location, entry] of Object.entries(packages)) {
-    if (
-      !entry.optional ||
-      entry.link ||
-      !entry.version ||
-      ["os", "cpu", "libc"].every((key) => entry[key] !== undefined)
-    )
-      continue;
+  for (const [location, entry] of Object.entries(packages).filter(
+    needsPlatformMetadata,
+  )) {
     const name = entry.name ?? location.split("node_modules/").at(-1);
-    assert(
-      entry.resolved && entry.integrity,
-      `Missing locked optional artifact: ${location}`,
+    const constraints = cachedLockedConstraints(
+      cache,
+      entry,
+      name,
+      directory,
+      npmRun,
     );
-    const key = `${name}@${entry.version}:${entry.integrity}`;
-    let constraints = cache.get(key);
-    if (!constraints) {
-      constraints = readLockedConstraints(entry, name, directory, npmRun);
-      cache.set(key, constraints);
-    }
     packages[location] = { ...constraints, ...entry };
     evidence.push({
       location,
