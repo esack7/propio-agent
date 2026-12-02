@@ -2505,3 +2505,10 @@ and two independent owners. After building, run it with
 `npm run example:mcp-workflow -- /absolute/path/to/maturity.mjs`, using the
 fixture in `src/mcp/__tests__/fixtures/`. See [catalog inspection and execution](docs/configuration-consumers.md#mcp-catalog-inspection-and-execution)
 for inspection scope and local discovery permission behavior.
+
+Child-runtime hosts exposing deferred MCP tools supply `AgentToolExecutor.deferredMcp`
+with a current full `catalog()` and schema byte `budget`. The child boundary filters
+that catalog through its inherited scope and owns a fresh selection state for each
+child. Parent and sibling selections do not carry over. Without that catalog
+contract, child MCP discovery and calls are unavailable. Catalog access and schema
+selection grant no execution approval; calls still pass through inherited policy.

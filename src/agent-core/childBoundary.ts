@@ -1,3 +1,4 @@
+import { DeferredMcpSchemas, MCP_DISCOVERY } from "../mcp/deferredSchemas.js";
 import type {
   AgentIntegrations,
   AgentToolAuthorizationRequest,
@@ -63,6 +64,25 @@ export function childToolBoundary(
   scope: () => AgentToolScope,
   questionChannel?: QuestionChannel,
 ): AgentToolExecutor {
+  const deferred = new DeferredMcpSchemas();
+  const catalog = () => {
+    const allowed = scope().allowedTools;
+    return (tools.deferredMcp?.catalog() ?? []).filter(
+      (schema) => !allowed || allowed.has(schema.function.name),
+    );
+  };
+  const schemas = () => {
+    const base = tools
+      .getEnabledSchemas()
+      .filter(
+        (schema) =>
+          schema.function.name !== MCP_DISCOVERY &&
+          !schema.function.name.startsWith("mcp__"),
+      );
+    return tools.deferredMcp
+      ? [...base, ...deferred.expose(catalog(), tools.deferredMcp.budget)]
+      : base;
+  };
   const validator = new ToolArgumentValidator();
   const local = new ToolRegistry();
   for (const tool of [
@@ -75,21 +95,33 @@ export function childToolBoundary(
   );
   return {
     managesExecutionAdmission: tools.managesExecutionAdmission,
-    getEnabledSchemas: () => tools.getEnabledSchemas(),
+    getEnabledSchemas: schemas,
     getToolMetadata: (name) => tools.getToolMetadata?.(name),
     validateArguments: (name, args) =>
-      localNames.has(name)
-        ? local.validateArguments(name, args)
-        : tools.validateArguments
-          ? tools.validateArguments(name, args)
-          : (() => {
-              const schema = tools
-                .getEnabledSchemas()
-                .find((s) => s.function.name === name);
+      name === MCP_DISCOVERY
+        ? deferred.validate(args)
+        : name.startsWith("mcp__")
+          ? (() => {
+              const schema = catalog().find((s) => s.function.name === name);
               return schema
                 ? validator.check(name, schema.function.parameters, args)
-                : undefined;
-            })(),
+                : {
+                    status: "tool_disabled" as const,
+                    content: "Child MCP schema unavailable",
+                  };
+            })()
+          : localNames.has(name)
+            ? local.validateArguments(name, args)
+            : tools.validateArguments
+              ? tools.validateArguments(name, args)
+              : (() => {
+                  const schema = tools
+                    .getEnabledSchemas()
+                    .find((s) => s.function.name === name);
+                  return schema
+                    ? validator.check(name, schema.function.parameters, args)
+                    : undefined;
+                })(),
     async executeWithStatus(name, args, context) {
       const allowed = scope().allowedTools;
       if ((allowed && !allowed.has(name)) || forbiddenChildCall(name, args))
@@ -97,12 +129,34 @@ export function childToolBoundary(
           status: "tool_disabled",
           content: `Child tool unavailable: ${name}`,
         };
+      if (name === MCP_DISCOVERY) {
+        if (!tools.deferredMcp || catalog().length === 0)
+          return {
+            status: "tool_disabled",
+            content: "Child discovery unavailable",
+          };
+        await context?.beforeApproval?.();
+        context?.admitted?.();
+        return {
+          status: "success",
+          content: deferred.discover(args, catalog(), tools.deferredMcp.budget),
+        };
+      }
+      if (
+        name.startsWith("mcp__") &&
+        (!tools.deferredMcp || !deferred.permits(name, catalog()))
+      )
+        return {
+          status: "tool_disabled",
+          content: "Child MCP schema unavailable",
+        };
       if (localNames.has(name)) {
         if (!tools.getEnabledSchemas().some((s) => s.function.name === name))
           return {
             status: "tool_disabled",
             content: `Child tool unavailable: ${name}`,
           };
+        await context?.beforeApproval?.();
         context?.admitted?.();
         return local.executeWithStatus(name, args, context);
       }

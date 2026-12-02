@@ -92,6 +92,11 @@ export interface AgentToolExecutor {
   ):
     | { readonly readOnly: boolean; readonly concurrencySafe: boolean }
     | undefined;
+  /** Full deferred catalog and budget, independent of conversation selections. */
+  readonly deferredMcp?: {
+    catalog(): ChatTool[];
+    readonly budget: number;
+  };
   getEnabledSchemas(): ChatTool[];
   /**
    * Optional argument check owned by the executor, which knows each tool's

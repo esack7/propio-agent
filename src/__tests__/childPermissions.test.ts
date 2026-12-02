@@ -1,3 +1,8 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createTestAgent, userSubmission } from "./testHelpers.js";
+import type { InvokedSkillRecord } from "../application/invocationState.js";
 import { expect, it, jest } from "@jest/globals";
 import type {
   ChatRequest,
@@ -246,33 +251,48 @@ it("preserves plan-file argument constraints and rejects managed jobs before par
   expect(dispatch).toHaveBeenCalledTimes(2);
 });
 
-it("freezes the launch scope and honors parent revocation during approval", async () => {
+it("freezes the launch scope before parent authorization", async () => {
   let allowed = new Set(["read"]);
   const { tools, dispatch } = countingTools(["read", "write"]);
-  const { parent } = fixture(
+  const authorize = jest.fn(() => ({
+    allowed: true,
+    actor: "application" as const,
+    rule: "allow",
+  }));
+  const { parent, requests } = fixture(
     [
       () => {
         allowed = new Set(["read", "write"]);
         return [call("write")];
       },
-      () => [call("read")],
     ],
     {
       scope: () => ({ allowedTools: allowed }),
-      integrations: {
-        authorizeTool: () => {
-          allowed = new Set();
-          return {
-            allowed: true,
-            actor: "application",
-            rule: "revoked-while-waiting",
-          };
-        },
-      },
+      integrations: { authorizeTool: authorize },
     },
   );
   await parent.runChild({ text: "child", tools: () => tools });
-  expect(dispatch).toHaveBeenCalledTimes(0);
+  expect(authorize).not.toHaveBeenCalled();
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(JSON.stringify(requests.at(-1)?.messages)).toContain(
+    "not available in the current mode or skill scope",
+  );
+});
+
+it("honors parent revocation during approval", async () => {
+  let allowed = new Set(["read"]);
+  const { tools, dispatch } = countingTools(["read"]);
+  const authorize = jest.fn(() => {
+    allowed = new Set();
+    return { allowed: true, actor: "application" as const, rule: "revoked" };
+  });
+  const { parent } = fixture([() => [call("read")]], {
+    scope: () => ({ allowedTools: allowed }),
+    integrations: { authorizeTool: authorize },
+  });
+  await parent.runChild({ text: "child", tools: () => tools });
+  expect(authorize).toHaveBeenCalledTimes(1);
+  expect(dispatch).not.toHaveBeenCalled();
 });
 
 it("inline child restrictions narrow immediately and do not leak to siblings", async () => {
@@ -412,8 +432,7 @@ it("filters deferred discovery and selection without granting approval, and keep
     content: "remote effect",
   }));
   let selection: { name: string; revision: string };
-  let deferred!: DeferredMcpSchemas;
-  const eligible = () => catalog.filter((s) => allowed.has(s.function.name));
+  const deferred = new DeferredMcpSchemas();
   const { parent } = fixture(
     [
       (request) => {
@@ -422,9 +441,26 @@ it("filters deferred discovery and selection without granting approval, and keep
         ]);
         return [call(MCP_DISCOVERY)];
       },
-      () => [call(MCP_DISCOVERY, selection)],
+      (request) => {
+        const content =
+          request.messages.flatMap((m) => m.toolResults ?? []).at(-1)
+            ?.content ?? "";
+        const results = JSON.parse(String(content)).results as {
+          name: string;
+          revision: string;
+        }[];
+        expect(results.map((r) => r.name)).toEqual(names.slice(0, 2).sort());
+        selection = results.find((result) => result.name === names[0])!;
+        return [call(MCP_DISCOVERY, selection)];
+      },
       (request) => {
         expect(request.tools?.map((s) => s.function.name)).toContain(names[0]);
+        return [
+          call(MCP_DISCOVERY, { name: names[2], revision: selection.revision }),
+        ];
+      },
+      (request) => {
+        expect(JSON.stringify(request.messages)).toContain("refresh_needed");
         return [call(names[0]!)];
       },
       () => [final],
@@ -447,36 +483,91 @@ it("filters deferred discovery and selection without granting approval, and keep
     },
   );
   for (let sibling = 0; sibling < 2; sibling++) {
-    deferred = new DeferredMcpSchemas();
+    // Reuse the parent's selected state deliberately; the boundary must ignore it.
+    deferred.expose(catalog, 600);
+    const parentMatch = JSON.parse(deferred.discover({}, catalog, 600))
+      .results[0];
+    deferred.discover(parentMatch, catalog, 600);
+    deferred.expose(catalog, 600);
+    const parentExposure = deferred.read(catalog);
     await parent.runChild({
       text: "child",
       tools: () => ({
-        getEnabledSchemas: () => deferred.expose(eligible(), 600),
-        executeWithStatus: async (name, args) => {
-          if (name !== MCP_DISCOVERY) return dispatch();
-          const content = deferred.discover(args, eligible(), 600);
-          const result = JSON.parse(content) as {
-            results?: { name: string; revision: string }[];
-          };
-          if (result.results) {
-            expect(result.results.map((r) => r.name)).toEqual(
-              names.slice(0, 2),
-            );
-            selection = result.results[0]!;
-            expect(
-              JSON.parse(
-                deferred.discover(
-                  { name: names[2], revision: selection.revision },
-                  eligible(),
-                  600,
-                ),
-              ),
-            ).toEqual({ status: "refresh_needed" });
-          }
-          return { status: "success", content };
-        },
+        deferredMcp: { catalog: () => catalog, budget: 600 },
+        getEnabledSchemas: () => deferred.read(catalog),
+        executeWithStatus: dispatch,
       }),
     });
+    expect(deferred.read(catalog)).toEqual(parentExposure);
   }
   expect(dispatch).toHaveBeenCalledTimes(0);
 });
+
+it.each([
+  ["execute", false],
+  ["plan", false],
+  ["discover", false],
+  ["execute", true],
+] as const)(
+  "%s: Agent enforces fresh skill discovery scope (nonempty=%s)",
+  async (mode, nonempty) => {
+    const directory = mkdtempSync(join(tmpdir(), "child-permissions-"));
+    try {
+      const catalog = Array.from({ length: 100 }, (_, i) =>
+        schema(`mcp__docs__tool_${i}`, "x".repeat(500)),
+      );
+      const requests: ChatRequest[] = [];
+      const provider: LLMProvider = {
+        name: "fixture",
+        getCapabilities: () => ({ contextWindowTokens: 128000 }),
+        async *streamChat(request) {
+          requests.push(request);
+          if (requests.length === 1) yield* [call(MCP_DISCOVERY)];
+          else yield final;
+        },
+      };
+      const agent = createTestAgent(provider, { sessionsDir: directory });
+      agent.setAgentMode(mode);
+      const internals = agent as unknown as {
+        contextManager: {
+          recordInvokedSkill(record: InvokedSkillRecord): void;
+        };
+        mcpManager: unknown;
+        deferredMcpSchemas: DeferredMcpSchemas;
+      };
+      internals.mcpManager = {
+        getConnectedToolSchemas: () => catalog,
+        listTools: () => [],
+        clearResourceSelections: () => {},
+      };
+      internals.contextManager.recordInvokedSkill({
+        invocationId: "fresh-empty",
+        name: "empty",
+        source: "project",
+        skillRoot: directory,
+        skillFile: join(directory, "SKILL.md"),
+        content: "Use no tools",
+        invokedAt: new Date().toISOString(),
+        scope: {
+          invocationSource: "user",
+          skillName: "empty",
+          skillRoot: directory,
+          skillFile: join(directory, "SKILL.md"),
+          allowedTools: nonempty ? catalog.map((s) => s.function.name) : [],
+        },
+      });
+      const discovery = jest.spyOn(internals.deferredMcpSchemas, "discover");
+      await agent.streamChat(userSubmission("Inspect"), () => {});
+      expect((requests[0].tools ?? []).map((s) => s.function.name)).toEqual(
+        nonempty ? [MCP_DISCOVERY] : [],
+      );
+      expect(discovery).toHaveBeenCalledTimes(nonempty ? 1 : 0);
+      if (!nonempty)
+        expect(JSON.stringify(requests.at(-1)?.messages)).toContain(
+          "not available in the current mode or skill scope",
+        );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
