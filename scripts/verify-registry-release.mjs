@@ -129,7 +129,11 @@ try {
     const lock = JSON.parse(
       readFileSync(path.join(consumer, "package-lock.json")),
     );
-    const installedProvider = installedArtifact(lock, provider.name);
+    const installedProvider = installedArtifact(
+      lock,
+      provider.name,
+      kind === "cli" ? "node_modules/@propio-ai/agent" : "",
+    );
     assert.equal(installedProvider.version, provider.version);
     assert.equal(installedProvider.integrity, provider.integrity);
     for (const [location, entry] of Object.entries(lock.packages)) {

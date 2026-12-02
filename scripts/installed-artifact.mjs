@@ -170,8 +170,17 @@ export function installedProductionPaths(
 }
 
 /** npm's linked layout may represent the public path as a store link. */
-export function installedArtifact(lock, name) {
-  let location = `node_modules/${name}`;
+export function installedArtifact(lock, name, parent = "") {
+  let location = parent
+    ? `${parent}/node_modules/${name}`
+    : `node_modules/${name}`;
+  while (!lock.packages[location] && parent) {
+    const boundary = parent.lastIndexOf("node_modules/");
+    parent = boundary > 0 ? parent.slice(0, boundary - 1) : "";
+    location = parent
+      ? `${parent}/node_modules/${name}`
+      : `node_modules/${name}`;
+  }
   const seen = new Set();
   while (lock.packages[location]?.link) {
     assert(!seen.has(location), `Cyclic installed link: ${location}`);
