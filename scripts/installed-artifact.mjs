@@ -68,23 +68,33 @@ function isIncompatibleOptional(entry) {
   ].every(Boolean);
 }
 
-function isProductionArtifact(location, entry) {
-  if (!location.startsWith("node_modules/")) return false;
-  if (entry.link) return false;
-  if (isIncompatibleOptional(entry)) return false;
+function isEmptyScopeContainer(location, entry) {
   // npm can retain empty scope containers in the linked lock layout.
-  return !(
+  return (
     Object.keys(entry).length === 0 && /node_modules\/@[^/]+$/.test(location)
   );
+}
+
+function isProductionArtifact(location, entry) {
+  return [
+    location.startsWith("node_modules/"),
+    !entry.link,
+    !isIncompatibleOptional(entry),
+    !isEmptyScopeContainer(location, entry),
+  ].every(Boolean);
+}
+
+function matchesAllowedPlatform(values, value) {
+  const allowed = values.filter((candidate) => !candidate.startsWith("!"));
+  if (allowed.length === 0) return true;
+  return [value, "any"].some((candidate) => allowed.includes(candidate));
 }
 
 function matchesPlatform(constraints, value) {
   if (!constraints) return true;
   const values = Array.isArray(constraints) ? constraints : [constraints];
   if (values.includes(`!${value}`)) return false;
-  const allowed = values.filter((candidate) => !candidate.startsWith("!"));
-  if (allowed.length === 0) return true;
-  return [value, "any"].some((candidate) => allowed.includes(candidate));
+  return matchesAllowedPlatform(values, value);
 }
 
 function verifyPhysicalArtifacts(physical, lock) {
