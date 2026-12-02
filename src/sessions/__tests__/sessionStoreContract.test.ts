@@ -172,7 +172,7 @@ it("supports a standalone consumer through the package's named public exports", 
   const root = process.cwd();
   try {
     fs.copyFileSync(
-      path.join(root, "package.json"),
+      path.join(root, "packages/agent/package.json"),
       path.join(directory, "package.json"),
     );
     fs.copyFileSync(

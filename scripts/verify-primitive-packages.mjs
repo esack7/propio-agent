@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+assert.deepEqual(
+  process.argv.slice(2),
+  ["workspace-baseline", "baseline"],
+  "Unknown slice/criterion",
+);
+const root = fileURLToPath(new URL("../", import.meta.url));
+const temporary = mkdtempSync(path.join(tmpdir(), "propio-baseline-"));
+const env = {
+  ...process.env,
+  NODE_PATH: "",
+  npm_config_cache: path.join(temporary, "cache"),
+};
+function run(args, cwd = root) {
+  return execFileSync("npm", args, {
+    cwd,
+    env,
+    encoding: "utf8",
+    stdio: "pipe",
+  });
+}
+try {
+  assert.equal(run(["--version"]).trim(), "10.9.9", "Use npm@10.9.9");
+  const manifest = JSON.parse(readFileSync(path.join(root, "package.json")));
+  assert.equal(manifest.private, true);
+  const lock = JSON.parse(readFileSync(path.join(root, "package-lock.json")));
+  assert.deepEqual(lock.packages[""].workspaces, manifest.workspaces);
+  assert.equal(
+    lock.packages["node_modules/@propio-ai/agent"].resolved,
+    "packages/agent",
+  );
+  assert.equal(lock.packages["node_modules/@propio-ai/agent"].link, true);
+  assert.throws(() => run(["publish", "--dry-run"]));
+  const [packed] = JSON.parse(
+    run([
+      "pack",
+      "--workspace",
+      "@propio-ai/agent",
+      "--json",
+      "--pack-destination",
+      temporary,
+    ]),
+  );
+  assert.equal(packed.name, "@propio-ai/agent");
+  for (const required of [
+    "bin/propio.cjs",
+    "bin/propio-sandbox",
+    "Dockerfile",
+    "docker-compose.yml",
+    "dist/index.js",
+    "dist/context/index.d.ts",
+  ]) {
+    assert(
+      packed.files.some(({ path: entry }) => entry === required),
+      required,
+    );
+  }
+  const consumer = path.join(temporary, "consumer");
+  mkdirSync(consumer);
+  writeFileSync(
+    path.join(consumer, "package.json"),
+    JSON.stringify({ private: true, type: "module" }),
+  );
+  run(
+    [
+      "install",
+      "--omit=dev",
+      "--no-audit",
+      "--no-fund",
+      path.join(temporary, packed.filename),
+    ],
+    consumer,
+  );
+  const cli = JSON.parse(
+    readFileSync(
+      path.join(consumer, "node_modules/@propio-ai/agent/package.json"),
+    ),
+  );
+  assert.equal(cli.engines.node, ">=22");
+  for (const subpath of Object.keys(cli.exports).filter(
+    (entry) => entry !== "." && entry !== "./*",
+  )) {
+    execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `await import(${JSON.stringify(`@propio-ai/agent/${subpath.slice(2)}`)})`,
+      ],
+      { cwd: consumer, env, stdio: "pipe" },
+    );
+  }
+  const version = execFileSync(
+    process.execPath,
+    ["node_modules/@propio-ai/agent/bin/propio.cjs", "--version"],
+    { cwd: consumer, env, encoding: "utf8" },
+  );
+  assert(version.includes(cli.version));
+  console.log(
+    JSON.stringify({
+      slice: "workspace-baseline",
+      criterion: "baseline",
+      commit:
+        process.env.GITHUB_SHA ??
+        execFileSync("git", ["rev-parse", "HEAD"], {
+          cwd: root,
+          encoding: "utf8",
+        }).trim(),
+      node: process.version,
+      npm: "10.9.9",
+      artifact: packed.filename,
+      integrity: packed.integrity,
+      installedVersion: cli.version,
+    }),
+  );
+} finally {
+  rmSync(temporary, { recursive: true, force: true });
+}

@@ -20,6 +20,7 @@ jobs:
         with:
           node-version: "24.10.0"
           cache: npm
+      - run: npm install --global npm@10.9.9
       - run: npm ci
       - run: npm run format:check
       - run: npm run build
@@ -29,10 +30,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm pack --json > npm-pack.json
+          npm pack --workspace @propio-ai/agent --json > npm-pack.json
           candidate_file="$(node -e "console.log(require('./npm-pack.json')[0].filename)")"
           shasum -a 256 "$candidate_file" > npm-pack.sha256
-          node -e "require('node:fs').writeFileSync('release-candidate.json', JSON.stringify({ commit: process.env.GITHUB_SHA, package: require('./package.json').name, sourceVersion: require('./package.json').version, publishable: false, note: 'Inspection artifact only; the manual release rebuilds after computing the final version.' }, null, 2) + '\n')"
+          node -e "require('node:fs').writeFileSync('release-candidate.json', JSON.stringify({ commit: process.env.GITHUB_SHA, package: require('./packages/agent/package.json').name, sourceVersion: require('./packages/agent/package.json').version, publishable: false, note: 'Inspection artifact only; the manual release rebuilds after computing the final version.' }, null, 2) + '\n')"
       - name: Upload package candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
