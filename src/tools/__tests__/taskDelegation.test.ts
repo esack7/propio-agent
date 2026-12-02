@@ -1,3 +1,9 @@
+import type { ChatChunk, ChatRequest, LLMProvider } from "@propio-ai/providers";
+import {
+  createTestAgent,
+  userSubmission,
+} from "../../__tests__/testHelpers.js";
+import { InMemoryPermissionStore } from "../../policy/index.js";
 import { jest } from "@jest/globals";
 import { createDefaultToolRegistry } from "../factory.js";
 import { createTaskTool } from "../task.js";
@@ -99,29 +105,166 @@ test.each([false, true])(
   },
 );
 
-test("conversation task tools retain the parent list across delegation", async () => {
-  const { registry, tasks, invoke } = fixture();
-  const created = JSON.parse(
-    (await registry.executeWithStatus("task_create", { title: "Parent work" }))
-      .content,
+type ScriptStep = (request: ChatRequest) => ChatChunk;
+
+class DelegationProvider implements LLMProvider {
+  readonly name = "task-acceptance";
+  readonly requests: ChatRequest[] = [];
+  constructor(private readonly steps: ScriptStep[]) {}
+  getCapabilities() {
+    return { contextWindowTokens: 128000 };
+  }
+  async *streamChat(request: ChatRequest): AsyncIterable<ChatChunk> {
+    this.requests.push(structuredClone(request));
+    const step = this.steps.shift();
+    if (!step) throw new Error("Unexpected provider request");
+    yield step(request);
+  }
+}
+
+function call(name: string, args: Record<string, unknown> = {}): ChatChunk {
+  return {
+    delta: "",
+    toolCalls: [{ id: `call-${name}`, function: { name, arguments: args } }],
+  };
+}
+
+function result(request: ChatRequest, name: string): string {
+  const results = request.messages.flatMap(
+    (message) => message.toolResults ?? [],
   );
-  await registry.executeWithStatus("task", {
-    instruction: "Independent child work",
-  });
-  expect(invoke).toHaveBeenCalledTimes(1);
-  await registry.executeWithStatus("task_update", {
-    id: created.id,
-    status: "completed",
-  });
-  const listed = JSON.parse(
-    (await registry.executeWithStatus("task_list", {})).content,
-  );
-  expect(listed.tasks).toEqual(tasks.list());
-  expect(listed.tasks).toEqual([
-    expect.objectContaining({
-      id: created.id,
-      title: "Parent work",
-      status: "completed",
-    }),
+  const found = [...results]
+    .reverse()
+    .find((entry) => entry.toolCallId === `call-${name}`);
+  expect(found).toBeDefined();
+  return found!.content;
+}
+
+test("Agent delegates in a fresh conversation and preserves the parent task list", async () => {
+  let parentId = "";
+  const provider = new DelegationProvider([
+    () => call("task_create", { title: "Parent work" }),
+    (request) => {
+      parentId = JSON.parse(result(request, "task_create")).id;
+      return call("task_update", { id: parentId, status: "completed" });
+    },
+    () => call("task", { instruction: "EXPLICIT_CHILD_INSTRUCTION" }),
+    (request) => {
+      expect(JSON.stringify(request.messages)).toContain(
+        "EXPLICIT_CHILD_INSTRUCTION",
+      );
+      expect(JSON.stringify(request.messages)).not.toContain(
+        "PARENT_HISTORY_MARKER",
+      );
+      expect(
+        request.messages.filter((message) => message.role === "user"),
+      ).toHaveLength(1);
+      return call("task_list");
+    },
+    (request) => {
+      expect(JSON.parse(result(request, "task_list"))).toEqual({ tasks: [] });
+      return call("task_create", { title: "CHILD_PRIVATE_MARKER" });
+    },
+    () => call("task_list"),
+    (request) => {
+      expect(JSON.parse(result(request, "task_list")).tasks).toEqual([
+        expect.objectContaining({
+          title: "CHILD_PRIVATE_MARKER",
+          status: "pending",
+        }),
+      ]);
+      return { delta: "Child final answer" };
+    },
+    (request) => {
+      const envelope = JSON.parse(result(request, "task"));
+      expect(envelope).toEqual({
+        runId: expect.any(String),
+        status: "success",
+        text: "Child final answer",
+        truncated: false,
+      });
+      expect(JSON.stringify(request.messages)).not.toContain(
+        "CHILD_PRIVATE_MARKER",
+      );
+      return call("task_list");
+    },
+    (request) => {
+      expect(JSON.parse(result(request, "task_list"))).toEqual({
+        tasks: [{ id: parentId, title: "Parent work", status: "completed" }],
+      });
+      return { delta: "Parent done" };
+    },
   ]);
+  const agent = createTestAgent(provider);
+  await expect(
+    agent.streamChat(userSubmission("PARENT_HISTORY_MARKER"), () => {}),
+  ).resolves.toBe("Parent done");
+  expect(provider.requests).toHaveLength(9);
+  // Exercise the registered Agent invoker directly once its foreground turn has ended.
+  const registry = (agent as unknown as { toolRegistry: ToolRegistry })
+    .toolRegistry;
+  const outside = await registry.executeWithStatus("task", {
+    instruction: "Outside turn",
+  });
+  expect(outside.status).toBe("error");
+  expect(outside.content).toContain("outside a turn");
+  expect(provider.requests).toHaveLength(9);
+});
+
+test.each([false, true])(
+  "Agent permission allow rule launches a child only when admitted: %s",
+  async (allowed) => {
+    const provider = new DelegationProvider([
+      () => call("task", { instruction: "Child instruction" }),
+      ...(allowed ? [() => ({ delta: "Child result" })] : []),
+      (request) => {
+        const content = result(request, "task");
+        if (allowed) expect(JSON.parse(content).status).toBe("success");
+        else expect(content).not.toContain('"runId"');
+        return { delta: "Parent done" };
+      },
+    ]);
+    const agent = createTestAgent(provider, {
+      permissions: {
+        preset: "ask",
+        store: new InMemoryPermissionStore({
+          local: { allow: allowed ? ["task"] : [], ask: [], deny: [] },
+        }),
+      },
+    });
+    await agent.streamChat(userSubmission("Delegate"), () => {});
+    expect(provider.requests).toHaveLength(allowed ? 3 : 2);
+  },
+);
+
+test("outer task approval grants no approval to a child task mutation", async () => {
+  const approvals: string[] = [];
+  const provider = new DelegationProvider([
+    () => call("task", { instruction: "Try creating a child task" }),
+    () => call("task_create", { title: "Denied child work" }),
+    () => call("task_list"),
+    (request) => {
+      expect(JSON.parse(result(request, "task_list"))).toEqual({ tasks: [] });
+      return { delta: "Child finished" };
+    },
+    () => ({ delta: "Parent done" }),
+  ]);
+  const agent = createTestAgent(provider, {
+    permissions: {
+      preset: "ask",
+      store: new InMemoryPermissionStore(),
+      approvalChannel: {
+        request: async (request) => {
+          approvals.push(request.toolName);
+          return {
+            requestId: request.id,
+            decision: request.toolName === "task" ? "allow_once" : "deny",
+          };
+        },
+      },
+    },
+  });
+  await agent.streamChat(userSubmission("Delegate"), () => {});
+  expect(approvals).toEqual(["task", "task_create"]);
+  expect(provider.requests).toHaveLength(5);
 });
