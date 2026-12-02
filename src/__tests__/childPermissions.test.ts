@@ -55,7 +55,12 @@ function fixture(
     getCapabilities: () => ({ contextWindowTokens: 32000 }),
     async *streamChat(request) {
       requests.push(structuredClone(request));
-      yield* steps.shift()?.(request) ?? [final];
+      const events = steps.shift()?.(request) ?? [final];
+      // Keep multi-round acceptance scripts out of the empty-tool-turn guard so
+      // every planned authorization and isolation probe reaches the boundary.
+      if (events.some((event) => event.type === "tool_calls"))
+        yield { type: "assistant_text", delta: "Checking the next operation." };
+      yield* events;
     },
   };
   const parent = new AgentRuntime({
@@ -232,6 +237,12 @@ it("preserves plan-file argument constraints and rejects managed jobs before par
   );
   await parent.runChild({ text: "child", tools: () => tools });
   expect(authorize).toHaveBeenCalledTimes(4);
+  expect(authorize.mock.calls.map(([request]) => request.args)).toEqual([
+    { path: "/work/plan.md" },
+    { path: "/work/other.md" },
+    { command: "pwd" },
+    { command: "rm -rf /work" },
+  ]);
   expect(dispatch).toHaveBeenCalledTimes(2);
 });
 
@@ -327,6 +338,8 @@ it("replaces parent task handles with empty child lists and isolates siblings", 
       },
     });
   }
+  expect(results.map((contents) => contents.length)).toEqual([4, 2]);
+  expect(firstId).not.toBe("");
   expect(results[0]![0]).toContain('"tasks":[]');
   expect(results[0]!.join(" ")).toContain("first child only");
   expect(results[1]![0]).toContain('"tasks":[]');
