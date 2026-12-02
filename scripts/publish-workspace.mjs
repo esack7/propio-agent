@@ -106,6 +106,7 @@ function persist() {
 const registry = {
   recordArtifact: async (artifact) => {
     receipt.artifacts.push(artifact);
+    delete receipt.pendingArtifact;
     persist();
   },
   recordTags: async (tags) => {
@@ -113,7 +114,7 @@ const registry = {
     persist();
   },
   version: async (name, version) => view([`${name}@${version}`, "dist"]),
-  upload: async (artifact) =>
+  upload: async (artifact) => {
     npm([
       "publish",
       path.join(directory, artifact.filename),
@@ -121,7 +122,15 @@ const registry = {
       "--provenance",
       "--access=public",
       "--tag=primitive-staging",
-    ]),
+    ]);
+    receipt.pendingArtifact = {
+      name: artifact.name,
+      version: artifact.version,
+      integrity: artifact.integrity,
+      status: "accepted; awaiting registry processing",
+    };
+    persist();
+  },
   tags: async (name) => view([name, "dist-tags"]) ?? {},
   tag: npmTagAdapter(npm, async (name) => view([name, "dist-tags"]) ?? {}),
 };

@@ -1,5 +1,28 @@
 import assert from "node:assert/strict";
 
+async function confirmUpload(artifact, registry) {
+  const { timeoutMs, intervalMs } = {
+    timeoutMs: 15 * 60 * 1000,
+    intervalMs: 10000,
+    ...registry.availability,
+  };
+  const deadline = Date.now() + timeoutMs;
+  let confirmed = await registry.version(artifact.name, artifact.version);
+  while (!confirmed && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    confirmed = await registry.version(artifact.name, artifact.version);
+  }
+  assert(
+    confirmed,
+    `Upload accepted but registry processing remains pending: ${artifact.name}. Check availability before retrying; do not duplicate-upload.`,
+  );
+  assert.equal(
+    confirmed.integrity,
+    artifact.integrity,
+    `Unconfirmed upload: ${artifact.name}`,
+  );
+}
+
 async function publishCandidate(artifact, registry) {
   const existing = await registry.version(artifact.name, artifact.version);
   if (existing)
@@ -9,12 +32,7 @@ async function publishCandidate(artifact, registry) {
       `Release digest conflict: ${artifact.name}`,
     );
   else await registry.upload(artifact);
-  const confirmed = await registry.version(artifact.name, artifact.version);
-  assert.equal(
-    confirmed?.integrity,
-    artifact.integrity,
-    `Unconfirmed upload: ${artifact.name}`,
-  );
+  await confirmUpload(artifact, registry);
   return {
     name: artifact.name,
     version: artifact.version,
