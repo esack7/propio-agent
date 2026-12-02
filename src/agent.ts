@@ -2331,7 +2331,7 @@ export class Agent {
     skill: Skill,
     source: "user" | "model",
     argumentsText?: string,
-  ): InvokedSkillRecord {
+  ): InvokedSkillRecord & { invocationId: string } {
     const requestedModel = skill.model;
     const requestedEffort = skill.effort;
     const appliedModel =
@@ -2381,7 +2381,7 @@ export class Agent {
 
   private async runForkedSkill(
     skill: Skill,
-    invocation: InvokedSkillRecord,
+    invocation: InvokedSkillRecord & { invocationId: string },
     options?: SkillInvocationOptions,
   ): Promise<string> {
     let allowed =
