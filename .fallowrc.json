@@ -1,12 +1,4 @@
 {
   "entry": ["src/__tests__/fixtures/subagents-consumer.mjs"],
-  "overrides": [
-    {
-      "files": ["packages/agent/package.json"],
-      "rules": {
-        "unused-dependencies": "off",
-        "unused-optional-dependencies": "off"
-      }
-    }
-  ]
+  "ignorePatterns": ["packages/agent/package.json"]
 }

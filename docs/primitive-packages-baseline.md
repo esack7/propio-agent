@@ -67,8 +67,11 @@ claiming the current install as headless; mcp-feasibility is the next slice.
 During staging, the private root also declares these runtime dependencies because
 it still owns and executes the source. Keep both manifests synchronized until
 extraction moves the source into its owning workspaces. Fallow checks dependency
-usage against the root source; its unused-dependency rules are disabled only for
-the CLI staging manifest, whose generated files are excluded from analysis.
+usage against the root source; the CLI staging manifest is excluded with an exact
+`ignorePatterns` entry because Fallow 3.3.0 does not apply the per-file dependency
+severity overrides to these findings. Its generated files are also excluded from
+analysis. The baseline harness asserts that both production dependency maps match,
+including optional dependencies, so staging declarations cannot silently drift.
 Remove that scoped exception when the CLI owns its source. The isolated packed
 installation checks the staging manifest's production closure independently.
 

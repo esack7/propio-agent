@@ -35,6 +35,18 @@ try {
   assert.equal(run(["--version"]).trim(), "10.9.9", "Use npm@10.9.9");
   const manifest = JSON.parse(readFileSync(path.join(root, "package.json")));
   assert.equal(manifest.private, true);
+  const stagedManifest = JSON.parse(
+    readFileSync(path.join(root, "packages/agent/package.json")),
+  );
+  // Fallow analyzes root source while the CLI workspace contains staged output.
+  // Keep its production declarations covered until source extraction is complete.
+  for (const field of ["dependencies", "optionalDependencies"]) {
+    assert.deepEqual(
+      stagedManifest[field],
+      manifest[field],
+      `CLI staging ${field} must match the source-owning root`,
+    );
+  }
   const lock = JSON.parse(readFileSync(path.join(root, "package-lock.json")));
   assert.deepEqual(lock.packages[""].workspaces, manifest.workspaces);
   assert.equal(
