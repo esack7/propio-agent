@@ -1,3 +1,4 @@
+import { createTaskTools } from "./tools/tasks.js";
 import { DeferredMcpSchemas, MCP_DISCOVERY } from "./mcp/deferredSchemas.js";
 import { createProtocolEvent } from "./agent-core/protocol.js";
 import { buildMcpToolName } from "./mcp/toolName.js";
@@ -506,6 +507,7 @@ export class Agent {
   private model!: string;
   private resolvedProviderConfig!: ProviderConfig;
   private contextManager: ContextManager;
+  private delegationRuntime?: AgentRuntime;
   private baseRules: string;
   private agentsMdContent: string;
   private systemPromptRegistry: SystemPromptSectionRegistry;
@@ -689,6 +691,16 @@ export class Agent {
     });
     this.toolRegistry = createDefaultToolRegistry({
       taskList: this.taskList,
+      taskToolInvoker: (instruction, context) => {
+        if (!this.delegationRuntime || !this.activeTurn)
+          throw new Error("Task delegation is unavailable outside a turn.");
+        return this.delegationRuntime.runChild({
+          text: instruction,
+          signal: context?.signal,
+          instructions: [this.baseRules, this.agentsMdContent].join("\n\n"),
+          tools: () => this.createChildTaskTools(),
+        });
+      },
       questionChannel: () => this.questionChannel,
       webFetch: {
         authorizeRedirect: async (url, context) => {
@@ -3168,8 +3180,33 @@ export class Agent {
     }
   }
 
+  private createChildTaskTools(): ToolRegistry {
+    const registry = new ToolRegistry();
+    for (const tool of createTaskTools(new SessionTaskList()))
+      registry.register(tool, true);
+    for (const schema of this.toolRegistry.getEnabledSchemas()) {
+      const name = schema.function.name;
+      if (name.startsWith("task_") || name === "skill") continue;
+      registry.register(
+        {
+          name,
+          description: schema.function.description ?? name,
+          metadata: this.toolRegistry.getToolMetadata(name),
+          getSchema: () => schema,
+          execute: async (args, context) =>
+            (await this.toolRegistry.executeWithStatus(name, args, context))
+              .content,
+          executeWithStatus: (args, context) =>
+            this.toolRegistry.executeWithStatus(name, args, context),
+        },
+        true,
+      );
+    }
+    return registry;
+  }
+
   private createRuntime(onToolStart?: (name: string) => void): AgentRuntime {
-    return new AgentRuntime({
+    return (this.delegationRuntime = new AgentRuntime({
       provider: this.provider,
       model: this.model,
       context: this.contextManager,
@@ -3295,7 +3332,7 @@ export class Agent {
           }
         },
       },
-    });
+    }));
   }
 
   private writeSessionRecoveryCheckpoint(): void {
