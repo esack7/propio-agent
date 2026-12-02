@@ -82,6 +82,8 @@ credential, profile, or region environment variables. If you need these variable
 inside the sandbox, pass them explicitly with `docker compose run --rm -e VAR_NAME agent`,
 repeating `-e VAR_NAME` for each variable needed.
 
+See [CLI 2 and deep-import migration](docs/primitive-packages-migration.md) before upgrading.
+
 ### Migrating from an older version
 
 If you previously used a project-local `.propio/providers.json`:
@@ -138,7 +140,7 @@ The sandbox wrapper automatically rebuilds the Docker image when the installed `
 When developing locally, rebuild the Docker image after same-version source changes:
 
 ```bash
-docker compose build
+docker image rm propio-agent-sandbox
 ```
 
 ### VS Code Dev Container
@@ -1262,7 +1264,7 @@ TypeScript migration: `McpServerConfigEntry` is now a union of
 
 `@propio-ai/agent/mcp` exposes `McpConnectionManager`, configuration validation,
 stable tool naming, and public connection/tool/result types. It requires Node.js
-20+. Importing the entry point does not start the CLI, read configuration, scan
+22+. Importing the entry point does not start the CLI, read configuration, scan
 folders, or launch servers. The CLI uses this same manager through its local
 configuration and executable-tool adapter.
 
@@ -1419,7 +1421,7 @@ Node adapter cleans up cancelled calls without installing process exit hooks.
 `@propio-ai/agent/tools` exposes an execution-only contract, registry, eight local
 tools and an explicit Node shell adapter. Import and construction do not load CLI
 configuration, scan the workspace, start a shell or create output files. Node.js
-20+ is required. This stages phase 4 inside the agent package; standalone package
+22+ is required. This stages phase 4 inside the agent package; standalone package
 publication and a second production consumer remain separate milestones.
 
 ```typescript
@@ -1836,7 +1838,7 @@ The provider now retries once without tools, surfaces a status message in the UI
 | `docker: command not found`                       | Install [Docker Desktop](https://docs.docker.com/get-docker/) |
 | `Cannot connect to Docker daemon`                 | Start Docker Desktop or the Docker service                    |
 | `no such file or directory: ./docker-compose.yml` | Run from the agent project directory                          |
-| `image not found`                                 | Run `docker compose build`                                    |
+| `image not found`                                 | Run `docker image rm propio-agent-sandbox`                                    |
 
 ---
 

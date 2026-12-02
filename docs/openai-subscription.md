@@ -34,7 +34,7 @@ The optional same-host migration command is `propio auth import-poc openai --acc
 
 ## Local implementation testing
 
-Use Node 20+ with npm and native addon installation support. The agent uses the published `@propio-ai/providers@0.6.0` package; no local provider link is required. From the meta-repo:
+Use Node 22+ with npm and native addon installation support. The agent uses the published `@propio-ai/providers@0.6.0` package; no local provider link is required. From the meta-repo:
 
 ```sh
 cd specs/openai-subscription/repos/propio-agent

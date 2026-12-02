@@ -27,7 +27,7 @@
     "src/agent-core/commands.ts",
     "src/agent-core/protocolJson.ts"
   ],
-  "ignorePatterns": ["packages/agent/package.json", "packages/mcp/protocol/**"],
+  "ignorePatterns": ["packages/mcp/protocol/**"],
   "ignoreDependencies": [
     "@propio-ai/mcp-remote-candidate",
     "eventsource-parser",

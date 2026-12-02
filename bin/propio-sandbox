@@ -44,7 +44,16 @@ read_package_version() {
 
 build_sandbox_image() {
   echo "Building propio sandbox image..." >&2
-  compose build agent
+  local build_context
+  build_context="$(mktemp -d)"
+  if ! node "$PROPIO_DIR/bin/stage-sandbox.cjs" "$PROPIO_DIR" "$build_context"; then
+    rm -rf "$build_context"
+    return 1
+  fi
+  local result=0
+  docker build -t propio-agent-sandbox -f "$PROPIO_DIR/Dockerfile" "$build_context" || result=$?
+  rm -rf "$build_context"
+  return "$result"
 }
 
 ensure_sandbox_image_current() {

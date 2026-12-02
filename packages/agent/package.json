@@ -26,7 +26,6 @@
       "types": "./dist/policy/index.d.ts",
       "import": "./dist/policy/index.js"
     },
-    "./*": "./*",
     "./agent-core": {
       "types": "./dist/agent-core/index.d.ts",
       "import": "./dist/agent-core/index.js"
@@ -104,7 +103,9 @@
     "examples/policy-consumer.mjs",
     "benchmarks/traceCapture.mjs",
     "docs/openai-subscription.md",
-    "examples/session-stores-consumer.mjs"
+    "examples/session-stores-consumer.mjs",
+    "bin/stage-sandbox.cjs",
+    "docs/primitive-packages-migration.md"
   ],
   "engines": {
     "node": ">=22"
