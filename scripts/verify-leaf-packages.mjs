@@ -80,6 +80,14 @@ function isModuleCall(node) {
       (ts.isIdentifier(node.expression) && node.expression.text === "require"))
   );
 }
+function callModuleSpecifier(node, filename) {
+  const specifier = node.arguments[0];
+  assert(
+    specifier && ts.isStringLiteralLike(specifier),
+    `${filename}: nonliteral module import cannot be checked`,
+  );
+  return specifier;
+}
 function moduleSpecifier(node, filename) {
   if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
     return node.moduleSpecifier;
@@ -88,12 +96,7 @@ function moduleSpecifier(node, filename) {
     return node.argument.literal;
   }
   if (isModuleCall(node)) {
-    const specifier = node.arguments[0];
-    assert(
-      specifier && ts.isStringLiteralLike(specifier),
-      `${filename}: nonliteral module import cannot be checked`,
-    );
-    return specifier;
+    return callModuleSpecifier(node, filename);
   }
   if (ts.isExternalModuleReference(node)) return node.expression;
 }
