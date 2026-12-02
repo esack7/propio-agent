@@ -190,12 +190,7 @@ export class AgentRuntime {
 
   /** Shared boundary for tasks and forked skills. No child transcript escapes. */
   async runChild(input: ChildRunInput): Promise<ChildRunResult> {
-    if (this.isChild) throw new Error("Nested delegation is unavailable");
-    if (this.childRunning) throw new Error("A child is already running");
-    if (!input.text.trim()) throw new Error("A child instruction is required");
-    const limit = input.resultLimitBytes ?? 50 * 1024;
-    if (!Number.isSafeInteger(limit) || limit < 32)
-      throw new Error("Child result budget must be at least 32 bytes");
+    const limit = this.validateChildInput(input);
     const signals = [this.turnSignal, input.signal].filter(
       (signal): signal is AbortSignal => signal !== undefined,
     );
@@ -236,6 +231,16 @@ export class AgentRuntime {
       release();
       this.childCompletion = undefined;
     }
+  }
+
+  private validateChildInput(input: ChildRunInput): number {
+    if (this.isChild) throw new Error("Nested delegation is unavailable");
+    if (this.childRunning) throw new Error("A child is already running");
+    if (!input.text.trim()) throw new Error("A child instruction is required");
+    const limit = input.resultLimitBytes ?? 50 * 1024;
+    if (!Number.isSafeInteger(limit) || limit < 32)
+      throw new Error("Child result budget must be at least 32 bytes");
+    return limit;
   }
 
   private createChildRuntime(input: ChildRunInput, onLimitReached: () => void) {
