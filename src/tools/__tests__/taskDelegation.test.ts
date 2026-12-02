@@ -1,8 +1,5 @@
 import type { ChatChunk, ChatRequest, LLMProvider } from "@propio-ai/providers";
-import {
-  createTestAgent,
-  userSubmission,
-} from "../../__tests__/testHelpers.js";
+import { createTestAgent, userSubmission } from "../../__tests__/testHelpers.js";
 import { InMemoryPermissionStore } from "../../policy/index.js";
 import { jest } from "@jest/globals";
 import { createDefaultToolRegistry } from "../factory.js";
@@ -105,6 +102,22 @@ test.each([false, true])(
   },
 );
 
+test("forwards cancellation and admission context to the foreground invoker", async () => {
+  const controller = new AbortController();
+  const context = { signal: controller.signal };
+  const invoke = jest.fn(async () => envelope);
+  const registry = new ToolRegistry();
+  registry.register(createTaskTool(invoke), true);
+  await registry.executeWithStatus("task", { instruction: "Do work" }, context);
+  expect(invoke).toHaveBeenCalledWith("Do work", context);
+  controller.abort();
+  expect(
+    (await registry.executeWithStatus("task", { instruction: "Do work" }, context))
+      .status,
+  ).toBe("error");
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+
 type ScriptStep = (request: ChatRequest) => ChatChunk;
 
 class DelegationProvider implements LLMProvider {
@@ -139,9 +152,7 @@ function call(name: string, args: Record<string, unknown> = {}): ChatChunk {
 }
 
 function result(request: ChatRequest, name: string): string {
-  const results = request.messages.flatMap(
-    (message) => message.toolResults ?? [],
-  );
+  const results = request.messages.flatMap((message) => message.toolResults ?? []);
   const found = [...results]
     .reverse()
     .find((entry) => entry.toolCallId.startsWith(`call-${name}-`));
@@ -202,11 +213,15 @@ test("Agent delegates in a fresh conversation and preserves the parent task list
   expect(JSON.parse(result(provider.requests[4]!, "task_list"))).toEqual({
     tasks: [],
   });
+  const childTask = JSON.parse(result(provider.requests[5]!, "task_create"));
+  expect(childTask).toEqual({
+    id: expect.any(String),
+    title: "CHILD_PRIVATE_MARKER",
+    status: "pending",
+  });
+  expect(childTask.id).not.toBe(parentId);
   expect(JSON.parse(result(provider.requests[6]!, "task_list")).tasks).toEqual([
-    expect.objectContaining({
-      title: "CHILD_PRIVATE_MARKER",
-      status: "pending",
-    }),
+    childTask,
   ]);
   // Exercise the registered Agent invoker directly once its foreground turn has ended.
   const registry = (agent as unknown as { toolRegistry: ToolRegistry })
