@@ -86,6 +86,9 @@ it("keeps parent and sibling conversations private while all three counters reac
     const round = requests[key]!.push(prompt);
     if (key !== "parent") {
       expect(prompt).not.toContain("PARENT_PRIVATE");
+      expect(prompt).not.toContain("PARENT_ROUND_");
+      expect(prompt).not.toContain("PARENT_TOOL_PRIVATE");
+      expect(prompt).toContain("APPROVED_CHILD");
       expect(prompt).not.toContain(
         key === "first" ? "SIBLING_SECOND" : "CHILD_FIRST",
       );
@@ -96,7 +99,10 @@ it("keeps parent and sibling conversations private while all three counters reac
       ];
     }
     if (round === 4) return [text("PARENT_FINAL")];
-    return [call(round === 1 ? "lookup" : "delegate", `parent-${round}`)];
+    return [
+      text(`PARENT_ROUND_${round}`),
+      call(round === 1 ? "lookup" : "delegate", `parent-${round}`),
+    ];
   });
   let parent: AgentRuntime;
   let delegated = 0;
@@ -135,6 +141,9 @@ it("keeps parent and sibling conversations private while all three counters reac
     "limit_reached",
     "success",
   ]);
+  expect(outcomes[0]!.text).toContain("iteration limit");
+  expect(outcomes[0]!.text).not.toContain("PRIVATE_PARTIAL");
+  expect(outcomes[1]!.text).toBe("SECOND_FINAL");
   expect(outcomes[0]!.runId).not.toBe(outcomes[1]!.runId);
   const last = requests.parent[3]!;
   expect(last).toContain(outcomes[0]!.runId);
