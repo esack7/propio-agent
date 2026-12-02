@@ -214,6 +214,10 @@ export interface ChildRunInput {
   readonly tools: (
     child: import("./runtime.js").AgentRuntime,
   ) => AgentToolExecutor;
+  /** Additional narrowing, including restrictions from child inline skills. */
+  readonly resolveToolScope?: () => AgentToolScope;
+  /** A dedicated child channel; the parent channel is never inherited. */
+  readonly questionChannel?: import("../tools/question.js").QuestionChannel;
   readonly integrations?: AgentIntegrations;
   readonly signal?: AbortSignal;
   /** Uses the ordinary tool-result inline budget by default (50 KiB). */

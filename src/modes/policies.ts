@@ -88,7 +88,12 @@ export function resolveEffectiveToolAllowlist(
 
   const baseline =
     input.mode === "plan" ? resolvePlanBaseline(input) : DISCOVER_MODE_TOOLS;
-  return intersectWithEnabledBaselines(baseline, input.enabledBuiltinNames);
+  const modeTools = intersectWithEnabledBaselines(
+    baseline,
+    input.enabledBuiltinNames,
+  );
+  const skillTools = resolveExecuteAllowlist(input.skillScopes, enabledSurface);
+  return skillTools ? intersectSets(modeTools, skillTools) : modeTools;
 }
 
 /**

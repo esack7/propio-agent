@@ -1228,6 +1228,13 @@ match; an unscoped entry later in the list overrides an earlier scoped entry.
 The CLI supplies project then user `.propio/skills` roots, preserving its existing
 behavior. Registry order remains stable across activation and refresh.
 
+Skill `allowed-tools` lists contain exact tool names and narrow the active surface
+in execute, plan and discover modes. Omission adds no restriction. A freshly
+invoked explicit empty list exposes no schemas and denies all calls, including
+MCP discovery. Legacy active empty lists retain their historical unrestricted
+meaning after restore. Nonempty lists retain discovery over eligible deferred MCP
+tools; listing and selection grant no execution approval.
+
 Metadata such as `allowedTools`, `context: fork`, `agent`, `model` and `effort`
 describes requests, not granted capabilities. Loading or materializing never
 executes instructions or shell substitutions. Unknown fields produce diagnostics;

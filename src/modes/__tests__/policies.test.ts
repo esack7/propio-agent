@@ -1,7 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 import {
   DISCOVER_MODE_TOOLS,
-  PLAN_MODE_TOOLS,
   resolveEffectiveToolAllowlist,
 } from "../policies.js";
 
@@ -40,8 +39,10 @@ describe("resolveEffectiveToolAllowlist", () => {
 
     expect(allowed).toEqual(
       new Set(
-        DISCOVER_MODE_TOOLS.filter((name) =>
-          enabledBuiltinNames.includes(name),
+        DISCOVER_MODE_TOOLS.filter(
+          (name) =>
+            enabledBuiltinNames.includes(name) &&
+            options.allowedTools.includes(name),
         ),
       ),
     );
@@ -79,7 +80,7 @@ describe("resolveEffectiveToolAllowlist", () => {
     expect(allowed).toEqual(new Set(["read", "write", "mcp_search"]));
   });
 
-  it("returns discover baseline without MCP or skill narrowing", () => {
+  it("narrows discover baseline by the active skill", () => {
     expectReadOnlyModeBaseline({
       mode: "discover",
       allowedTools: ["write"],
@@ -113,13 +114,9 @@ describe("resolveEffectiveToolAllowlist", () => {
       planSaveApproved: true,
     });
 
-    expect(allowed).toEqual(
-      new Set(
-        PLAN_MODE_TOOLS.filter((name) => enabledBuiltinNames.includes(name)),
-      ),
-    );
-    expect(allowed?.has("write")).toBe(true);
-    expect(allowed?.has("edit")).toBe(true);
+    expect(allowed).toEqual(new Set(["read"]));
+    expect(allowed?.has("write")).toBe(false);
+    expect(allowed?.has("edit")).toBe(false);
     expect(allowed?.has("skill")).toBe(false);
     expect(allowed?.has("mcp_search")).toBe(false);
   });
