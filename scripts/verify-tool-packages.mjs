@@ -176,6 +176,10 @@ function assertInstalledClosure(lock, local) {
       );
 }
 function verifyConsumer(consumer, local, strategy) {
+  writeFileSync(
+    path.join(consumer, "io-traps.mjs"),
+    readFileSync(new URL("./fixtures/io-traps.mjs", import.meta.url)),
+  );
   if (strategy === "linked")
     run(
       process.execPath,

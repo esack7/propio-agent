@@ -2602,8 +2602,9 @@ New consumers import `ToolRegistry`, `createExecutableTool`, JSON validation and
 execution/display contracts from `@propio-ai/tools`. Operator questions, conversation
 task lists and bounded web fetching also live there. The package has no dependency
 on local tools, process execution, terminal rendering or application configuration.
-Its serializable MCP result types reuse the context package's external-content
-contract; policy supplies tool capability metadata.
+Its serializable MCP result and tool-schema types are neutral structural contracts;
+installed type probes enforce parity with context and providers. Policy supplies
+tool capability metadata.
 
 Import `createLocalTools`, `executeNodeShell` and `BackgroundJobs` from
 `@propio-ai/tools-local` for explicit Node filesystem and shell access. Pass an

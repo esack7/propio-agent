@@ -8,8 +8,9 @@ is pending.
 
 ## Maintained candidate
 
-`@propio-ai/mcp-remote-candidate@0.0.0-feasibility.1` is a local, unpublished
-feasibility artifact. Its public remote entry rejects stdio configuration. The
+`@propio-ai/mcp@2.0.0` is the maintained, unpublished workspace artifact.
+The accepted custom feasibility bytes remain historical proof in
+`evidence/mcp-custom-fc70f0c`; they do not certify the integrated graph. Its public remote entry rejects stdio configuration. The
 production connection manager uses the custom `RemoteClient` for HTTP, including
 negotiation, capability checks and typed request methods. Existing manager-owned
 pagination, catalog invalidation, output validation, owner-scoped OAuth storage,

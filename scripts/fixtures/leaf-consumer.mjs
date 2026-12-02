@@ -1,38 +1,10 @@
+import { trapApplicationIO } from "./io-traps.mjs";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import cp from "node:child_process";
-import { syncBuiltinESMExports } from "node:module";
 import { ConversationManager, serializeContext } from "@propio-ai/context";
 import { PolicyEngine, InMemoryPermissionStore } from "@propio-ai/policy";
 import { SkillRegistry } from "@propio-ai/skills";
 import { RunTraceRecorder } from "@propio-ai/trace";
-// Module loading is complete; application construction must not invoke host I/O.
-for (const key of [
-  "readFileSync",
-  "writeFileSync",
-  "readdirSync",
-  "mkdirSync",
-  "statSync",
-  "openSync",
-])
-  fs[key] = () => {
-    throw Error(`Unexpected ${key}`);
-  };
-for (const key of [
-  "spawn",
-  "spawnSync",
-  "exec",
-  "execSync",
-  "execFile",
-  "execFileSync",
-])
-  cp[key] = () => {
-    throw Error(`Unexpected ${key}`);
-  };
-globalThis.fetch = () => {
-  throw Error("Unexpected network");
-};
-syncBuiltinESMExports();
+trapApplicationIO();
 const contexts = [new ConversationManager(), new ConversationManager()];
 const before = serializeContext(contexts[1].getConversationState());
 contexts[0].beginUserTurn("owner one");
@@ -48,7 +20,16 @@ assert.equal(policies[1].listSessionGrants().length, 0);
 const registries = [1, 2].map(() =>
   SkillRegistry.create(
     { cwd: "/workspace" },
-    [],
+    [
+      {
+        name: "scoped",
+        description: "Scoped",
+        source: "project",
+        skillRoot: "/workspace/skills/scoped",
+        skillFile: "/workspace/skills/scoped/SKILL.md",
+        paths: ["src/**"],
+      },
+    ],
     [],
     () => {
       throw Error("Unexpected discovery");
@@ -58,8 +39,10 @@ const registries = [1, 2].map(() =>
     },
   ),
 );
-registries[0].recordFileTouch(["one.ts"]);
-assert.deepEqual(registries[1].list(), []);
+assert.deepEqual(registries[0].listModelInvocable(), []);
+registries[0].recordFileTouch(["src/one.ts"]);
+assert.equal(registries[0].listModelInvocable().length, 1);
+assert.deepEqual(registries[1].listModelInvocable(), []);
 const records = [[], []];
 const traces = records.map(
   (events, index) =>

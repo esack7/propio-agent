@@ -26,3 +26,5 @@ export type {
   ToolDisplay,
   ToolDisplayBody,
 } from "./display.js";
+
+export type { ChatTool } from "./schema.js";

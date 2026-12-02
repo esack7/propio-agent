@@ -1,4 +1,4 @@
-import type { ChatTool } from "@propio-ai/providers";
+import type { ChatTool } from "./schema.js";
 import type { ToolExecutionResult } from "./types.js";
 import type { ToolMetadata } from "@propio-ai/policy/capabilities";
 

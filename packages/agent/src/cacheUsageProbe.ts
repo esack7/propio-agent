@@ -13,11 +13,53 @@ import {
   JsonlTraceJournal,
   RunTraceRecorder,
   summarizeProviderMeasurements,
+  type ProviderAttemptMeasurement,
+  type ProviderUsageAggregate,
 } from "./trace/index.js";
 import {
   inspectSessionUsage,
   sessionInspectionLines,
 } from "./cli/sessionInspection.js";
+
+/** Sanitized receipt expressed only through public trace contracts. */
+export interface CacheUsageProbeReceipt {
+  version: number;
+  observedAt: string;
+  commit: string;
+  agentVersion: string;
+  providersVersion: string;
+  sessionId: string;
+  runId: string;
+  status: "failure" | "success" | "pending";
+  reason: string;
+  toolExecutions: number;
+  secondRequestId?: string;
+  attempts: Array<
+    Pick<
+      ProviderAttemptMeasurement,
+      | "requestId"
+      | "attemptId"
+      | "attemptNumber"
+      | "actualModel"
+      | "requestedModel"
+      | "endpointClass"
+      | "outcome"
+      | "usageAvailability"
+      | "usage"
+    > & {
+      metricCompleteness: ProviderUsageAggregate["metricCompleteness"];
+    }
+  >;
+  routes: Array<{
+    actualModel?: string;
+    upstreamProvider?: string;
+    endpointClass?: string;
+    attemptId?: string;
+  }>;
+  secondUsage: ProviderUsageAggregate;
+  sessionUsage: ProviderUsageAggregate;
+  usageLines: string[];
+}
 
 /** Opt-in caller: the provider/model and any optional wire controls are explicit. */
 export async function runCacheUsageProbe(options: {
@@ -28,7 +70,7 @@ export async function runCacheUsageProbe(options: {
   providersVersion: string;
   prefixTokens?: number;
   providerOptions?: ChatRequest["providerOptions"];
-}) {
+}): Promise<CacheUsageProbeReceipt> {
   const prefixTokens = options.prefixTokens ?? 4096;
   if (
     !Number.isSafeInteger(prefixTokens) ||

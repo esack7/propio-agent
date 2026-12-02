@@ -68,9 +68,7 @@
       "import": "./dist/syncDirectory.js"
     }
   },
-  "dependencies": {
-    "@propio-ai/providers": "0.9.0"
-  },
+  "dependencies": {},
   "scripts": {
     "build": "tsc -p tsconfig.json"
   }

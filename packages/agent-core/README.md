@@ -13,3 +13,7 @@ ceilings, own fresh task and schema selections, and return bounded results.
 Version 2.0.0 uses exact initial sibling versions. Incompatible changes require a
 major. Explicit named module exports support migration; deep imports are unsupported.
 Synthetic installed acceptance does not establish independent production maturity.
+
+Compatibility module entries remain supported throughout 2.x and at least twelve
+months after the first 2.0.0 publication. Removal requires a subsequent major,
+deprecation notice and documented replacement; see the repository migration guide.

@@ -39,6 +39,34 @@ jobs:
       - run: npm run test:outcomes:safety
       - run: npm run test:outcomes:report
 
+  primitive-consumers:
+    name: primitive consumers (Node.js ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24.10.0"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm install --global npm@10.9.9
+      - run: npm ci
+      - run: npm run build
+      - run: npx --yes playwright-core@1.51.1 install-deps chromium
+      - run: |
+          for criterion in boundary isolation headless workspace consumer; do
+            npm run verify:primitive-packages -- consumer-install "$criterion"
+          done
+        env:
+          PRIMITIVE_CONSUMER_OUTPUT: evidence/consumer-install
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: primitive-consumers-node-${{ matrix.node }}
+          path: evidence/consumer-install
+
   quality:
     name: fallow
     runs-on: ubuntu-24.04
@@ -89,6 +117,7 @@ jobs:
     if: ${{ always() }}
     needs:
       - test
+      - primitive-consumers
       - quality
       - commit-convention
     runs-on: ubuntu-24.04
@@ -96,9 +125,11 @@ jobs:
       - name: Require every validation job to pass
         env:
           TEST_RESULT: ${{ needs.test.result }}
+          PRIMITIVE_CONSUMERS_RESULT: ${{ needs.primitive-consumers.result }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           COMMIT_CONVENTION_RESULT: ${{ needs.commit-convention.result }}
         run: |
           test "$TEST_RESULT" = success
+          test "$PRIMITIVE_CONSUMERS_RESULT" = success
           test "$QUALITY_RESULT" = success
           test "$COMMIT_CONVENTION_RESULT" = success

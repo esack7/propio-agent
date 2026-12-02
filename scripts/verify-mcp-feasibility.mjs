@@ -11,7 +11,11 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
-import { createHash } from "node:crypto";
+import { packageSourceDigest } from "./artifact-source.mjs";
+import {
+  installedArtifact,
+  installedProductionPaths,
+} from "./installed-artifact.mjs";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -61,11 +65,7 @@ try {
   );
   assert.equal(npm(["--version"]).trim(), npmVersion);
   const staging = path.join(root, "packages/mcp");
-  const source = {
-    sourceSha: createHash("sha256")
-      .update(readFileSync(path.join(staging, "src/connectionManager.ts")))
-      .digest("hex"),
-  };
+  const source = { packageSourceSha256: packageSourceDigest(staging) };
   const packed = JSON.parse(
     npm(["pack", "--json", "--pack-destination", temporary], staging),
   )[0];
@@ -84,6 +84,7 @@ try {
     "install",
     "--omit=dev",
     "--save-exact",
+    `--install-strategy=${process.env.PRIMITIVE_INSTALL_STRATEGY ?? "hoisted"}`,
     "--no-audit",
     "--no-fund",
     tarball,
@@ -102,7 +103,7 @@ try {
       location,
     ),
   );
-  const artifact = lock.packages["node_modules/@propio-ai/mcp"];
+  const artifact = installedArtifact(lock, "@propio-ai/mcp");
   assert.equal(artifact.version, "2.0.0");
   assert.equal(artifact.integrity, packed.integrity);
   assert(
@@ -111,7 +112,25 @@ try {
     ),
   );
   assert.match(artifact.integrity, /^sha512-/);
-  const tree = npm(["ls", "--omit=dev", "--all", "--json"]);
+  // npm 10's linked-layout `ls` walks .store entries as independent roots and
+  // incorrectly requires their development dependencies. Ask npm for the
+  // logical production graph, and verify its physical artifacts separately.
+  const tree = npm([
+    "ls",
+    "--package-lock-only",
+    "--omit=dev",
+    "--all",
+    "--json",
+  ]);
+  const installedPaths = installedProductionPaths(consumer, lock);
+  assert(
+    !installedPaths.some(({ name }) =>
+      /^(?:cross-spawn|shelljs|execa|node-pty|pty\.js|chalk|cli-highlight|yocto-spinner|ora|blessed|ink|prompts|inquirer)$/.test(
+        name,
+      ),
+    ),
+    "Forbidden physical production dependency",
+  );
   const paths = forbidden.map(([location]) => ({
     location,
     explanation: npm(["explain", location, "--json"]),
@@ -240,11 +259,12 @@ void [selection, store, result];
     String(probe.stderr ?? "") +
     (probe.error ? String(probe.error) : "");
   const receipt = {
-    slice: process.argv[2],
-    criterion: process.argv[3],
+    slice: process.argv[2] ?? "mcp-package",
+    criterion: process.argv[3] ?? "mcp-contracts",
     candidate,
     artifact,
     source,
+    strategy: process.env.PRIMITIVE_INSTALL_STRATEGY ?? "hoisted",
     reviewedRevision: process.env.MCP_FEASIBILITY_REVISION ?? null,
     packed: {
       filename: packed.filename,
@@ -254,6 +274,7 @@ void [selection, store, result];
     node: process.version,
     npm: npmVersion,
     installed,
+    installedPaths,
     forbidden: paths,
     probes,
     probeOutput,

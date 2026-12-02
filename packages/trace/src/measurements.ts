@@ -4,7 +4,7 @@ import type {
   ProviderTokenUsage,
   ProviderTraceEvent,
   ProviderUsageAvailability,
-} from "@propio-ai/providers";
+} from "./providerContracts.js";
 import type { TraceEventEnvelope } from "./types.js";
 import { redactTraceValue } from "./redaction.js";
 

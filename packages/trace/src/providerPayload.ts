@@ -1,4 +1,4 @@
-import type { ProviderTraceEvent } from "@propio-ai/providers";
+import type { ProviderTraceEvent } from "./providerContracts.js";
 import type { AgentTraceRecorder } from "./types.js";
 
 /** Keep private request bodies in content-addressed material, not JSONL. */

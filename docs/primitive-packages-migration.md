@@ -50,3 +50,29 @@ build context; no source checkout or TypeScript compiler is required. Docker bui
 rebuild native addons for Alpine and refuse an image without session locking.
 Use `propio --sandbox`; after same-version local edits remove the old sandbox image
 (`docker image rm propio-agent-sandbox`) to force a rebuild.
+
+## Compatibility module migration window
+
+Explicit named module subpaths in the primitive manifests (including types,
+validation, provider payloads, measurements and implementation-shaped forwarding
+entries) are supported compatibility APIs, even where a root import is preferred.
+They remain supported throughout 2.x and for at least twelve months after the
+first published 2.0.0 release. Removal requires a subsequent major release after
+both limits, a deprecation notice and a documented root or replacement entry.
+This policy does not expose wildcard, `dist/` or undeclared deep imports. New
+consumers should use package roots unless a documented subpath is required.
+
+Tools owns neutral structural tool schema and external-content contracts; trace
+owns structural recorded-provider contracts. They do not import providers or
+context. The installed NodeNext consumer checks bidirectional assignability with
+the independent providers package and context, so contract drift fails acceptance.
+Tools-local imports these contracts through tools, preserving the design graph.
+
+## Consumer acceptance environments
+
+`npm run verify:primitive-packages -- consumer-install consumer` runs the
+browser scenario on the local host, including macOS, with locked Playwright and
+Chromium and both install layouts. Its receipt records the actual platform and
+marks local runs with `acceptanceEnvironment: false`. Local success does not
+certify Ubuntu acceptance. GitHub Actions requires Ubuntu 24.04 before starting
+the scenario; the Node 22/24 acceptance matrix remains authoritative.

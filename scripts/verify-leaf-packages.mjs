@@ -45,7 +45,7 @@ function run(command, args, cwd = root) {
 const allowedPackages = {
   policy: new Set(),
   skills: new Set(),
-  trace: new Set(["@propio-ai/providers"]),
+  trace: new Set(),
   context: new Set(["@propio-ai/providers"]),
 };
 function assertPackageDependencies(name, dependencies = {}) {
@@ -176,6 +176,10 @@ try {
     return packed;
   });
   const consumer = createConsumerFixture(temporary);
+  writeFileSync(
+    path.join(consumer, "io-traps.mjs"),
+    readFileSync(new URL("./fixtures/io-traps.mjs", import.meta.url)),
+  );
   run(
     "npm",
     [

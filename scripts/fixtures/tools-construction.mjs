@@ -1,7 +1,5 @@
+import { trapApplicationIO } from "./io-traps.mjs";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import cp from "node:child_process";
-import { syncBuiltinESMExports } from "node:module";
 import {
   ToolRegistry,
   SessionTaskList,
@@ -13,31 +11,7 @@ const local =
   process.argv[2] === "local"
     ? await import("@propio-ai/tools-local")
     : undefined;
-// Trap application operations only after ESM module loading has completed.
-const operations = new Map([
-  [
-    fs,
-    [
-      "readFileSync",
-      "writeFileSync",
-      "readdirSync",
-      "mkdirSync",
-      "statSync",
-      "openSync",
-    ],
-  ],
-  [fs.promises, ["readFile", "writeFile", "readdir", "mkdir", "stat", "open"]],
-  [cp, ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync"]],
-]);
-for (const [host, keys] of operations)
-  for (const key of keys)
-    host[key] = () => {
-      throw new Error(`Unexpected construction I/O: ${key}`);
-    };
-globalThis.fetch = () => {
-  throw new Error("Unexpected construction network");
-};
-syncBuiltinESMExports();
+trapApplicationIO();
 const registries = [new ToolRegistry(), new ToolRegistry()];
 for (const registry of registries) {
   for (const tool of createTaskTools(new SessionTaskList()))

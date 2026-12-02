@@ -1,4 +1,4 @@
-import type { ToolMetadata } from "@propio-ai/policy/capabilities";
+import type { ToolMetadata } from "@propio-ai/tools";
 import type { PathToolOptions } from "./localOptions.js";
 import type { ToolExecutionContext } from "@propio-ai/tools/execution";
 import * as fsPromises from "fs/promises";
@@ -10,7 +10,7 @@ import {
   type ToolDisplay,
 } from "@propio-ai/tools/display";
 import type { ToolExecutionResult } from "@propio-ai/tools/types";
-import { ChatTool } from "@propio-ai/providers";
+import { ChatTool } from "@propio-ai/tools";
 import {
   throwFileOperationError,
   readUtf8TextFile,

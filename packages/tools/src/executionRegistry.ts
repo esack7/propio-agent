@@ -3,7 +3,7 @@ import {
   type ToolExecutionContext,
   type ToolRegistryOptions,
 } from "./execution.js";
-import { ChatTool } from "@propio-ai/providers";
+import { ChatTool } from "./schema.js";
 import { ToolExecutionResult } from "./types.js";
 import { ToolArgumentValidator } from "./argumentValidation.js";
 import {

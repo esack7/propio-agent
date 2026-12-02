@@ -1,4 +1,4 @@
-import type { ToolMetadata } from "@propio-ai/policy/capabilities";
+import type { ToolMetadata } from "@propio-ai/tools";
 import type { ToolExecutionResult } from "@propio-ai/tools/types";
 import type { CommandOutcomeClassification } from "@propio-ai/tools/types";
 import type { PathToolOptions } from "./localOptions.js";
@@ -12,7 +12,7 @@ import {
   type CommandDisplay,
   type ToolDisplay,
 } from "@propio-ai/tools/display";
-import { ChatTool } from "@propio-ai/providers";
+import { ChatTool } from "@propio-ai/tools";
 
 import { ToolArgumentValidator } from "@propio-ai/tools/argumentValidation";
 import type { BackgroundJobs } from "./backgroundJobs.js";

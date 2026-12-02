@@ -1,0 +1,8 @@
+{
+  "name": "propio-browser-verifier",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "playwright-core": "1.51.1"
+  }
+}

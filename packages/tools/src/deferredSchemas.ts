@@ -1,6 +1,6 @@
 import { ToolArgumentValidator } from "./argumentValidation.js";
 import { createHash } from "node:crypto";
-import type { ChatTool } from "@propio-ai/providers";
+import type { ChatTool } from "./schema.js";
 
 export const MCP_DISCOVERY = "mcp_discover_tools";
 const discoverySchema: ChatTool = {
