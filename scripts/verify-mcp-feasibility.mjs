@@ -116,6 +116,12 @@ try {
     text = text
       .replaceAll('"../index.js"', '"@propio-ai/mcp-remote-candidate"')
       .replaceAll('"./mcp/index.js"', '"@propio-ai/mcp-remote-candidate"')
+      // The shared OAuth regression also probes the private adapter directly.
+      // Resolve that probe to the packed implementation, never producer source.
+      .replaceAll(
+        '"../oauth.js"',
+        '"../node_modules/@propio-ai/mcp-remote-candidate/mcp/oauth.js"',
+      )
       .replace(
         /(["'])@modelcontextprotocol\/sdk\/([^"']+)\1/g,
         (_match, quote, relative) =>

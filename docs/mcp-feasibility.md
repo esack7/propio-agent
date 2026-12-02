@@ -48,6 +48,9 @@ paginated discovery, HTTP session isolation, SSE list-change notifications,
 resource/prompt capability and authorization handling, typed media/structured
 results and independently disposed owners. The server SDK and Jest live in a
 separate tooling install; no production-client import is mapped to that install.
+The shared OAuth suite's direct private-adapter regression resolves to
+`mcp/oauth.js` inside the installed candidate; manager scenarios use the public
+remote entry. No extra public export is added for that private regression.
 The producer's node_modules and transpiled producer client files cannot satisfy
 client imports in these probes.
 
