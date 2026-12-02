@@ -32,6 +32,13 @@ function applicableArtifacts(lock) {
 const registry =
   process.env.PRIMITIVE_REGISTRY_URL ?? "https://registry.npmjs.org";
 const manifest = JSON.parse(readFileSync(process.argv[2]));
+// The parity fixture imports providers itself, so linked consumers must declare
+// it directly rather than relying on the CLI's or context's transitive dependency.
+const providers = manifest.productionClosure.filter(
+  (artifact) => artifact.name === "@propio-ai/providers",
+);
+assert.equal(providers.length, 1, "One pinned provider in the release closure");
+const provider = providers[0];
 const temporary = mkdtempSync(path.join(tmpdir(), "propio-registry-receipt-"));
 const env = {
   ...process.env,
@@ -115,12 +122,16 @@ try {
         `--registry=${registry}`,
         `--install-strategy=${strategy}`,
         ...artifacts.map((a) => `${a.name}@${a.version}`),
+        ...(kind === "server" ? [`${provider.name}@${provider.version}`] : []),
       ],
       { cwd: consumer, env, stdio: "inherit" },
     );
     const lock = JSON.parse(
       readFileSync(path.join(consumer, "package-lock.json")),
     );
+    const installedProvider = installedArtifact(lock, provider.name);
+    assert.equal(installedProvider.version, provider.version);
+    assert.equal(installedProvider.integrity, provider.integrity);
     for (const [location, entry] of Object.entries(lock.packages)) {
       if (!location || entry.link || !entry.version) continue;
       const name = entry.name ?? location.split("node_modules/").at(-1);
