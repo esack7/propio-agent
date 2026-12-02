@@ -117,6 +117,7 @@ jobs:
     if: ${{ always() }}
     needs:
       - test
+      - primitive-consumers
       - quality
       - commit-convention
     runs-on: ubuntu-24.04
@@ -124,9 +125,11 @@ jobs:
       - name: Require every validation job to pass
         env:
           TEST_RESULT: ${{ needs.test.result }}
+          PRIMITIVE_CONSUMERS_RESULT: ${{ needs.primitive-consumers.result }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           COMMIT_CONVENTION_RESULT: ${{ needs.commit-convention.result }}
         run: |
           test "$TEST_RESULT" = success
+          test "$PRIMITIVE_CONSUMERS_RESULT" = success
           test "$QUALITY_RESULT" = success
           test "$COMMIT_CONVENTION_RESULT" = success
