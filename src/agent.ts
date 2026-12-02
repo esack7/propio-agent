@@ -2355,35 +2355,43 @@ export class Agent {
       scope,
     };
 
-    let allowed =
-      skill.allowedTools === undefined
-        ? undefined
-        : new Set(skill.allowedTools);
     if (skill.context === "fork") {
-      const runtime =
-        this.activeTurn && this.delegationRuntime
-          ? this.delegationRuntime
-          : this.createRuntime();
-      const result = await runtime.runChild({
-        text: content,
-        signal: options?.signal,
-        operationId: randomUUID(),
-        skillInvocationId: invocationRecord.invocationId,
-        instructions: [this.baseRules, this.agentsMdContent].join("\n\n"),
-        tools: (child) =>
-          this.createChildTaskTools(child, (names) => {
-            allowed = names;
-          }),
-        resolveToolScope: () => ({ allowedTools: allowed }),
-      });
-      const delivered = JSON.stringify(result);
-      if (source === "user")
-        this.contextManager.insertExternalContext(delivered, undefined);
-      return delivered;
+      return this.runForkedSkill(skill, invocationRecord, options);
     }
     this.contextManager.recordInvokedSkill(invocationRecord);
     this.recordConfigurationChange("skill_invoked", "skill_scope");
     return invocationRecord.content;
+  }
+
+  private async runForkedSkill(
+    skill: Skill,
+    invocation: InvokedSkillRecord,
+    options?: SkillInvocationOptions,
+  ): Promise<string> {
+    let allowed =
+      skill.allowedTools === undefined
+        ? undefined
+        : new Set(skill.allowedTools);
+    const runtime =
+      this.activeTurn && this.delegationRuntime
+        ? this.delegationRuntime
+        : this.createRuntime();
+    const result = await runtime.runChild({
+      text: invocation.content,
+      signal: options?.signal,
+      operationId: randomUUID(),
+      skillInvocationId: invocation.invocationId,
+      instructions: [this.baseRules, this.agentsMdContent].join("\n\n"),
+      tools: (child) =>
+        this.createChildTaskTools(child, (names) => {
+          allowed = names;
+        }),
+      resolveToolScope: () => ({ allowedTools: allowed }),
+    });
+    const delivered = JSON.stringify(result);
+    if ((options?.source ?? "user") === "user")
+      this.contextManager.insertExternalContext(delivered, undefined);
+    return delivered;
   }
 
   private validateSkillForInvocation(
