@@ -47,3 +47,8 @@ that refuses to load stdio through the remote compatibility entry.
 owns client negotiation and supported methods. Protocol framing, OAuth and HTTP/SSE
 are retained upstream modules. Update this closure deliberately and rerun packed
 OAuth, cancellation, capability and owner regression tests before upgrading it.
+
+Fallow excludes this vendored `protocol/` closure from source analysis. Its
+runtime dependencies (`eventsource-parser`, `pkce-challenge`, `zod` and
+`zod-to-json-schema`) are therefore explicitly excluded from unused-dependency
+reporting in the root configuration; they must remain declared for packed installs.

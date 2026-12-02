@@ -33,7 +33,8 @@
     "@propio-ai/mcp-remote-candidate",
     "eventsource-parser",
     "pkce-challenge",
-    "zod-to-json-schema"
+    "zod-to-json-schema",
+    "zod"
   ],
   "audit": {
     "healthBaseline": "docs/leaf-health-baseline.json"
