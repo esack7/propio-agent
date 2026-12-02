@@ -39,6 +39,16 @@ function sendRpcResponse(response, message, handler) {
     .end(JSON.stringify({ jsonrpc: "2.0", id: message.id, ...payload }));
 }
 
+function acknowledgeNotification(message, response) {
+  if (message.id !== undefined) return false;
+  response.writeHead(202).end();
+  return true;
+}
+
+function isUnsupportedRequest(request, message) {
+  return request.url === "/bare" && message.method !== "initialize";
+}
+
 function createContractServer() {
   let sequence = 0;
   let calls = 0;
@@ -108,12 +118,8 @@ function createContractServer() {
     const session = request.headers["mcp-session-id"];
     if (handleSessionRequest(request, response, session, sessions)) return;
     const message = await readRpcMessage(request);
-    if (message.id === undefined) {
-      response.writeHead(202).end();
-      return;
-    }
-    if (request.url === "/bare" && message.method !== "initialize")
-      unsupportedRequests++;
+    if (acknowledgeNotification(message, response)) return;
+    unsupportedRequests += Number(isUnsupportedRequest(request, message));
     const handlers = handlersFor(message, request, response, session);
     const handler = handlers[message.method];
     sendRpcResponse(response, message, handler);
