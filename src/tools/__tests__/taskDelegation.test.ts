@@ -118,7 +118,16 @@ class DelegationProvider implements LLMProvider {
     this.requests.push(structuredClone(request));
     const step = this.steps.shift();
     if (!step) throw new Error("Unexpected provider request");
-    yield step(request);
+    const chunk = step(request);
+    // Each operation needs its own identity, including repeated task_list calls.
+    // The runtime and conversation store correlate outcomes by tool-call ID.
+    yield {
+      ...chunk,
+      toolCalls: chunk.toolCalls?.map((call) => ({
+        ...call,
+        id: `${call.id}-${this.requests.length}`,
+      })),
+    };
   }
 }
 
@@ -135,7 +144,7 @@ function result(request: ChatRequest, name: string): string {
   );
   const found = [...results]
     .reverse()
-    .find((entry) => entry.toolCallId === `call-${name}`);
+    .find((entry) => entry.toolCallId.startsWith(`call-${name}-`));
   expect(found).toBeDefined();
   return found!.content;
 }
