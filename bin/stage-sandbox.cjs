@@ -5,18 +5,26 @@ const path = require("node:path");
 const { createRequire } = require("node:module");
 const [source, destination] = process.argv.slice(2);
 const installed = new Map();
-function copyPackage(directory, target) {
-  const manifest = JSON.parse(
-    fs.readFileSync(path.join(directory, "package.json")),
-  );
-  copyFiles(directory, target);
+function copyPackage(directory, target, application = false) {
+  // A checkout keeps built CLI output/assets at the root, but its private
+  // manifest describes development tooling rather than the CLI closure.
+  const workspaceManifest = path.join(directory, "packages/agent/package.json");
+  const manifestPath =
+    application && fs.existsSync(workspaceManifest)
+      ? workspaceManifest
+      : path.join(directory, "package.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath));
+  copyFiles(directory, target, application ? manifest.files : undefined);
+  fs.writeFileSync(path.join(target, "package.json"), JSON.stringify(manifest));
   copyDependencies(directory, target, manifest);
 }
 
-function copyFiles(directory, target) {
+function copyFiles(directory, target, files) {
   fs.mkdirSync(target, { recursive: true });
-  for (const entry of fs.readdirSync(directory)) {
-    if (["node_modules", ".git", "packages"].includes(entry)) continue;
+  for (const entry of files ?? fs.readdirSync(directory)) {
+    if (["node_modules", ".git"].includes(entry)) continue;
+    // Optional release assets (notably shrinkwrap) may not exist in a checkout.
+    if (!fs.existsSync(path.join(directory, entry))) continue;
     fs.cpSync(path.join(directory, entry), path.join(target, entry), {
       recursive: true,
       dereference: true,
@@ -68,4 +76,4 @@ function copyDependency(dependency, dependencyTarget) {
   installed.set(real, dependencyTarget);
   copyPackage(real, dependencyTarget);
 }
-copyPackage(path.resolve(source), path.join(destination, "app"));
+copyPackage(path.resolve(source), path.join(destination, "app"), true);

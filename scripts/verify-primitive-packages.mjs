@@ -2,6 +2,7 @@ import { createConsumerFixture } from "./consumer-fixture.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
   writeFileSync,
@@ -269,6 +270,46 @@ try {
       { env, encoding: "utf8" },
     );
     assert(containerVersion.includes(cli.version));
+    const checkoutSandbox = path.join(temporary, "checkout-sandbox");
+    execFileSync(
+      process.execPath,
+      [path.join(root, "bin/stage-sandbox.cjs"), root, checkoutSandbox],
+      { env, stdio: "inherit" },
+    );
+    const checkoutApp = path.join(checkoutSandbox, "app");
+    const checkoutManifest = JSON.parse(
+      readFileSync(path.join(checkoutApp, "package.json"), "utf8"),
+    );
+    assert.equal(checkoutManifest.name, "@propio-ai/agent");
+    assert.deepEqual(checkoutManifest.dependencies, cli.dependencies);
+    for (const excluded of [".env", "scripts", "evidence", "packages", "src"]) {
+      assert(!existsSync(path.join(checkoutApp, excluded)), excluded);
+    }
+    execFileSync(
+      "docker",
+      [
+        "build",
+        "-t",
+        "propio-agent-checkout-sandbox",
+        "-f",
+        path.join(root, "Dockerfile"),
+        checkoutSandbox,
+      ],
+      { env, stdio: "inherit" },
+    );
+    const checkoutVersion = execFileSync(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "propio-agent-checkout-sandbox",
+        "node",
+        "/app/dist/index.js",
+        "--version",
+      ],
+      { env, encoding: "utf8" },
+    );
+    assert(checkoutVersion.includes(cli.version));
     const sandboxHome = path.join(temporary, "sandbox-home");
     mkdirSync(path.join(sandboxHome, ".propio"), { recursive: true });
     const sandboxWorkspace = path.join(temporary, "sandbox-workspace");
