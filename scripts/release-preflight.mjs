@@ -18,15 +18,30 @@ export function ownsPackage(owners, owner) {
       (typeof value === "string" ? value.split(/\s/)[0] : value.name) === owner,
   );
 }
-function inspectPackage(artifact, view, owner, nextMajor, baseline, mode) {
-  if (mode === "publish")
+function assertReleaseVersion(artifact, baseline, nextMajor) {
+  const expectedMajor =
+    artifact.version === baseline.version
+      ? Number(baseline.version.split(".")[0])
+      : nextMajor;
+  assert.equal(
+    Number(artifact.version.split(".")[0]),
+    expectedMajor,
+    "CLI major must follow actual npm baseline",
+  );
+}
+function assertExistingArtifact(artifact, existing, baseline) {
+  if (artifact.version === baseline.version)
+    assert(existing, "Published baseline retry requires existing bytes");
+  if (existing)
     assert.equal(
-      Number(artifact.version.split(".")[0]),
-      artifact.version === baseline.version
-        ? Number(baseline.version.split(".")[0])
-        : nextMajor,
-      "CLI major must follow actual npm baseline",
+      existing.integrity,
+      artifact.integrity,
+      `Version collision: ${artifact.name}`,
     );
+}
+function inspectPackage(artifact, view, context) {
+  const { owner, nextMajor, baseline, mode } = context;
+  if (mode === "publish") assertReleaseVersion(artifact, baseline, nextMajor);
   const metadata = view([artifact.name, "maintainers", "dist-tags"]);
   if (metadata)
     assert(
@@ -34,14 +49,7 @@ function inspectPackage(artifact, view, owner, nextMajor, baseline, mode) {
       `Unexpected ownership: ${artifact.name}`,
     );
   const existing = view([`${artifact.name}@${artifact.version}`, "dist"]);
-  if (mode === "publish" && artifact.version === baseline.version)
-    assert(existing, "Published baseline retry requires existing bytes");
-  if (mode === "publish" && existing)
-    assert.equal(
-      existing.integrity,
-      artifact.integrity,
-      `Version collision: ${artifact.name}`,
-    );
+  if (mode === "publish") assertExistingArtifact(artifact, existing, baseline);
   return packageReceipt(artifact.name, metadata, existing);
 }
 function metadataField(metadata, name, fallback) {
@@ -64,9 +72,8 @@ function packageReceipt(name, metadata, existing) {
   };
 }
 
-export function registryPreflight(artifacts, view, owner, mode = "archive") {
-  assert(["archive", "publish"].includes(mode));
-  const baseline = view([
+function registryBaseline(view) {
+  const metadata = view([
     "@propio-ai/agent",
     "version",
     "gitHead",
@@ -74,15 +81,21 @@ export function registryPreflight(artifacts, view, owner, mode = "archive") {
     "dist-tags",
     "maintainers",
   ]);
-  if (baseline)
-    baseline.gitHead = baseline.propioSourceRevision ?? baseline.gitHead;
-  assert(
-    baseline?.version && /^[a-f0-9]{40}$/.test(baseline.gitHead),
-    "Missing npm CLI baseline",
-  );
+  assert(metadata?.version, "Missing npm CLI baseline");
+  const baseline = {
+    ...metadata,
+    gitHead: metadata.propioSourceRevision ?? metadata.gitHead,
+  };
+  assert(/^[a-f0-9]{40}$/.test(baseline.gitHead), "Missing npm CLI baseline");
+  return baseline;
+}
+export function registryPreflight(artifacts, view, owner, mode = "archive") {
+  assert(["archive", "publish"].includes(mode));
+  const baseline = registryBaseline(view);
   const nextMajor = Number(baseline.version.split(".")[0]) + 1;
+  const context = { owner, nextMajor, baseline, mode };
   const packages = artifacts.map((artifact) =>
-    inspectPackage(artifact, view, owner, nextMajor, baseline, mode),
+    inspectPackage(artifact, view, context),
   );
   return { baseline, nextMajor, owner, mode, packages };
 }

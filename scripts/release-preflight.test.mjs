@@ -36,9 +36,7 @@ test("publisher metadata supports the next major and an idempotent annotated tag
     calls.push(args);
     if (args[0] === "tag") return tagged ? "v2.0.0\n" : "";
     if (args.includes("-a")) tagged = true;
-    if (args[0] === "rev-parse") return revision;
-    if (args[0] === "cat-file") return "tag";
-    return "";
+    return { "rev-parse": revision, "cat-file": "tag" }[args[0]] ?? "";
   };
   const tag = recordReleaseTag("2.0.0", revision, git);
   assert.equal(tag, "v2.0.0");
