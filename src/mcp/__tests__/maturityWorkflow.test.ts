@@ -67,7 +67,7 @@ test("compiled CLI wiring and clean installed consumer complete the MCP workflow
       staged,
     ),
   );
-  // Install the exact unpublished leaf candidates alongside the CLI tarball.
+  // Install the exact unpublished primitive candidates alongside the CLI tarball.
   const leaves = [
     "policy",
     "skills",
@@ -76,6 +76,7 @@ test("compiled CLI wiring and clean installed consumer complete the MCP workflow
     "tools",
     "tools-local",
     "mcp",
+    "agent-core",
   ].map((name) => {
     const [artifact] = JSON.parse(
       run("npm", [
