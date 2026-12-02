@@ -9,6 +9,11 @@ function copyPackage(directory, target) {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(directory, "package.json")),
   );
+  copyFiles(directory, target);
+  copyDependencies(directory, target, manifest);
+}
+
+function copyFiles(directory, target) {
   fs.mkdirSync(target, { recursive: true });
   for (const entry of fs.readdirSync(directory)) {
     if (["node_modules", ".git", "packages"].includes(entry)) continue;
@@ -17,39 +22,50 @@ function copyPackage(directory, target) {
       dereference: true,
     });
   }
+}
+
+function copyDependencies(directory, target, manifest) {
   const resolve = createRequire(path.join(directory, "package.json"));
   for (const name of Object.keys({
     ...manifest.dependencies,
     ...manifest.optionalDependencies,
   })) {
-    let dependency;
-    try {
-      // Search paths handle packages that deliberately hide package.json in exports.
-      dependency = resolve.resolve
-        .paths(name)
-        .map((base) => path.join(base, name))
-        .find((candidate) =>
-          fs.existsSync(path.join(candidate, "package.json")),
-        );
-      if (!dependency) throw new Error(`Missing installed dependency: ${name}`);
-    } catch (error) {
-      if (name in (manifest.optionalDependencies || {})) continue;
-      throw error;
+    const dependency = findDependency(resolve, name);
+    if (dependency) {
+      copyDependency(dependency, path.join(target, "node_modules", name));
+    } else {
+      requireOptional(manifest, name);
     }
-    const real = fs.realpathSync(dependency);
-    const dependencyTarget = path.join(target, "node_modules", name);
-    const previous = installed.get(real);
-    if (previous) {
-      fs.mkdirSync(path.dirname(dependencyTarget), { recursive: true });
-      fs.symlinkSync(
-        path.relative(path.dirname(dependencyTarget), previous),
-        dependencyTarget,
-        "dir",
-      );
-      continue;
-    }
-    installed.set(real, dependencyTarget);
-    copyPackage(real, dependencyTarget);
   }
+}
+
+function requireOptional(manifest, name) {
+  if (!Object.hasOwn(manifest.optionalDependencies ?? {}, name)) {
+    throw new Error(`Missing installed dependency: ${name}`);
+  }
+}
+
+function findDependency(resolve, name) {
+  // Search paths handle packages that deliberately hide package.json in exports.
+  return resolve.resolve
+    .paths(name)
+    .map((base) => path.join(base, name))
+    .find((candidate) => fs.existsSync(path.join(candidate, "package.json")));
+}
+
+function copyDependency(dependency, dependencyTarget) {
+  const real = fs.realpathSync(dependency);
+  const previous = installed.get(real);
+  if (previous) {
+    fs.mkdirSync(path.dirname(dependencyTarget), { recursive: true });
+    fs.symlinkSync(
+      path.relative(path.dirname(dependencyTarget), previous),
+      dependencyTarget,
+      "dir",
+    );
+    return;
+  }
+  installed.set(real, dependencyTarget);
+  copyPackage(real, dependencyTarget);
 }
 copyPackage(path.resolve(source), path.join(destination, "app"));

@@ -2650,3 +2650,7 @@ snapshot codecs, restoration, tool authorization and trace sinks. Run
 `npm run verify:primitive-packages -- runtime-package runtime` to exercise packed
 public imports with protocol/resume, steering, approval, child ceilings, bounded
 results and runtime trace regression coverage in ordinary and linked installs.
+
+CLI application source now lives in `packages/agent/src`; the root `src` symlink
+keeps existing developer commands and fixture paths working. The private root
+owns build tooling, while the CLI workspace declares its runtime dependencies.

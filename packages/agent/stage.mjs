@@ -1,2 +1,2 @@
-// Source stays at the private root during the incremental package extraction.
+// Application sources live here; distribution assets are staged from the root.
 import "../../scripts/stage-cli.mjs";

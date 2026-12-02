@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 
-const repo = fileURLToPath(new URL("../../../", import.meta.url));
+const repo = fileURLToPath(new URL("../../../../../", import.meta.url));
 const fixture = fileURLToPath(
   new URL("./fixtures/maturity.mjs", import.meta.url),
 );
