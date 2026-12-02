@@ -55,3 +55,48 @@ test("linked inventory traverses scoped store keys and deduplicates public links
     rmSync(consumer, { recursive: true, force: true });
   }
 });
+
+test("inventory exempts only platform-incompatible optional lock entries", () => {
+  const consumer = mkdtempSync(path.join(tmpdir(), "artifact-platform-"));
+  try {
+    mkdirSync(path.join(consumer, "node_modules"));
+    const lock = (entry) => ({
+      packages: { "node_modules/native": { version: "1.0.0", ...entry } },
+    });
+    for (const constraints of [
+      { os: [`!${process.platform}`] },
+      { cpu: [`!${process.arch}`] },
+      { os: ["unsupported-os"] },
+      { cpu: ["unsupported-cpu"] },
+    ]) {
+      assert.deepEqual(
+        installedProductionPaths(
+          consumer,
+          lock({ optional: true, ...constraints }),
+        ),
+        [],
+      );
+      assert.throws(
+        () => installedProductionPaths(consumer, lock(constraints)),
+        /Missing physical production artifact/,
+      );
+    }
+    for (const constraints of [
+      {},
+      { os: [process.platform], cpu: [process.arch] },
+      { os: ["any"] },
+      { os: ["!unsupported-os"] },
+    ]) {
+      assert.throws(
+        () =>
+          installedProductionPaths(
+            consumer,
+            lock({ optional: true, ...constraints }),
+          ),
+        /Missing physical production artifact/,
+      );
+    }
+  } finally {
+    rmSync(consumer, { recursive: true, force: true });
+  }
+});
