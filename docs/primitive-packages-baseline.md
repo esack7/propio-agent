@@ -80,7 +80,10 @@ installation checks the staging manifest's production closure independently.
 `npm run verify:primitive-packages -- workspace-baseline baseline` rejects unknown
 pairs, checks root publication refusal, builds/packs the CLI workspace and installs
 the tarball in a fresh temporary production consumer with a fresh npm cache and
-empty NODE_PATH. It imports every named library entry and runs the installed bin's
+empty NODE_PATH. The verifier bootstraps npm 10.9.9 into its temporary tooling
+directory using the caller's npm, then uses that pinned copy for artifact operations.
+It requires registry access but does not change the globally installed npm version.
+It imports every named library entry and runs the installed bin's
 version command. It prints the reviewed checkout SHA, Node/npm versions and packed
 integrity. CI runs this on Node 22 and 24 after root npm ci. Capture stdout as the
 runner's evidence; uncommitted changes are not certified by a checkout SHA alone.

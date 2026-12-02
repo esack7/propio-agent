@@ -18,13 +18,16 @@ assert.deepEqual(
 );
 const root = fileURLToPath(new URL("../", import.meta.url));
 const temporary = mkdtempSync(path.join(tmpdir(), "propio-baseline-"));
+const npmVersion = "10.9.9";
+const tooling = path.join(temporary, "tooling");
+const npmCli = path.join(tooling, "node_modules/npm/bin/npm-cli.js");
 const env = {
   ...process.env,
   NODE_PATH: "",
   npm_config_cache: path.join(temporary, "cache"),
 };
 function run(args, cwd = root) {
-  return execFileSync("npm", args, {
+  return execFileSync(process.execPath, [npmCli, ...args], {
     cwd,
     env,
     encoding: "utf8",
@@ -32,7 +35,22 @@ function run(args, cwd = root) {
   });
 }
 try {
-  assert.equal(run(["--version"]).trim(), "10.9.9", "Use npm@10.9.9");
+  // Bootstrap only the verifier's tooling with ambient npm. All artifact operations
+  // use this isolated, exact npm version without changing the caller's installation.
+  execFileSync(
+    "npm",
+    [
+      "install",
+      "--prefix",
+      tooling,
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      `npm@${npmVersion}`,
+    ],
+    { cwd: temporary, env, stdio: "pipe" },
+  );
+  assert.equal(run(["--version"]).trim(), npmVersion);
   const manifest = JSON.parse(readFileSync(path.join(root, "package.json")));
   assert.equal(manifest.private, true);
   const stagedManifest = JSON.parse(
@@ -131,7 +149,7 @@ try {
           encoding: "utf8",
         }).trim(),
       node: process.version,
-      npm: "10.9.9",
+      npm: npmVersion,
       artifact: packed.filename,
       integrity: packed.integrity,
       installedVersion: cli.version,
