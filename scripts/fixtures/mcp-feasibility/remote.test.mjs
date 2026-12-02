@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { McpConnectionManager } from "@propio-ai/mcp-remote-candidate";
+import { McpConnectionManager } from "@propio-ai/mcp";
 const name = "mcp__content__result";
 it("cancels an HTTP request without disposing the shared connection or replaying", async () => {
   let received;

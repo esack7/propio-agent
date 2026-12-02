@@ -1,6 +1,8 @@
 node_modules
 dist
 coverage
+# Project activation tests stage child servers here for dependency resolution.
+.activation-*/
 *.min.js
 *.md
 !README.md

@@ -11,13 +11,15 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
-import { stageMcpCandidate } from "./pack-mcp-candidate.mjs";
+import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("../", import.meta.url));
 
 const temporary = mkdtempSync(path.join(tmpdir(), "propio-mcp-feasibility-"));
 const consumer = path.join(temporary, "consumer");
 const tooling = path.join(temporary, "tooling");
 const npmVersion = "10.9.9";
-const candidate = "@propio-ai/mcp-remote-candidate@0.0.0-feasibility.1";
+const candidate = "@propio-ai/mcp@2.0.0";
 const env = {
   ...process.env,
   NODE_PATH: "",
@@ -52,17 +54,31 @@ try {
       "jest@30.4.2",
       "@jest/globals@30.4.1",
       "@modelcontextprotocol/sdk@1.29.0",
+      "typescript@6.0.3",
+      "@types/node@26.1.0",
     ],
     { cwd: temporary, env, stdio: "pipe", timeout: 300000 },
   );
   assert.equal(npm(["--version"]).trim(), npmVersion);
-  const staging = path.join(temporary, "candidate");
-  mkdirSync(staging);
-  const source = stageMcpCandidate(staging);
+  const staging = path.join(root, "packages/mcp");
+  const source = {
+    sourceSha: createHash("sha256")
+      .update(readFileSync(path.join(staging, "src/connectionManager.ts")))
+      .digest("hex"),
+  };
   const packed = JSON.parse(
     npm(["pack", "--json", "--pack-destination", temporary], staging),
   )[0];
   const tarball = path.join(temporary, packed.filename);
+  const dependencies = ["policy", "context", "tools"].map((name) => {
+    const [artifact] = JSON.parse(
+      npm(
+        ["pack", "--json", "--pack-destination", temporary],
+        path.join(root, "packages", name),
+      ),
+    );
+    return path.join(temporary, artifact.filename);
+  });
   // Default optional dependencies and lifecycle behavior are retained.
   npm([
     "install",
@@ -71,6 +87,7 @@ try {
     "--no-audit",
     "--no-fund",
     tarball,
+    ...dependencies,
   ]);
   const lockText = readFileSync(
     path.join(consumer, "package-lock.json"),
@@ -85,9 +102,8 @@ try {
       location,
     ),
   );
-  const artifact =
-    lock.packages["node_modules/@propio-ai/mcp-remote-candidate"];
-  assert.equal(artifact.version, "0.0.0-feasibility.1");
+  const artifact = lock.packages["node_modules/@propio-ai/mcp"];
+  assert.equal(artifact.version, "2.0.0");
   assert.equal(artifact.integrity, packed.integrity);
   assert(
     !installed.some(([location]) =>
@@ -100,6 +116,35 @@ try {
     location,
     explanation: npm(["explain", location, "--json"]),
   }));
+  writeFileSync(
+    path.join(consumer, "types.mts"),
+    `
+import { McpConnectionManager, InMemoryMcpCredentialStore, type McpToolResult } from "@propio-ai/mcp";
+import { DeferredMcpSchemas } from "@propio-ai/mcp/deferredSchemas";
+const manager = new McpConnectionManager({config: {}, clientIdentity: {name: "types", version: "1"}});
+const selection = new DeferredMcpSchemas();
+const store = new InMemoryMcpCredentialStore();
+const result: Promise<McpToolResult> = manager.executeToolWithStatus("missing", {});
+void [selection, store, result];
+`,
+  );
+  execFileSync(
+    process.execPath,
+    [
+      path.join(tooling, "node_modules/typescript/bin/tsc"),
+      "--noEmit",
+      "--strict",
+      "--skipLibCheck",
+      "--module",
+      "NodeNext",
+      "--target",
+      "ES2022",
+      "--typeRoots",
+      path.join(tooling, "node_modules/@types"),
+      "types.mts",
+    ],
+    { cwd: consumer, env, stdio: "pipe" },
+  );
   // Only test/server fixtures use SDK/Jest from the separate tooling install.
   // Every client import resolves through the installed production package entry.
   const fixtures = path.join(consumer, "tests");
@@ -114,13 +159,13 @@ try {
         },
       }).outputText;
     text = text
-      .replaceAll('"../index.js"', '"@propio-ai/mcp-remote-candidate"')
-      .replaceAll('"./mcp/index.js"', '"@propio-ai/mcp-remote-candidate"')
+      .replaceAll('"../index.js"', '"@propio-ai/mcp"')
+      .replaceAll('"./mcp/index.js"', '"@propio-ai/mcp"')
       // The shared OAuth regression also probes the private adapter directly.
       // Resolve that probe to the packed implementation, never producer source.
       .replaceAll(
         '"../oauth.js"',
-        '"../node_modules/@propio-ai/mcp-remote-candidate/mcp/oauth.js"',
+        '"../node_modules/@propio-ai/mcp/dist/oauth.js"',
       )
       .replace(
         /(["'])@modelcontextprotocol\/sdk\/([^"']+)\1/g,
@@ -153,6 +198,10 @@ try {
     new URL("./fixtures/mcp-feasibility/contracts.test.mjs", import.meta.url),
     path.join(fixtures, "contracts.test.mjs"),
   );
+  fixture(
+    new URL("./fixtures/mcp-feasibility/deferred.test.mjs", import.meta.url),
+    path.join(fixtures, "deferred.test.mjs"),
+  );
   const config = {
     rootDir: consumer,
     transform: {},
@@ -160,6 +209,7 @@ try {
       "**/scopedOAuth.test.js",
       "**/remote.test.mjs",
       "**/contracts.test.mjs",
+      "**/deferred.test.mjs",
     ],
     testTimeout: 30000,
     moduleNameMapper: {
@@ -190,8 +240,8 @@ try {
     String(probe.stderr ?? "") +
     (probe.error ? String(probe.error) : "");
   const receipt = {
-    slice: "mcp-feasibility",
-    criterion: "mcp-feasibility",
+    slice: process.argv[2],
+    criterion: process.argv[3],
     candidate,
     artifact,
     source,
@@ -215,10 +265,7 @@ try {
     const output = path.resolve(process.env.MCP_FEASIBILITY_OUTPUT);
     mkdirSync(output, { recursive: true });
     cpSync(tarball, path.join(output, packed.filename));
-    cpSync(
-      path.join(staging, "source-manifest.json"),
-      path.join(output, "source-manifest.json"),
-    );
+
     writeFileSync(path.join(output, "package-lock.json"), lockText);
     writeFileSync(path.join(output, "installed-tree.json"), tree);
     writeFileSync(

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { jest } from "@jest/globals";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { RemoteClient as Client } from "@propio-ai/mcp/remoteClient";
 import type { McpManager } from "../../mcp/manager.js";
 import type {
   ChatTool,

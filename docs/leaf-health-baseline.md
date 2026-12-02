@@ -45,3 +45,26 @@ references; moving these bodies away from their existing tests changes those
 estimates and introduces CRAP findings without changing executable logic.
 The added counts retain these relocation-induced findings only. The new tool
 verification harness is excluded and its complexity is refactored separately.
+
+## MCP extraction
+
+The MCP extraction extends the baseline to nine relocated MCP files, measured
+against `039bd7e9f5e6` (the pre-extraction merge base). Reproduce the comparison
+using that revision's `src` tree and the procedure above, mapping `src/mcp/` to
+`packages/mcp/src/`. Catalog, cleanup, content, deferred schemas, OAuth, prompts,
+resources and validation have identical counts and severities. The connection
+manager decreases from 16 to 15 high CRAP findings and retains 20 moderate
+findings: transport construction now delegates stdio to the host and uses the
+remote client directly. No increased counts or newly authored harness files are
+baselined.
+
+The four additional `src/mcp/` entries retain the historic compatibility forwarders.
+The exported remote client no longer needs unused-member suppressions.
+
+Vendored protocol sources remain excluded from Fallow analysis. Their runtime
+imports require `eventsource-parser`, `pkce-challenge`, `zod` and
+`zod-to-json-schema`; `.fallowrc.json` lists these exact names as ignored
+dependencies because the excluded sources hide their use from static analysis.
+These are real production dependencies, retained in the MCP manifest. The packed
+MCP verifier checks the clean production install and its dependency closure;
+this analysis exception does not remove those install requirements.

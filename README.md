@@ -2621,3 +2621,13 @@ consumers, installs production dependencies with npm 10.9.9 using ordinary and
 linked layouts, checks runtime and NodeNext entries, and exercises JSON validation,
 registry state, files, shell execution and background job isolation/cleanup. It
 prints the candidate revision, tarball integrities and installed package paths.
+
+### Primitive MCP workspace
+
+New remote consumers import `McpConnectionManager` and public contracts from
+`@propio-ai/mcp`. Deferred schema selection lives in its explicit
+`/deferredSchemas` entry. The CLI's historic `/mcp` entry supplies the local stdio
+host adapter and forwards portable contracts. Stdio process dependencies remain
+application-owned. The library requires Node 22, uses coordinated version 2.0.0
+and exact initial sibling dependencies; incompatible changes require a major.
+Packed synthetic acceptance does not establish independent production maturity.

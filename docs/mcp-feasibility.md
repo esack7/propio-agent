@@ -14,21 +14,18 @@ production connection manager uses the custom `RemoteClient` for HTTP, including
 negotiation, capability checks and typed request methods. Existing manager-owned
 pagination, catalog invalidation, output validation, owner-scoped OAuth storage,
 refresh/revocation protections, deadlines and result projection remain shared.
-The CLI/local entry continues to load the original SDK client and explicit stdio
-adapter lazily for local connections.
+The CLI/local entry supplies the explicit stdio transport through a host adapter.
+Both transports use the maintained custom client.
 
-The candidate reuses the pinned SDK 1.29.0 portable protocol framing,
-Streamable HTTP/SSE transport, OAuth, schemas and their statically imported
-portable helpers. `scripts/pack-mcp-candidate.mjs` stages their complete module
-closure from the locked development SDK, includes its MIT license, records
-module hashes and declares the portable modules' external dependencies at exact
-installed versions. It does not install the SDK in the production consumer,
-prune an installed tree, or disable optional dependencies. The upstream client,
-stdio implementation and process-launching dependencies are not part of that
-portable closure. This is an explicitly maintained source distribution; upstream
-security fixes to reused modules must be reviewed alongside custom-client fixes.
-The feasibility artifact is JavaScript-only; the subsequent mcp-package slice
-owns the final package boundary, public declarations and publication policy.
+The candidate has been promoted to the `@propio-ai/mcp` workspace. Its checked-in
+`protocol/` closure retains SDK 1.29.0 portable framing, Streamable HTTP/SSE,
+OAuth and schemas with the MIT license and an import receipt. Production consumers
+install the workspace tarball and exact sibling candidates, without the SDK,
+CLI or process-launching dependencies. Default optional dependencies remain enabled.
+The workspace includes public declarations and a documented major-version policy.
+Upstream security fixes require deliberate review and packed regression coverage.
+The existing feasibility verifier now tests this maintained package directly;
+historical candidate receipts remain evidence of their original bytes only.
 
 ## Runner evidence
 

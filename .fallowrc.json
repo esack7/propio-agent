@@ -18,10 +18,20 @@
     "scripts/fixtures/tools-local-consumer.mjs",
     "src/tools/fileChangeDisplay.ts",
     "src/tools/localOptions.ts",
-    "src/tools/searchDisplay.ts"
+    "src/tools/searchDisplay.ts",
+    "src/mcp/catalog.ts",
+    "src/mcp/internalTypes.ts",
+    "src/mcp/prompts.ts",
+    "src/mcp/remoteClient.ts"
   ],
-  "ignorePatterns": ["packages/agent/package.json"],
-  "ignoreDependencies": ["@propio-ai/mcp-remote-candidate"],
+  "ignorePatterns": ["packages/agent/package.json", "packages/mcp/protocol/**"],
+  "ignoreDependencies": [
+    "@propio-ai/mcp-remote-candidate",
+    "eventsource-parser",
+    "pkce-challenge",
+    "zod",
+    "zod-to-json-schema"
+  ],
   "audit": {
     "healthBaseline": "docs/leaf-health-baseline.json"
   }

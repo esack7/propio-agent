@@ -5,6 +5,7 @@ dist
 .DS_Store
 .fallow/
 .tmp-*/
+.activation-*/
 .playwright-mcp/
 packages/agent/dist/
 packages/agent/bin/

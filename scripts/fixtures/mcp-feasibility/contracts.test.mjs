@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { McpConnectionManager } from "@propio-ai/mcp-remote-candidate";
+import { McpConnectionManager } from "@propio-ai/mcp";
 
 function handleSessionRequest(request, response, session, sessions) {
   if (request.method === "DELETE") {

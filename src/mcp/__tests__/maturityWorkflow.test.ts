@@ -75,6 +75,7 @@ test("compiled CLI wiring and clean installed consumer complete the MCP workflow
     "context",
     "tools",
     "tools-local",
+    "mcp",
   ].map((name) => {
     const [artifact] = JSON.parse(
       run("npm", [
