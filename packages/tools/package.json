@@ -67,6 +67,10 @@
     "./contentTypes": {
       "types": "./dist/contentTypes.d.ts",
       "import": "./dist/contentTypes.js"
+    },
+    "./deferredSchemas": {
+      "types": "./dist/deferredSchemas.d.ts",
+      "import": "./dist/deferredSchemas.js"
     }
   },
   "dependencies": {

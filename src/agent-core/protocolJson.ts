@@ -1,1 +1,1 @@
-export * from "@propio-ai/context/protocolJson";
+export * from "@propio-ai/agent-core/protocolJson";
