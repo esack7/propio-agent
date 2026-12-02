@@ -1,9 +1,9 @@
+import type { Client as SdkClient } from "@modelcontextprotocol/sdk/client/index.js";
 import {
   Protocol,
   type RequestOptions,
 } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { Client as SdkClient } from "@modelcontextprotocol/sdk/client/index.js";
 import {
   CallToolResultSchema,
   GetPromptResultSchema,
@@ -154,7 +154,7 @@ export class RemoteClient extends Protocol<
 }
 
 export type Client = Pick<
-  SdkClient,
+  RemoteClient | SdkClient,
   | "connect"
   | "close"
   | "request"

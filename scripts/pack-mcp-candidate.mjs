@@ -9,6 +9,37 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const sdk = path.join(root, "node_modules/@modelcontextprotocol/sdk");
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
+function packageName(specifier) {
+  return specifier.startsWith("@")
+    ? specifier.split("/").slice(0, 2).join("/")
+    : specifier.split("/")[0];
+}
+
+function copyPortable(relative, { portable, external, save }) {
+  if (portable.has(relative)) return;
+  portable.add(relative);
+  assert(!/(?:stdio|client\/index|child_process)/.test(relative));
+  const text = readFileSync(path.join(sdk, "dist/esm", relative), "utf8");
+  assert(!/node:(?:child_process|readline|tty)/.test(text));
+  save(
+    `protocol/${relative}`,
+    text.replace(/\/\/# sourceMappingURL=.*$/gm, ""),
+  );
+  for (const match of text.matchAll(/(?:from\s*|import\s*)["']([^"']+)["']/g)) {
+    const specifier = match[1];
+    if (specifier.startsWith(".")) {
+      copyPortable(
+        path.posix.normalize(
+          path.posix.join(path.posix.dirname(relative), specifier),
+        ),
+        { portable, external, save },
+      );
+    } else if (!specifier.startsWith("node:")) {
+      external.add(packageName(specifier));
+    }
+  }
+}
+
 /** Build a maintained source distribution, never an SDK production dependency.
  * Copy only the portable upstream module closure, with license and source hashes.
  * The npm-installed dependency tree is tested independently by the verifier.
@@ -26,35 +57,6 @@ export function stageMcpCandidate(destination) {
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, text);
     files[relative] = digest(text);
-  }
-  function copyPortable(relative) {
-    if (portable.has(relative)) return;
-    portable.add(relative);
-    assert(!/(?:stdio|client\/index|child_process)/.test(relative));
-    const text = readFileSync(path.join(sdk, "dist/esm", relative), "utf8");
-    assert(!/node:(?:child_process|readline|tty)/.test(text));
-    save(
-      `protocol/${relative}`,
-      text.replace(/\/\/# sourceMappingURL=.*$/gm, ""),
-    );
-    for (const match of text.matchAll(
-      /(?:from\s*|import\s*)["']([^"']+)["']/g,
-    )) {
-      const specifier = match[1];
-      if (specifier.startsWith(".")) {
-        copyPortable(
-          path.posix.normalize(
-            path.posix.join(path.posix.dirname(relative), specifier),
-          ),
-        );
-      } else if (!specifier.startsWith("node:")) {
-        external.add(
-          specifier.startsWith("@")
-            ? specifier.split("/").slice(0, 2).join("/")
-            : specifier.split("/")[0],
-        );
-      }
-    }
   }
   const sourceFiles = [
     "mcp/remote",
@@ -89,7 +91,7 @@ export function stageMcpCandidate(destination) {
         // Stdio is intentionally lazy and rejected by the public remote entry.
         if (relative === "client/index.js")
           return `${quote}@modelcontextprotocol/sdk/${relative}${quote}`;
-        copyPortable(relative);
+        copyPortable(relative, { portable, external, save });
         return `${quote}../protocol/${relative}${quote}`;
       },
     );
