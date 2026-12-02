@@ -87,8 +87,12 @@ try {
     "@types/node@26.1.0",
   ]);
   assert.equal(npmRun(["--version"]).trim(), "10.9.9");
-  // The runner builds before this gate. Audit source, emitted code, declarations,
-  // protocol closure and manifests against the design's fixed graph.
+  // The CLI build emits root dist; its public export targets are populated only
+  // by distribution staging. Every criterion must stage before auditing, including
+  // boundary (which exits before packing), without depending on an earlier pack.
+  run(process.execPath, ["scripts/stage-cli.mjs"]);
+  // Audit source, emitted code, declarations, protocol closure and manifests
+  // against the design's fixed graph, including the staged CLI export targets.
   assertPackageGraph(root);
   if (criterion === "workspace") {
     const checkout = path.join(temporary, "checkout");
