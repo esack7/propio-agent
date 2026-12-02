@@ -93,8 +93,11 @@ function typeModuleSpecifier(node) {
     return node.argument.literal;
   }
 }
+function isModuleDeclaration(node) {
+  return ts.isImportDeclaration(node) || ts.isExportDeclaration(node);
+}
 function moduleSpecifier(node, filename) {
-  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+  if (isModuleDeclaration(node)) {
     return node.moduleSpecifier;
   }
   if (isModuleCall(node)) {
