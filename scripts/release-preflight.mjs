@@ -39,15 +39,18 @@ function assertExistingArtifact(artifact, existing, baseline) {
       `Version collision: ${artifact.name}`,
     );
 }
+function assertOwnership(metadata, owner, name) {
+  if (metadata)
+    assert(
+      ownsPackage(metadata.maintainers ?? [], owner),
+      `Unexpected ownership: ${name}`,
+    );
+}
 function inspectPackage(artifact, view, context) {
   const { owner, nextMajor, baseline, mode } = context;
   if (mode === "publish") assertReleaseVersion(artifact, baseline, nextMajor);
   const metadata = view([artifact.name, "maintainers", "dist-tags"]);
-  if (metadata)
-    assert(
-      ownsPackage(metadata.maintainers ?? [], owner),
-      `Unexpected ownership: ${artifact.name}`,
-    );
+  assertOwnership(metadata, owner, artifact.name);
   const existing = view([`${artifact.name}@${artifact.version}`, "dist"]);
   if (mode === "publish") assertExistingArtifact(artifact, existing, baseline);
   return packageReceipt(artifact.name, metadata, existing);

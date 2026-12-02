@@ -30,12 +30,12 @@ test("restoration awaits adapter failures and skips already absent tags", async 
 
 test("publisher metadata supports the next major and an idempotent annotated tag", () => {
   const revision = "a".repeat(40);
-  let tagged = false;
+  let existingTag = "";
   const calls = [];
   const git = (args) => {
     calls.push(args);
-    if (args[0] === "tag") return tagged ? "v2.0.0\n" : "";
-    if (args.includes("-a")) tagged = true;
+    if (args[0] === "tag") return existingTag;
+    if (args.includes("-a")) existingTag = "v2.0.0\n";
     return { "rev-parse": revision, "cat-file": "tag" }[args[0]] ?? "";
   };
   const tag = recordReleaseTag("2.0.0", revision, git);
