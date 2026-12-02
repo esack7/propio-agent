@@ -39,10 +39,13 @@ function inspectPackage(artifact, view, owner, nextMajor) {
     );
   return packageReceipt(artifact.name, metadata, existing);
 }
+function metadataField(metadata, name, fallback) {
+  return metadata?.[name] ?? fallback;
+}
 function packageMetadata(metadata) {
   return {
-    maintainers: metadata?.maintainers ?? [],
-    "dist-tags": metadata?.["dist-tags"] ?? {},
+    maintainers: metadataField(metadata, "maintainers", []),
+    "dist-tags": metadataField(metadata, "dist-tags", {}),
   };
 }
 function packageReceipt(name, metadata, existing) {

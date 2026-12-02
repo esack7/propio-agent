@@ -70,11 +70,15 @@ async function serveRead(request, response, key, packages, tarballs, url) {
   else await serveUpstream(request, response);
 }
 
+async function updateTag(request, tags, name) {
+  if (request.method === "PUT") tags[name] = await readPackage(request);
+  if (request.method === "DELETE") delete tags[name];
+}
+
 async function serveTags(request, response, packages, tagMatch) {
   const tags = packages.get(tagMatch[1])?.["dist-tags"];
   if (!tags) return response.writeHead(404).end("{}");
-  if (request.method === "PUT") tags[tagMatch[2]] = await readPackage(request);
-  if (request.method === "DELETE") delete tags[tagMatch[2]];
+  await updateTag(request, tags, tagMatch[2]);
   response.setHeader("content-type", "application/json");
   return response.end(JSON.stringify(tags));
 }
