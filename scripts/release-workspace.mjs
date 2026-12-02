@@ -20,11 +20,18 @@ import { disposableRegistry } from "./release-registry.mjs";
 
 import {
   assertRepository,
+  assertBaselineTag,
   registryPreflight,
   npmTagAdapter,
 } from "./release-preflight.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const sourceRevision =
+  process.env.GITHUB_SHA ??
+  execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: root,
+    encoding: "utf8",
+  }).trim();
 const order = [
   "policy",
   "skills",
@@ -184,6 +191,7 @@ try {
         );
     }
     assertRepository(manifest);
+    manifest.propioSourceRevision = sourceRevision;
     delete manifest.scripts;
     delete manifest.devDependencies;
     manifest.exports = exportsForRelease(manifest.exports, directory);
@@ -449,12 +457,7 @@ try {
   );
   const manifest = {
     schemaVersion: 1,
-    sourceRevision:
-      process.env.GITHUB_SHA ??
-      execFileSync("git", ["rev-parse", "HEAD"], {
-        cwd: root,
-        encoding: "utf8",
-      }).trim(),
+    sourceRevision,
     npm: "10.9.9",
     node: process.version,
     platform: `${process.platform}-${process.arch}`,
@@ -503,14 +506,8 @@ try {
     },
     process.env.NPM_RELEASE_OWNER ?? "esack7",
   );
-  const baseline = manifest.registryPreflight.baseline;
-  assert.equal(
-    execFileSync("git", ["rev-parse", `v${baseline.version}^{commit}`], {
-      cwd: root,
-      encoding: "utf8",
-    }).trim(),
-    baseline.gitHead,
-    "Registry baseline tag mismatch",
+  assertBaselineTag(manifest.registryPreflight.baseline, (args) =>
+    execFileSync("git", args, { cwd: root, encoding: "utf8" }),
   );
   save(path.join(output, "release-manifest.json"), manifest);
   // Keep the HTTP registry responsive while the exact-version verifier installs.

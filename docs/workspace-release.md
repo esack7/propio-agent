@@ -1,7 +1,7 @@
 # Workspace release and recovery
 
 The preview uses npm 10.9.9 and final coordinated 2.0.0 manifests, with providers
-remaining independently versioned at 0.9.0. The preview dynamically checks the registry CLI baseline gitHead against its
+remaining independently versioned at 0.9.0. The preview dynamically checks the registry CLI baseline source revision (`propioSourceRevision`, falling back to legacy `gitHead`) against its
 version tag; a reused bundle retains that preview check. Node 22 is the new minimum.
 See [the public API migration table](primitive-packages-migration.md) for replacement
 imports and compatibility policy. Each incompatible public API change requires a
@@ -62,3 +62,14 @@ The preview records live registry baseline version/gitHead, maintainers, name
 availability, collisions and prior tags. Its major is checked against that baseline
 and its git tag. Every staged package must identify this GitHub monorepo and its
 workspace directory for trusted publishing and provenance.
+
+After acceptance and promotion the publisher creates and pushes an annotated
+`v<cliVersion>` tag at `manifest.sourceRevision`. Staged manifests retain that
+revision as `propioSourceRevision`, so subsequent previews can verify their
+registry/tag baseline even when npm publishes a tarball without `gitHead`.
+An existing tag must be annotated and target that exact revision; it is never
+moved. If tag creation or push fails after promotion, retain the receipt and
+rerun the same bundle to finish tagging; matching published bytes are reused.
+The workflow requires permission to create release tags. No GitHub Release is
+created automatically. Semantic Release configuration and dependencies have been
+removed; manifest versions are maintained explicitly.

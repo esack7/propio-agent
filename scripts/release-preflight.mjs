@@ -18,10 +18,12 @@ export function ownsPackage(owners, owner) {
       (typeof value === "string" ? value.split(/\s/)[0] : value.name) === owner,
   );
 }
-function inspectPackage(artifact, view, owner, nextMajor) {
+function inspectPackage(artifact, view, owner, nextMajor, baseline) {
   assert.equal(
     Number(artifact.version.split(".")[0]),
-    nextMajor,
+    artifact.version === baseline.version
+      ? Number(baseline.version.split(".")[0])
+      : nextMajor,
     "CLI major must follow actual npm baseline",
   );
   const metadata = view([artifact.name, "maintainers", "dist-tags"]);
@@ -31,6 +33,8 @@ function inspectPackage(artifact, view, owner, nextMajor) {
       `Unexpected ownership: ${artifact.name}`,
     );
   const existing = view([`${artifact.name}@${artifact.version}`, "dist"]);
+  if (artifact.version === baseline.version)
+    assert(existing, "Published baseline retry requires existing bytes");
   if (existing)
     assert.equal(
       existing.integrity,
@@ -64,16 +68,19 @@ export function registryPreflight(artifacts, view, owner) {
     "@propio-ai/agent",
     "version",
     "gitHead",
+    "propioSourceRevision",
     "dist-tags",
     "maintainers",
   ]);
+  if (baseline)
+    baseline.gitHead = baseline.propioSourceRevision ?? baseline.gitHead;
   assert(
     baseline?.version && /^[a-f0-9]{40}$/.test(baseline.gitHead),
     "Missing npm CLI baseline",
   );
   const nextMajor = Number(baseline.version.split(".")[0]) + 1;
   const packages = artifacts.map((artifact) =>
-    inspectPackage(artifact, view, owner, nextMajor),
+    inspectPackage(artifact, view, owner, nextMajor, baseline),
   );
   return { baseline, nextMajor, owner, packages };
 }
@@ -87,4 +94,42 @@ export function npmTagAdapter(npm, tags) {
     if (version === null && !(tag in (await tags(name)))) return;
     return npm(tagArguments(name, tag, version));
   };
+}
+
+export function assertBaselineTag(baseline, git) {
+  assert.equal(
+    git(["rev-parse", `v${baseline.version}^{commit}`]).trim(),
+    baseline.gitHead,
+    "Registry baseline tag mismatch",
+  );
+}
+
+export function recordReleaseTag(version, revision, git) {
+  assert(/^[a-f0-9]{40}$/.test(revision));
+  assert(/^\d+\.\d+\.\d+$/.test(version));
+  const tag = `v${version}`;
+  const existing = git(["tag", "--list", tag]).trim();
+  if (existing) {
+    assertBaselineTag({ version, gitHead: revision }, git);
+    assert.equal(
+      git(["cat-file", "-t", tag]).trim(),
+      "tag",
+      "Annotated release tag required",
+    );
+  } else {
+    git([
+      "-c",
+      "user.name=github-actions[bot]",
+      "-c",
+      "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+      "tag",
+      "-a",
+      tag,
+      revision,
+      "-m",
+      `Release ${version}`,
+    ]);
+  }
+  git(["push", "origin", `refs/tags/${tag}:refs/tags/${tag}`]);
+  return tag;
 }

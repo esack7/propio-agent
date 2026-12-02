@@ -8,6 +8,7 @@ import { publishCandidates, promoteCandidates } from "./release-operations.mjs";
 
 import {
   assertRepository,
+  recordReleaseTag,
   registryPreflight,
   npmTagAdapter,
 } from "./release-preflight.mjs";
@@ -57,18 +58,18 @@ for (const artifact of artifacts) {
     `sha512-${createHash("sha512").update(bytes).digest("base64")}`,
     artifact.integrity,
   );
-  assertRepository(
-    JSON.parse(
-      execFileSync(
-        "tar",
-        [
-          "-xOf",
-          path.join(directory, artifact.filename),
-          "package/package.json",
-        ],
-        { encoding: "utf8" },
-      ),
+  const packedManifest = JSON.parse(
+    execFileSync(
+      "tar",
+      ["-xOf", path.join(directory, artifact.filename), "package/package.json"],
+      { encoding: "utf8" },
     ),
+  );
+  assertRepository(packedManifest);
+  assert.equal(
+    packedManifest.propioSourceRevision,
+    manifest.sourceRevision,
+    "Packed source revision mismatch",
   );
 }
 const preflight = registryPreflight(
@@ -181,6 +182,16 @@ try {
     previousTags,
   );
   receipt.status = "promoted";
+  persist();
+  const cli = artifacts.find(
+    (artifact) => artifact.name === "@propio-ai/agent",
+  );
+  receipt.releaseTag = recordReleaseTag(
+    cli.version,
+    manifest.sourceRevision,
+    (args) => execFileSync("git", args, { encoding: "utf8" }),
+  );
+  receipt.status = "tagged";
 } catch (error) {
   receipt.status = "failed";
   receipt.error = String(error);
