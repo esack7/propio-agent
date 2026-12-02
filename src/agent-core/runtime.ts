@@ -291,7 +291,7 @@ export class AgentRuntime {
           skillInvocationId: input.skillInvocationId,
         },
       });
-      const recorder =
+      const recorder: AgentTraceRecorder =
         parent.fork?.(identity) ??
         ({
           identity,
