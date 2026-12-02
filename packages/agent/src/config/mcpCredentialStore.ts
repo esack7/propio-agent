@@ -106,7 +106,7 @@ export class FileMcpCredentialStore implements McpCredentialStore {
     );
   }
   // Called through McpCredentialStore by the remote MCP package's OAuth flow.
-  // fallow-ignore-next-line unused-class-members
+  // fallow-ignore-next-line unused-class-member
   async withLock<T>(
     key: McpCredentialKey,
     operation: () => Promise<T>,
