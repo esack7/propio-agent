@@ -24,6 +24,12 @@ async function waitFor(predicate) {
   }
 }
 
+async function readRpcMessage(request) {
+  let body = "";
+  for await (const chunk of request) body += chunk;
+  return JSON.parse(body);
+}
+
 function sendRpcResponse(response, message, handler) {
   const payload = handler
     ? { result: handler() }
@@ -101,9 +107,7 @@ function createContractServer() {
   const server = createServer(async (request, response) => {
     const session = request.headers["mcp-session-id"];
     if (handleSessionRequest(request, response, session, sessions)) return;
-    let body = "";
-    for await (const chunk of request) body += chunk;
-    const message = JSON.parse(body);
+    const message = await readRpcMessage(request);
     if (message.id === undefined) {
       response.writeHead(202).end();
       return;
