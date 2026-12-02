@@ -2,6 +2,8 @@
 export { AgentRuntime } from "./runtime.js";
 export type {
   AgentRuntimeOptions,
+  ChildRunInput,
+  ChildRunResult,
   AgentContextStore,
   AgentExecutionPolicy,
   AgentToolExecutor,

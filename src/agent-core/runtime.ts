@@ -1,3 +1,5 @@
+import { ConversationManager } from "../context/index.js";
+import type { ChildRunInput, ChildRunResult } from "./types.js";
 import { observeToolOutput } from "./toolOutput.js";
 import type { ToolExecutionContext } from "../tools/core.js";
 import {
@@ -162,6 +164,103 @@ export class AgentRuntime {
   private interruptedToolCallIds: string[] = [];
   private cancellationReason: unknown;
   private running = false;
+  private isChild = false;
+  private childRunning = false;
+  private childCompletion?: Promise<void>;
+  private turnSignal?: AbortSignal;
+  private turnIterationLimit?: number;
+
+  /** Shared boundary for tasks and forked skills. No child transcript escapes. */
+  async runChild(input: ChildRunInput): Promise<ChildRunResult> {
+    if (this.isChild) throw new Error("Nested delegation is unavailable");
+    if (this.childRunning) throw new Error("A child is already running");
+    if (!input.text.trim()) throw new Error("A child instruction is required");
+    const limit = input.resultLimitBytes ?? 50 * 1024;
+    if (!Number.isSafeInteger(limit) || limit < 32)
+      throw new Error("Child result budget must be at least 32 bytes");
+    const signals = [this.turnSignal, input.signal].filter(
+      (signal): signal is AbortSignal => signal !== undefined,
+    );
+    const signal = AbortSignal.any(signals);
+    const runId = randomUUID();
+    const envelope = (
+      status: ChildRunResult["status"],
+      text: string,
+    ): ChildRunResult => {
+      const bytes = Buffer.from(text);
+      const truncated = bytes.length > limit;
+      const marker = "\n[result truncated]";
+      const bounded = truncated
+        ? new TextDecoder("utf-8", { fatal: false })
+            .decode(bytes.subarray(0, limit - Buffer.byteLength(marker)))
+            .replace(/\ufffd$/, "") + marker
+        : text;
+      return { runId, status, text: bounded, truncated };
+    };
+    if (signal.aborted) return envelope("cancelled", "Child run cancelled.");
+    this.childRunning = true;
+    let release!: () => void;
+    this.childCompletion = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let exhausted = false;
+    try {
+      // The factory receives the child only after the nesting guard is installed.
+      let tools: AgentToolExecutor;
+      const child = new AgentRuntime({
+        provider: this.provider,
+        model: this.model,
+        context: new ConversationManager(),
+        systemPrompt: input.instructions ?? "",
+        policy: {
+          ...this.dependencies.policy,
+          maxIterations:
+            this.turnIterationLimit ?? this.runtimeConfig.maxIterations,
+          useNoProgressDetector: false,
+        },
+        tools: {
+          getEnabledSchemas: () => tools.getEnabledSchemas(),
+          executeWithStatus: (...args) => tools.executeWithStatus(...args),
+          get validateArguments() {
+            return tools.validateArguments?.bind(tools);
+          },
+          get managesExecutionAdmission() {
+            return tools.managesExecutionAdmission;
+          },
+          getToolMetadata: (name) => tools.getToolMetadata?.(name),
+        },
+        integrations: input.integrations,
+        onDiagnosticEvent: (event) => {
+          if (event.type === "max_iterations_reached") exhausted = true;
+        },
+      });
+      child.isChild = true;
+      tools = input.tools(child);
+      const text = await child.streamChat({ text: input.text }, () => {}, {
+        abortSignal: signal,
+      });
+      return exhausted
+        ? envelope(
+            "limit_reached",
+            "Child reached its iteration limit before a final answer.",
+          )
+        : envelope("success", text);
+    } catch {
+      return signal.aborted
+        ? envelope("cancelled", "Child run cancelled.")
+        : exhausted
+          ? envelope(
+              "limit_reached",
+              "Child reached its iteration limit before a final answer.",
+            )
+          : envelope("failed", "Child run failed.");
+    } finally {
+      this.childRunning = false;
+      release();
+      this.childCompletion = undefined;
+    }
+  }
+
   private currentTurnOperationId: string | undefined;
   private currentTurnId: string | undefined;
   private currentPromptRevisionId: string | undefined;
@@ -417,6 +516,8 @@ export class AgentRuntime {
     if (this.running) throw new Error("An agent turn is already running");
     this.throwIfAbortCancelled(options?.abortSignal);
     this.running = true;
+    this.turnSignal = options?.abortSignal;
+    this.turnIterationLimit = options?.maxIterations;
     this.turnStarted = false;
     this.turnPhase = undefined;
     this.interruptedToolCallIds = [];
@@ -446,7 +547,10 @@ export class AgentRuntime {
       }
       throw error;
     } finally {
+      await this.childCompletion;
       this.running = false;
+      this.turnSignal = undefined;
+      this.turnIterationLimit = undefined;
       this.currentTurnOperationId = undefined;
       this.currentTurnId = undefined;
       this.currentPromptRevisionId = undefined;

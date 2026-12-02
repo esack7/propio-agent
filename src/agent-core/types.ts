@@ -206,3 +206,23 @@ export interface AgentRuntimeOptions {
   /** Optional caller-owned trace recorder. The runtime performs no storage discovery. */
   readonly trace?: AgentTraceRecorder;
 }
+
+/** Host-owned child tools and approved instructions; parent adapters are never copied. */
+export interface ChildRunInput {
+  readonly text: string;
+  readonly instructions?: string;
+  readonly tools: (
+    child: import("./runtime.js").AgentRuntime,
+  ) => AgentToolExecutor;
+  readonly integrations?: AgentIntegrations;
+  readonly signal?: AbortSignal;
+  /** Uses the ordinary tool-result inline budget by default (50 KiB). */
+  readonly resultLimitBytes?: number;
+}
+
+export interface ChildRunResult {
+  readonly runId: string;
+  readonly status: "success" | "limit_reached" | "cancelled" | "failed";
+  readonly text: string;
+  readonly truncated: boolean;
+}
