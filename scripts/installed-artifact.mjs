@@ -57,17 +57,21 @@ function scanArtifacts(directory, artifacts, visited) {
   }
 }
 
-function isProductionArtifact(location, entry) {
-  if (!location.startsWith("node_modules/") || entry.link) return false;
+function isIncompatibleOptional(entry) {
   // Locks retain platform-specific optionals that npm intentionally does not
   // install on this host. Compatible optionals must still be present: do not
   // hide failed native installs by exempting every optional dependency.
-  if (
-    entry.optional &&
-    (!matchesPlatform(entry.os, process.platform) ||
-      !matchesPlatform(entry.cpu, process.arch))
-  )
-    return false;
+  if (!entry.optional) return false;
+  return ![
+    matchesPlatform(entry.os, process.platform),
+    matchesPlatform(entry.cpu, process.arch),
+  ].every(Boolean);
+}
+
+function isProductionArtifact(location, entry) {
+  if (!location.startsWith("node_modules/")) return false;
+  if (entry.link) return false;
+  if (isIncompatibleOptional(entry)) return false;
   // npm can retain empty scope containers in the linked lock layout.
   return !(
     Object.keys(entry).length === 0 && /node_modules\/@[^/]+$/.test(location)
@@ -79,9 +83,8 @@ function matchesPlatform(constraints, value) {
   const values = Array.isArray(constraints) ? constraints : [constraints];
   if (values.includes(`!${value}`)) return false;
   const allowed = values.filter((candidate) => !candidate.startsWith("!"));
-  return (
-    allowed.length === 0 || allowed.includes(value) || allowed.includes("any")
-  );
+  if (allowed.length === 0) return true;
+  return [value, "any"].some((candidate) => allowed.includes(candidate));
 }
 
 function verifyPhysicalArtifacts(physical, lock) {
