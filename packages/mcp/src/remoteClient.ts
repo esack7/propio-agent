@@ -36,7 +36,6 @@ export class RemoteClient extends Protocol<
     super({ enforceStrictCapabilities: true });
   }
   // Dispatched through the shared Client union by the manager/resource/prompt adapters.
-  // fallow-ignore-next-line unused-class-member
   async connect(transport: Transport, options?: RequestOptions): Promise<void> {
     await super.connect(transport);
     try {
@@ -64,12 +63,10 @@ export class RemoteClient extends Protocol<
     }
   }
   // Dispatched through the shared Client union by the manager/resource/prompt adapters.
-  // fallow-ignore-next-line unused-class-member
   getServerCapabilities() {
     return this.capabilities;
   }
   // Dispatched through the shared Client union by the manager/resource/prompt adapters.
-  // fallow-ignore-next-line unused-class-member
   getInstructions() {
     return this.instructions;
   }
@@ -102,7 +99,6 @@ export class RemoteClient extends Protocol<
     throw new Error("MCP tasks are unsupported");
   }
   // Dispatched through the shared Client union by the manager/resource/prompt adapters.
-  // fallow-ignore-next-line unused-class-member
   callTool(
     params: CallToolRequest["params"],
     _schema?: undefined,
@@ -115,7 +111,6 @@ export class RemoteClient extends Protocol<
     );
   }
   // Dispatched through the shared Client union by the manager/resource/prompt adapters.
-  // fallow-ignore-next-line unused-class-member
   listPrompts(params?: PaginatedRequest["params"], options?: RequestOptions) {
     return this.request(
       { method: "prompts/list", params },
@@ -124,7 +119,6 @@ export class RemoteClient extends Protocol<
     );
   }
   // Dispatched through the shared Client union by the manager/resource/prompt adapters.
-  // fallow-ignore-next-line unused-class-member
   getPrompt(params: GetPromptRequest["params"], options?: RequestOptions) {
     return this.request(
       { method: "prompts/get", params },
@@ -133,7 +127,6 @@ export class RemoteClient extends Protocol<
     );
   }
   // Dispatched through the shared Client union by the manager/resource/prompt adapters.
-  // fallow-ignore-next-line unused-class-member
   listResources(params?: PaginatedRequest["params"], options?: RequestOptions) {
     return this.request(
       { method: "resources/list", params },
@@ -142,7 +135,6 @@ export class RemoteClient extends Protocol<
     );
   }
   // Dispatched through the shared Client union by the manager/resource/prompt adapters.
-  // fallow-ignore-next-line unused-class-member
   listResourceTemplates(
     params?: PaginatedRequest["params"],
     options?: RequestOptions,
@@ -154,7 +146,6 @@ export class RemoteClient extends Protocol<
     );
   }
   // Dispatched through the shared Client union by the manager/resource/prompt adapters.
-  // fallow-ignore-next-line unused-class-member
   readResource(
     params: ReadResourceRequest["params"],
     options?: RequestOptions,
