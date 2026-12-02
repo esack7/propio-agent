@@ -13,6 +13,12 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+if (process.argv[2] === "consumer-install") {
+  assert.equal(process.argv.length, 4, "Expected slice and criterion");
+  await import("./verify-consumer-install.mjs");
+  process.exit(0);
+}
+
 if (
   JSON.stringify(process.argv.slice(2)) ===
   JSON.stringify(["runtime-package", "runtime"])

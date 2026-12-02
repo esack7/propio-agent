@@ -52,3 +52,7 @@ Fallow excludes this vendored `protocol/` closure from source analysis. Its
 runtime dependencies (`eventsource-parser`, `pkce-challenge`, `zod` and
 `zod-to-json-schema`) are therefore explicitly excluded from unused-dependency
 reporting in the root configuration; they must remain declared for packed installs.
+
+Compatibility module entries remain supported throughout 2.x and at least twelve
+months after the first 2.0.0 publication. Removal requires a subsequent major,
+deprecation notice and documented replacement; see the repository migration guide.

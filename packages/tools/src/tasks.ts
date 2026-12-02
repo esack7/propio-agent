@@ -1,4 +1,4 @@
-import type { ChatTool } from "@propio-ai/providers";
+import type { ChatTool } from "./schema.js";
 import type { PresentedTool } from "./interface.js";
 import { SessionTaskList, TASK_STATUSES, type TaskStatus } from "./taskList.js";
 

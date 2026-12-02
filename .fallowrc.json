@@ -26,11 +26,15 @@
     "packages/agent/src/agent-core/childBoundary.ts",
     "packages/agent/src/agent-core/commands.ts",
     "packages/agent/src/agent-core/protocolJson.ts",
-    "bin/stage-sandbox.cjs"
+    "bin/stage-sandbox.cjs",
+    "scripts/fixtures/contract-parity.mts",
+    "scripts/fixtures/server-consumer.mjs",
+    "scripts/fixtures/runtime-construction.mjs",
+    "scripts/fixtures/leaf-consumer.mjs",
+    "scripts/fixtures/tools-construction.mjs"
   ],
   "ignorePatterns": ["packages/mcp/protocol/**"],
   "ignoreDependencies": [
-    "@propio-ai/mcp-remote-candidate",
     "eventsource-parser",
     "pkce-challenge",
     "zod-to-json-schema",

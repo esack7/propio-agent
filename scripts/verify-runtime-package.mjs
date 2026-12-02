@@ -10,7 +10,6 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const runtimeManifest = JSON.parse(
   readFileSync(path.join(root, "packages/agent-core/package.json"), "utf8"),
@@ -39,8 +38,14 @@ try {
     "--no-audit",
     "--no-fund",
     "npm@10.9.9",
+    "jest@30.4.2",
+    "@jest/globals@30.4.1",
+    "typescript@6.0.3",
   ]);
   assert.equal(run(process.execPath, [npm, "--version"]).trim(), "10.9.9");
+  const { default: ts } = await import(
+    path.join(temporary, "tooling/node_modules/typescript/lib/typescript.js")
+  );
   run(process.execPath, [npm, "run", "build"]);
   const artifacts = ["policy", "context", "trace", "tools", "agent-core"].map(
     (name) =>
@@ -122,13 +127,13 @@ try {
     }
     writeFileSync(
       path.join(consumer, "jest.config.cjs"),
-      `module.exports = ${JSON.stringify({ rootDir: consumer, testEnvironment: "node", transform: {}, testMatch: ["**/*.test.mjs"], moduleNameMapper: { "^@jest/globals$": path.join(root, "node_modules/@jest/globals/build/index.js") } })};`,
+      `module.exports = ${JSON.stringify({ rootDir: consumer, testEnvironment: "node", transform: {}, testMatch: ["**/*.test.mjs"], moduleNameMapper: { "^@jest/globals$": path.join(temporary, "tooling/node_modules/@jest/globals/build/index.js") } })};`,
     );
     execFileSync(
       process.execPath,
       [
         "--experimental-vm-modules",
-        path.join(root, "node_modules/jest/bin/jest.js"),
+        path.join(temporary, "tooling/node_modules/jest/bin/jest.js"),
         "--config",
         path.join(consumer, "jest.config.cjs"),
         "--runInBand",

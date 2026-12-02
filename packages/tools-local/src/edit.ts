@@ -1,4 +1,4 @@
-import type { ToolMetadata } from "@propio-ai/policy/capabilities";
+import type { ToolMetadata } from "@propio-ai/tools";
 import type { PathToolOptions } from "./localOptions.js";
 import type { ToolExecutionContext } from "@propio-ai/tools/execution";
 import type { ToolExecutionResult } from "@propio-ai/tools/types";
@@ -11,7 +11,7 @@ import {
   finishFileChange,
   previewFileChange,
 } from "./fileChangeDisplay.js";
-import { ChatTool } from "@propio-ai/providers";
+import { ChatTool } from "@propio-ai/tools";
 import {
   getPathToolInvocationLabel,
   throwFileOperationError,

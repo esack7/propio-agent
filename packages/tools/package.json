@@ -89,9 +89,7 @@
     }
   },
   "dependencies": {
-    "@propio-ai/providers": "0.9.0",
     "@propio-ai/policy": "2.0.0",
-    "@propio-ai/context": "2.0.0",
     "ajv": "8.20.0"
   },
   "scripts": {

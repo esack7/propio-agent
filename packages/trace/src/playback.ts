@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ChatStreamEvent } from "@propio-ai/providers";
+import type { ChatStreamEvent } from "./providerContracts.js";
 import { inspectTraceExport } from "./inspection.js";
 import { readTraceJournal } from "./journal.js";
 import type { TraceMaterialReference } from "./types.js";
