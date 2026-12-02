@@ -1,4 +1,4 @@
-import * as fs from "node:fs";
+import { productionImports } from "../../__tests__/fixtures/importBoundary.js";
 import * as path from "node:path";
 import { jest } from "@jest/globals";
 import {
@@ -27,13 +27,11 @@ import { legacySessionFixture } from "./fixtures/legacySessions.js";
 
 describe("reusable context boundary", () => {
   it("keeps every production context module independent of application skill records", () => {
-    const root = path.resolve("src/context");
-    for (const name of fs
-      .readdirSync(root)
-      .filter((name) => name.endsWith(".ts"))) {
-      const source = fs.readFileSync(path.join(root, name), "utf8");
-      expect(source).not.toMatch(/from\s+["'][^"']*(?:skills|application)\//);
-    }
+    expect(productionImports(path.resolve("src/context"))).not.toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/(?:^|\/)(?:skills|application)(?:\/|$)/),
+      ]),
+    );
   });
   it("serializes omitted pinned memory from JavaScript consumers as an empty list", () => {
     const state = {

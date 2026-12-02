@@ -2511,3 +2511,62 @@ that catalog through its inherited scope and owns a fresh selection state for ea
 child. Parent and sibling selections do not carry over. Without that catalog
 contract, child MCP discovery and calls are unavailable. Catalog access and schema
 selection grant no execution approval; calls still pass through inherited policy.
+
+### Authoring tasks and forked skills
+
+The model-facing `task` tool accepts `{"instruction":"Review the parser tests"}`.
+It delegates one instruction to a foreground child and waits for
+`{ runId, status, text, truncated }`. Status is `success`, `limit_reached`,
+`cancelled`, or `failed`. Conversation task-list tools remain separate.
+
+A forked skill is an ordinary skill directory containing `SKILL.md`:
+
+```markdown
+---
+name: review-tests
+description: Review the requested tests
+context: fork
+allowed-tools: [read, grep, find]
+---
+
+Review $ARGUMENTS and report concrete findings.
+```
+
+Invoke it with `/skill review-tests src/parser.ts` or the model's `skill` tool.
+`user-invocable: false` blocks slash invocation; `disable-model-invocation: true`
+blocks model invocation. Named `agent` profiles are unsupported. Model and effort
+metadata are diagnostic requests and do not switch the child provider.
+An inline skill omits `context: fork`; its exact-name `allowed-tools` restriction
+narrows its conversation immediately in every mode. Omission adds no restriction;
+a fresh `allowed-tools: []` permits zero tools. Historical active empty lists
+remain unrestricted through save and recovery.
+
+Children receive the delegated input and approved workspace instructions in a fresh
+conversation. Parent history, memory, guidance, inline skill text, task lists and
+MCP selections are private. Only the bounded result envelope returns. Each child
+has the enclosing turn's iteration limit and a fresh counter; delegation uses one
+parent round. One foreground child is allowed at a time; nested delegation is
+rejected. Permitted workspace effects persist. Cancellation and recovery never
+replay interrupted work, including effects whose completion is unknown.
+
+Headless hosts call `AgentRuntime.runChild` with `text`, approved `instructions`,
+a fresh `tools(child)` executor and optional narrowing `resolveToolScope`.
+The parent tool scope and authorization remain ceilings: selection, delegation
+approval and operator answers grant no child tool approval. Supply argument-level
+policy through the parent's `integrations.authorizeTool`; without an approval
+responder, calls needing approval must remain denied. Hosts own workspace isolation,
+provider selection, tracing and durable recovery. Pass an initiating `operationId`
+and a fork-capable trace recorder to join child and parent exports. Standard trace
+capture omits instruction and result bodies. A separate child `questionChannel`
+is required for operator questions; managed shell jobs are unavailable to children.
+Deferred MCP hosts also supply the executor's current catalog and schema budget.
+
+Invocation records, their cloning and persistence belong to the application
+adapter, not the public skills API. The unused registry `recordInvocation` method
+and application-record type re-export have been removed; consumers should keep
+execution history in their own session store. Loading and materializing public
+skills never executes them or grants permissions.
+
+Credential-free integrated acceptance lives in
+`src/__tests__/subagentsWorkflow.test.ts`; it packs a disposable build, installs a
+consumer and drives the compiled CLI against a local scripted provider.

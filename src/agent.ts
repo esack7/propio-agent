@@ -1,3 +1,4 @@
+import type { InvokedSkillRecord } from "./application/invocationState.js";
 import { createTaskTools } from "./tools/tasks.js";
 import { DeferredMcpSchemas, MCP_DISCOVERY } from "./mcp/deferredSchemas.js";
 import { createProtocolEvent } from "./agent-core/protocol.js";
@@ -151,7 +152,6 @@ import type {
 import { SkillTool } from "./tools/skill.js";
 import { loadLocalSkills } from "./skills/loader.js";
 import type {
-  InvokedSkillRecord,
   Skill,
   SkillLoadDiagnostic,
   SkillInvocationOptions,

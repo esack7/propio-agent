@@ -1,7 +1,6 @@
 import * as path from "path";
 import { minimatch } from "minimatch";
 import type {
-  InvokedSkillRecord,
   Skill,
   SkillRegistryContext,
   SkillInvocation,
@@ -11,7 +10,6 @@ import type {
 import {
   cloneSkill,
   createSkillDiagnostic as createDiagnostic,
-  cloneInvokedSkillRecord,
   createMissingSkillError,
 } from "./shared.js";
 
@@ -196,7 +194,6 @@ export class SkillRegistry {
   private activeSkillNames: Set<string>;
   private activeSkillsByName: Map<string, Skill>;
   private touchedPaths: string[] = [];
-  private invokedSkills: InvokedSkillRecord[] = [];
 
   private constructor(
     private readonly context: SkillRegistryContext,
@@ -391,11 +388,6 @@ export class SkillRegistry {
     this.touchedPaths.push(...touched);
     const activated = this.recomputeActivationState();
     return activated.map((skill) => cloneSkill(skill));
-  }
-
-  // fallow-ignore-next-line unused-class-member
-  recordInvocation(record: InvokedSkillRecord): void {
-    this.invokedSkills.push(cloneInvokedSkillRecord(record));
   }
 
   // fallow-ignore-next-line unused-class-member

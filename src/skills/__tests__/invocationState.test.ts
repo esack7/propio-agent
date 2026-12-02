@@ -10,6 +10,7 @@ import {
 import { legacySessionFixture } from "../../context/__tests__/fixtures/legacySessions.js";
 import { resolveEffectiveToolAllowlist } from "../../modes/policies.js";
 import {
+  appendRecoveryJournal,
   readRecoveryJournal,
   writeRecoveryJournalBase,
 } from "../../sessions/recoveryJournal.js";
@@ -138,3 +139,56 @@ describe("application invocation state", () => {
     },
   );
 });
+
+it.each([3, 4])(
+  "retains the independent historical ID for v%i empty optional fields and unknown keys",
+  (version) => {
+    const fixture = legacySessionFixture(version);
+    const legacy = {
+      ...fixture.context.invokedSkills![0],
+      arguments: "",
+      unknownRecordField: "ignored",
+      scope: {
+        ...fixture.context.invokedSkills![0].scope,
+        allowedTools: [],
+        model: "",
+        effort: "",
+        appliedModel: "",
+        unknownScopeField: "ignored",
+      },
+    };
+    const sessionId = "11111111-1111-4111-8111-111111111111";
+    const metadata = { ...fixture.metadata, sessionId };
+    const input = {
+      ...fixture,
+      version: 4,
+      metadata,
+      context: { ...fixture.context, invokedSkills: [legacy] },
+    };
+    const expected =
+      "sha256:1e6a8a0bd09b98341202fed4c201cad5cc3d3a4adeae549a1069a4f29e689117";
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "legacy-delta-"));
+    try {
+      const direct = restoreConversationState(
+        parseSession(JSON.stringify({ ...input, version })),
+      );
+      expect(direct.invokedSkills![0].invocationId).toBe(expected);
+      const position = writeRecoveryJournalBase(dir, JSON.stringify(input));
+      // Older journals stored the unversioned records in deltas as well as baselines.
+      appendRecoveryJournal(dir, sessionId, position, metadata, [], [
+        legacy,
+      ] as unknown as NonNullable<typeof direct.invokedSkills>);
+      const restored = restoreConversationState(
+        parseSession(readRecoveryJournal(dir, sessionId)!.json),
+      );
+      expect(restored.invokedSkills![0].invocationId).toBe(expected);
+      expect(restored.invokedSkills![0].scope.allowedTools).toBeUndefined();
+      const second = restoreConversationState(
+        parseSession(serializeSession(restored, metadata)),
+      );
+      expect(second.invokedSkills).toEqual(restored.invokedSkills);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

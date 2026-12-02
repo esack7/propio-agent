@@ -95,34 +95,3 @@ export function resolveEffectiveToolAllowlist(
   const skillTools = resolveExecuteAllowlist(input.skillScopes, enabledSurface);
   return skillTools ? intersectSets(modeTools, skillTools) : modeTools;
 }
-
-/**
- * Forward-compatibility hook for subagent tool inheritance when the task tool lands.
- */
-// fallow-ignore-next-line unused-export
-export function getSubagentToolAllowlist(
-  parentMode: AgentMode,
-  profileAllowedTools: ReadonlySet<string>,
-  parentPlanState?: {
-    readonly planFilePath?: string;
-    readonly planSaveApproved?: boolean;
-  },
-): ReadonlySet<string> {
-  if (parentMode === "execute") {
-    return profileAllowedTools;
-  }
-
-  const parentBaseline =
-    parentMode === "plan"
-      ? resolvePlanBaseline({
-          mode: "plan",
-          skillScopes: [],
-          enabledBuiltinNames: [],
-          connectedMcpToolNames: [],
-          planFilePath: parentPlanState?.planFilePath,
-          planSaveApproved: parentPlanState?.planSaveApproved,
-        })
-      : DISCOVER_MODE_TOOLS;
-  const baseline = new Set<string>(parentBaseline);
-  return intersectSets(profileAllowedTools, baseline);
-}

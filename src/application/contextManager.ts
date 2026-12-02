@@ -5,7 +5,7 @@ import {
 } from "../context/conversationManager.js";
 import type { ConversationState } from "./types.js";
 import type { InvokedSkillRecord } from "./invocationState.js";
-import { cloneInvokedSkillRecord } from "../skills/shared.js";
+import { cloneInvokedSkillRecord } from "./invocationState.js";
 import { renderInvokedSkillBlock } from "./invokedSkillRenderer.js";
 import {
   isSyntheticMentionAssistantMessage,

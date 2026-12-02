@@ -11,7 +11,7 @@ import {
 import type { ConversationRecoveryChange } from "../context/conversationManager.js";
 import type { SessionMetadata } from "../application/persistence.js";
 import { parseSession } from "../application/persistence.js";
-import type { InvokedSkillRecord } from "../skills/types.js";
+import type { InvokedSkillRecord } from "../application/invocationState.js";
 import { isSafeSessionId } from "./sessionId.js";
 
 export interface RecoveryJournalPosition {
