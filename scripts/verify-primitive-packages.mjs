@@ -1,3 +1,4 @@
+import { createConsumerFixture } from "./consumer-fixture.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
@@ -126,12 +127,7 @@ try {
     );
     return path.join(temporary, artifact.filename);
   });
-  const consumer = path.join(temporary, "consumer");
-  mkdirSync(consumer);
-  writeFileSync(
-    path.join(consumer, "package.json"),
-    JSON.stringify({ private: true, type: "module" }),
-  );
+  const consumer = createConsumerFixture(temporary);
   run(
     [
       "install",

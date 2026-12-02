@@ -229,14 +229,12 @@ export class SkillRegistry {
     return this.skills.map((skill) => cloneSkill(skill));
   }
 
-  // fallow-ignore-next-line unused-class-member
   listUserInvocable(): ReadonlyArray<Skill> {
     return Array.from(this.activeSkillsByName.values())
       .filter((skill) => skill.userInvocable !== false)
       .map((skill) => cloneSkill(skill));
   }
 
-  // fallow-ignore-next-line unused-class-member
   listModelInvocable(): ReadonlyArray<Skill> {
     return Array.from(this.activeSkillsByName.values())
       .filter((skill) => skill.disableModelInvocation !== true)
@@ -334,7 +332,6 @@ export class SkillRegistry {
     return { content: substituted, consumedPlaceholder };
   }
 
-  // fallow-ignore-next-line unused-class-member
   materialize(
     name: string,
     invocation?: SkillInvocation,
@@ -369,7 +366,6 @@ export class SkillRegistry {
     return sections.join("\n");
   }
 
-  // fallow-ignore-next-line unused-class-member
   recordFileTouch(paths: readonly string[]): ReadonlyArray<Skill> {
     const cwd = path.resolve(this.context.cwd);
     const touched = paths
@@ -390,7 +386,6 @@ export class SkillRegistry {
     return activated.map((skill) => cloneSkill(skill));
   }
 
-  // fallow-ignore-next-line unused-class-member
   refresh(): SkillLoadDiagnostic[] {
     const result = this.reloadSkills();
     this.skills = result.skills.map((skill) => cloneSkill(skill));
@@ -399,7 +394,6 @@ export class SkillRegistry {
     return this.diagnostics.slice();
   }
 
-  // fallow-ignore-next-line unused-class-member
   getDiagnostics(): ReadonlyArray<SkillLoadDiagnostic> {
     return this.diagnostics.slice();
   }

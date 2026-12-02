@@ -1,8 +1,8 @@
+import { createConsumerFixture } from "./consumer-fixture.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   mkdtempSync,
-  mkdirSync,
   readFileSync,
   writeFileSync,
   rmSync,
@@ -40,21 +40,20 @@ function run(command, args, cwd = root) {
     stdio: "pipe",
   });
 }
+function assertPackageDependencies(name, dependencies) {
+  const allowed = new Set(["@propio-ai/providers"]);
+  if (name === "context") allowed.add("@propio-ai/trace");
+  for (const dependency of Object.keys(dependencies)) {
+    if (dependency.startsWith("@propio-ai/")) assert(allowed.has(dependency));
+  }
+}
 try {
   run("npm", ["run", "build"]);
   const artifacts = names.map((name) => {
     const manifest = JSON.parse(
       readFileSync(path.join(root, "packages", name, "package.json")),
     );
-    for (const dependency of Object.keys(manifest.dependencies)) {
-      assert(
-        !dependency.startsWith("@propio-ai/") ||
-          [
-            "@propio-ai/providers",
-            ...(name === "context" ? ["@propio-ai/trace"] : []),
-          ].includes(dependency),
-      );
-    }
+    assertPackageDependencies(name, manifest.dependencies);
     for (const file of readdirSync(path.join(root, "packages", name, "src"))) {
       const source = readFileSync(
         path.join(root, "packages", name, "src", file),
@@ -77,12 +76,7 @@ try {
     );
     return packed;
   });
-  const consumer = path.join(temporary, "consumer");
-  mkdirSync(consumer);
-  writeFileSync(
-    path.join(consumer, "package.json"),
-    JSON.stringify({ private: true, type: "module" }),
-  );
+  const consumer = createConsumerFixture(temporary);
   run(
     "npm",
     [
