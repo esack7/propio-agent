@@ -11,6 +11,7 @@ on:
         options:
           - dry-run
           - publish
+          - bootstrap-provenance
       bundle_run_id:
         description: Optional successful preview run ID; reuse its exact bytes (same current main SHA only).
         required: false
@@ -30,6 +31,7 @@ concurrency:
 
 jobs:
   release:
+    if: inputs.mode != 'bootstrap-provenance'
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -139,3 +141,45 @@ jobs:
           name: workspace-release-receipt-${{ github.sha }}
           path: release-preview/registry-receipt.json
           if-no-files-found: ignore
+
+  bootstrap-provenance:
+    if: inputs.mode == 'bootstrap-provenance' && github.ref == 'refs/heads/codex/primitive-packages-registry-receipt'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.10.0"
+      - run: npm install --global npm@11.21.3
+      - name: Verify original approved build identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          BUNDLE_RUN_ID: ${{ inputs.bundle_run_id }}
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_SHA" = be61edae23de48601fc865a8d3d3b9090f320f01
+          test "$BUNDLE_RUN_ID" = 46869998079
+          gh api repos/esack7/propio-agent/actions/runs/46869998079 | jq -e '.head_sha == "be61edae23de48601fc865a8d3d3b9090f320f01" and .head_branch == "main" and .conclusion == "success" and .event == "workflow_dispatch" and .path == ".github/workflows/release.yml"'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: workspace-release-be61edae23de48601fc865a8d3d3b9090f320f01
+          path: release-preview
+          run-id: 46869998079
+          github-token: ${{ github.token }}
+      - name: Sign provenance for the unchanged approved tarballs
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          NPM_RUNTIME="$(npm root --global)/npm" node scripts/primitive-bootstrap-provenance.mjs release-preview
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: primitive-bootstrap-provenance-${{ github.sha }}
+          path: bootstrap-provenance
+          if-no-files-found: error
