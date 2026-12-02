@@ -154,7 +154,9 @@ class DelegationProvider implements LLMProvider {
 
 function call(name: string, args: Record<string, unknown> = {}): ChatChunk {
   return {
-    delta: "",
+    // Keep this workflow about delegation and task state rather than triggering
+    // the runtime's guard against consecutive empty tool-only responses.
+    delta: `Working on ${name}.`,
     toolCalls: [{ id: `call-${name}`, function: { name, arguments: args } }],
   };
 }
