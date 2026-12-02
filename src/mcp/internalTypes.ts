@@ -1,5 +1,5 @@
 import type { ToolArgumentValidator } from "../tools/argumentValidation.js";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "./remoteClient.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { Tool as McpSdkTool } from "@modelcontextprotocol/sdk/types.js";
 import type {

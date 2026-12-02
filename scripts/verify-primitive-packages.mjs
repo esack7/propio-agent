@@ -11,6 +11,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+if (
+  JSON.stringify(process.argv.slice(2)) ===
+  JSON.stringify(["mcp-feasibility", "mcp-feasibility"])
+) {
+  await import("./verify-mcp-feasibility.mjs");
+  process.exit(0);
+}
+
 assert.deepEqual(
   process.argv.slice(2),
   ["workspace-baseline", "baseline"],

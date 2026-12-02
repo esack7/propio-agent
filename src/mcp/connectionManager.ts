@@ -22,8 +22,7 @@ import {
 import { closeClientBestEffort } from "./cleanup.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { ExplicitStdioTransport } from "./stdioTransport.js";
+import { RemoteClient, type Client } from "./remoteClient.js";
 import { isAbsolute } from "node:path";
 import {
   PromptListChangedNotificationSchema,
@@ -623,10 +622,10 @@ export class McpConnectionManager {
     return adapter;
   }
 
-  private createTransport(
+  private async createTransport(
     name: string,
     config: McpServerConfigEntry,
-  ): Transport {
+  ): Promise<Transport> {
     if (config.transport !== "streamable-http") {
       return this.createStdioTransport(name, config);
     }
@@ -645,10 +644,11 @@ export class McpConnectionManager {
     });
   }
 
-  private createStdioTransport(
+  private async createStdioTransport(
     name: string,
     config: McpStdioConfigEntry,
-  ): Transport {
+  ): Promise<Transport> {
+    const { ExplicitStdioTransport } = await import("./stdioTransport.js");
     return new ExplicitStdioTransport(
       config.command,
       [...(config.args ?? [])],
@@ -662,14 +662,27 @@ export class McpConnectionManager {
     );
   }
 
-  private createConnection(
+  private async createConnection(
     runtime: McpServerRuntime,
     config: McpServerConfigEntry,
     connectionId: number,
-  ): { client: Client; transport: Transport } {
-    const transport = this.createTransport(runtime.name, config);
+  ): Promise<{ client: Client; transport: Transport } | undefined> {
+    const transport = await this.createTransport(runtime.name, config);
 
-    const client = new Client(this.clientIdentity);
+    if (this.closed || runtime.connectionId !== connectionId) {
+      await transport.close();
+      return undefined;
+    }
+    const client: Client =
+      config.transport === "streamable-http"
+        ? new RemoteClient(this.clientIdentity)
+        : new (
+            await import("@modelcontextprotocol/sdk/client/index.js")
+          ).Client(this.clientIdentity);
+    if (this.closed || runtime.connectionId !== connectionId) {
+      await transport.close();
+      return undefined;
+    }
     runtime.client = client;
     runtime.transport = transport;
     client.onerror = (error) => {
@@ -752,6 +765,31 @@ export class McpConnectionManager {
     return runtime.connectionId === connectionId && !this.closed;
   }
 
+  private watchMetadataCatalogs(
+    runtime: McpServerRuntime,
+    client: Client,
+    connectionId: number,
+  ): void {
+    if (client.getServerCapabilities()?.resources?.listChanged) {
+      client.setNotificationHandler(
+        ResourceListChangedNotificationSchema,
+        () => {
+          if (
+            runtime.connectionId === connectionId &&
+            runtime.client === client
+          )
+            runtime.resourceRevision = (runtime.resourceRevision ?? 0) + 1;
+        },
+      );
+    }
+    if (client.getServerCapabilities()?.prompts?.listChanged) {
+      client.setNotificationHandler(PromptListChangedNotificationSchema, () => {
+        if (runtime.connectionId === connectionId && runtime.client === client)
+          runtime.promptRevision = (runtime.promptRevision ?? 0) + 1;
+      });
+    }
+  }
+
   private async connectServer(name: string): Promise<void> {
     await this.clearingCredentials.get(name);
     const runtime = this.getRuntime(name);
@@ -783,12 +821,31 @@ export class McpConnectionManager {
       return;
     runtime.status = "pending";
 
-    const { client, transport } = this.createConnection(
+    const connection = await this.createConnection(
       runtime,
       config,
       connectionId,
     );
+    if (!connection) return;
+    const { client, transport } = connection;
+    await this.startConnection(
+      name,
+      runtime,
+      config,
+      connectionId,
+      client,
+      transport,
+    );
+  }
 
+  private async startConnection(
+    name: string,
+    runtime: McpServerRuntime,
+    config: McpServerConfigEntry,
+    connectionId: number,
+    client: Client,
+    transport: Transport,
+  ): Promise<void> {
     let finishCatalogStartup = () => {};
     const startup = async (): Promise<{
       readonly instructions?: string;
@@ -800,30 +857,7 @@ export class McpConnectionManager {
         throw new Error("MCP connection replaced");
       runtime.client = client;
       runtime.transport = transport;
-      if (client.getServerCapabilities()?.resources?.listChanged) {
-        client.setNotificationHandler(
-          ResourceListChangedNotificationSchema,
-          () => {
-            if (
-              runtime.connectionId === connectionId &&
-              runtime.client === client
-            )
-              runtime.resourceRevision = (runtime.resourceRevision ?? 0) + 1;
-          },
-        );
-      }
-      if (client.getServerCapabilities()?.prompts?.listChanged) {
-        client.setNotificationHandler(
-          PromptListChangedNotificationSchema,
-          () => {
-            if (
-              runtime.connectionId === connectionId &&
-              runtime.client === client
-            )
-              runtime.promptRevision = (runtime.promptRevision ?? 0) + 1;
-          },
-        );
-      }
+      this.watchMetadataCatalogs(runtime, client, connectionId);
       finishCatalogStartup = this.watchCatalog(runtime, client, connectionId);
       const remoteTools = await this.listAllTools(client);
       const tools = this.createManagedTools(name, remoteTools);

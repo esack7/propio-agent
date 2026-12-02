@@ -1,4 +1,8 @@
 {
-  "entry": ["src/__tests__/fixtures/subagents-consumer.mjs"],
-  "ignorePatterns": ["packages/agent/package.json"]
+  "entry": [
+    "src/__tests__/fixtures/subagents-consumer.mjs",
+    "src/mcp/remote.ts"
+  ],
+  "ignorePatterns": ["packages/agent/package.json"],
+  "ignoreDependencies": ["@propio-ai/mcp-remote-candidate"]
 }

@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "./remoteClient.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 
