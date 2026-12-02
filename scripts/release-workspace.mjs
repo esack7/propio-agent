@@ -388,7 +388,12 @@ try {
   const platformMetadata = supplementOptionalPlatforms(
     cliLock,
     temporary,
-    (args, cwd) => execFileSync("npm", args, { cwd, env, encoding: "utf8" }),
+    (args, cwd) =>
+      execFileSync(process.execPath, [npm, ...args], {
+        cwd,
+        env,
+        encoding: "utf8",
+      }),
   );
   installedProductionPaths(consumer, platformMetadata.lock);
   const publicEntries = artifacts.flatMap((artifact) => {
@@ -403,11 +408,18 @@ try {
       )
       .map((entry) => artifact.name + (entry === "." ? "" : entry.slice(1)));
   });
+  // npm installs a published shrinkwrap's closure beneath the CLI. Probe from
+  // that package's scope: transitive primitives need not be hoisted into the
+  // consumer's node_modules for an ordinary CLI installation to be valid.
+  const entryProbe = path.join(
+    consumer,
+    "node_modules/@propio-ai/agent/release-entries.mjs",
+  );
   writeFileSync(
-    path.join(consumer, "entries.mjs"),
+    entryProbe,
     `for (const entry of ${JSON.stringify(publicEntries)}) await import(entry);`,
   );
-  execFileSync(process.execPath, ["entries.mjs"], {
+  execFileSync(process.execPath, [entryProbe], {
     cwd: consumer,
     env,
     stdio: "inherit",
