@@ -126,6 +126,17 @@ try {
       ],
       { cwd: consumer, env, stdio: "inherit" },
     );
+    if (process.env.PRIMITIVE_REQUIRE_PROVENANCE === "1")
+      execFileSync(
+        process.execPath,
+        [
+          npmCli,
+          "audit",
+          "signatures",
+          "--registry=https://registry.npmjs.org",
+        ],
+        { cwd: consumer, env, stdio: "inherit" },
+      );
     const lock = JSON.parse(
       readFileSync(path.join(consumer, "package-lock.json")),
     );
