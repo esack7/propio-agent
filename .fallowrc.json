@@ -1,12 +1,8 @@
 {
-  "entry": [
-    "src/__tests__/fixtures/subagents-consumer.mjs"
-  ],
+  "entry": ["src/__tests__/fixtures/subagents-consumer.mjs"],
   "overrides": [
     {
-      "files": [
-        "packages/agent/package.json"
-      ],
+      "files": ["packages/agent/package.json"],
       "rules": {
         "unused-dependencies": "off",
         "unused-optional-dependencies": "off"
