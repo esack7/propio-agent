@@ -73,6 +73,30 @@ function assertImport(name, specifier, filename, packageRoot) {
     `${filename} crosses package boundary: ${specifier}`,
   );
 }
+function isModuleCall(node) {
+  return (
+    ts.isCallExpression(node) &&
+    (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+  );
+}
+function moduleSpecifier(node, filename) {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+    return node.moduleSpecifier;
+  }
+  if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+    return node.argument.literal;
+  }
+  if (isModuleCall(node)) {
+    const specifier = node.arguments[0];
+    assert(
+      specifier && ts.isStringLiteralLike(specifier),
+      `${filename}: nonliteral module import cannot be checked`,
+    );
+    return specifier;
+  }
+  if (ts.isExternalModuleReference(node)) return node.expression;
+}
 function assertSourceGraph(name, directory, packageRoot) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const filename = path.join(directory, entry.name);
@@ -86,28 +110,7 @@ function assertSourceGraph(name, directory, packageRoot) {
         true,
       );
       function visit(node) {
-        let specifier;
-        if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-          specifier = node.moduleSpecifier;
-        } else if (
-          ts.isImportTypeNode(node) &&
-          ts.isLiteralTypeNode(node.argument)
-        ) {
-          specifier = node.argument.literal;
-        } else if (
-          ts.isCallExpression(node) &&
-          (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-            (ts.isIdentifier(node.expression) &&
-              node.expression.text === "require"))
-        ) {
-          specifier = node.arguments[0];
-          assert(
-            specifier && ts.isStringLiteralLike(specifier),
-            `${filename}: nonliteral module import cannot be checked`,
-          );
-        } else if (ts.isExternalModuleReference(node)) {
-          specifier = node.expression;
-        }
+        const specifier = moduleSpecifier(node, filename);
         if (specifier && ts.isStringLiteralLike(specifier)) {
           assertImport(name, specifier.text, filename, packageRoot);
         }
