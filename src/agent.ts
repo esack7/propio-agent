@@ -148,6 +148,7 @@ import type {
   McpServerSummary,
   McpToolSummary,
 } from "./mcp/types.js";
+import { SkillTool } from "./tools/skill.js";
 import { loadLocalSkills } from "./skills/loader.js";
 import type {
   InvokedSkillRecord,
@@ -694,11 +695,16 @@ export class Agent {
       taskToolInvoker: (instruction, context) => {
         if (!this.delegationRuntime || !this.activeTurn)
           throw new Error("Task delegation is unavailable outside a turn.");
+        let allowed: Set<string> | undefined;
         return this.delegationRuntime.runChild({
           text: instruction,
           signal: context?.signal,
           instructions: [this.baseRules, this.agentsMdContent].join("\n\n"),
-          tools: () => this.createChildTaskTools(),
+          tools: (child) =>
+            this.createChildTaskTools(child, (names) => {
+              allowed = names;
+            }),
+          resolveToolScope: () => ({ allowedTools: allowed }),
         });
       },
       questionChannel: () => this.questionChannel,
@@ -728,17 +734,12 @@ export class Agent {
         maxTimeoutMs: this.runtimeConfig.bashMaxTimeoutMs,
       },
       skillToolInvoker: {
-        invokeSkill: async (
-          name: string,
-          argumentsText: string | undefined,
-          options:
-            | {
-                readonly source?: "model";
-              }
-            | undefined,
-        ) => {
-          await this.invokeSkill(name, argumentsText, options);
-          return `Activated skill ${name}.`;
+        invokeSkill: async (name, argumentsText, options) => {
+          const forked = this.isForkedSkill(name);
+          const result = await this.invokeSkill(name, argumentsText, options);
+          return forked
+            ? result
+            : `Activated skill ${name}${argumentsText ? " with arguments" : ""}.`;
         },
       },
     });
@@ -2312,14 +2313,32 @@ export class Agent {
 
     const source = options?.source ?? "user";
     this.validateSkillForInvocation(skill, source);
+    const invocationRecord = this.materializeSkillInvocation(
+      skill,
+      source,
+      argumentsText,
+    );
 
+    if (skill.context === "fork") {
+      return this.runForkedSkill(skill, invocationRecord, options);
+    }
+    this.contextManager.recordInvokedSkill(invocationRecord);
+    this.recordConfigurationChange("skill_invoked", "skill_scope");
+    return invocationRecord.content;
+  }
+
+  private materializeSkillInvocation(
+    skill: Skill,
+    source: "user" | "model",
+    argumentsText?: string,
+  ): InvokedSkillRecord & { invocationId: string } {
     const requestedModel = skill.model;
     const requestedEffort = skill.effort;
     const appliedModel =
       requestedModel && requestedModel === this.model ? this.model : undefined;
     const materializationWarnings: string[] = [];
 
-    const content = registry.materialize(
+    const content = this.getSkillRegistry().materialize(
       skill.name,
       { arguments: argumentsText },
       {
@@ -2347,7 +2366,7 @@ export class Agent {
       combinedWarnings,
     );
 
-    const invocationRecord: InvokedSkillRecord = {
+    return {
       invocationId: randomUUID(),
       name: skill.name,
       source: skill.source,
@@ -2358,10 +2377,128 @@ export class Agent {
       invokedAt: new Date().toISOString(),
       scope,
     };
+  }
 
-    this.contextManager.recordInvokedSkill(invocationRecord);
-    this.recordConfigurationChange("skill_invoked", "skill_scope");
-    return invocationRecord.content;
+  private async runForkedSkill(
+    skill: Skill,
+    invocation: InvokedSkillRecord & { invocationId: string },
+    options?: SkillInvocationOptions,
+  ): Promise<string> {
+    const userSource = (options?.source ?? "user") === "user";
+    const operationId = userSource ? randomUUID() : undefined;
+    const ownTrace = this.startForkedSkillOperation(
+      operationId,
+      invocation.invocationId,
+    );
+    let outcome = "failed";
+    try {
+      const result = await this.executeForkedSkill(
+        skill,
+        invocation,
+        options?.signal,
+        operationId,
+      );
+      outcome = this.forkedSkillOperationOutcome(result.status);
+      const delivered = JSON.stringify(result);
+      if (userSource)
+        this.contextManager.insertExternalContext(delivered, undefined);
+      return delivered;
+    } finally {
+      this.finishForkedSkillOperation(
+        operationId,
+        invocation.invocationId,
+        options?.signal?.aborted ? "cancelled" : outcome,
+        ownTrace,
+      );
+    }
+  }
+
+  private forkedSkillOperationOutcome(status: string): string {
+    if (status === "cancelled" || status === "failed") return status;
+    return "completed";
+  }
+
+  private startForkedSkillOperation(
+    operationId: string | undefined,
+    invocationId: string,
+  ): AgentTraceRun | undefined {
+    if (!operationId) return undefined;
+    const ownTrace = !this.activeTraceRun
+      ? this.tryStartTraceRun(randomUUID())
+      : undefined;
+    this.recordSkillOperation(
+      operationId,
+      "skill_invocation_started",
+      invocationId,
+    );
+    return ownTrace;
+  }
+
+  private finishForkedSkillOperation(
+    operationId: string | undefined,
+    invocationId: string,
+    outcome: string,
+    ownTrace: AgentTraceRun | undefined,
+  ): void {
+    if (operationId)
+      this.recordSkillOperation(
+        operationId,
+        `skill_invocation_${outcome}`,
+        invocationId,
+      );
+    if (ownTrace) {
+      this.closeTraceRun(ownTrace);
+      this.lastTraceRunId = ownTrace.recorder.identity.runId;
+      this.activeTraceRun = undefined;
+    }
+  }
+
+  private executeForkedSkill(
+    skill: Skill,
+    invocation: InvokedSkillRecord & { invocationId: string },
+    signal: AbortSignal | undefined,
+    operationId: string | undefined,
+  ) {
+    let allowed =
+      skill.allowedTools === undefined
+        ? undefined
+        : new Set(skill.allowedTools);
+    const runtime =
+      this.activeTurn && this.delegationRuntime
+        ? this.delegationRuntime
+        : this.createRuntime();
+    return runtime.runChild({
+      text: invocation.content,
+      signal,
+      ...(operationId ? { operationId } : {}),
+      skillInvocationId: invocation.invocationId,
+      instructions: [this.baseRules, this.agentsMdContent].join("\n\n"),
+      tools: (child) =>
+        this.createChildTaskTools(child, (names) => {
+          allowed = names;
+        }),
+      resolveToolScope: () => ({ allowedTools: allowed }),
+    });
+  }
+
+  private recordSkillOperation(
+    operationId: string,
+    type: string,
+    skillInvocationId: string,
+  ): void {
+    try {
+      this.activeTraceRun?.recorder.record(
+        {
+          component: "cli",
+          type,
+          identity: { operationId },
+          payload: { source: "user", skillInvocationId },
+        },
+        { durable: true },
+      );
+    } catch {
+      // Trace failures must not alter skill execution or result delivery.
+    }
   }
 
   private validateSkillForInvocation(
@@ -2374,10 +2511,8 @@ export class Agent {
     if (source === "model" && skill.disableModelInvocation === true) {
       throw new Error(`Skill is not model-invocable: ${skill.name}`);
     }
-    if (skill.context === "fork") {
-      throw new Error(
-        `Skill "${skill.name}" requests forked execution, which is not supported yet.`,
-      );
+    if (skill.context === "fork" && skill.agent) {
+      throw new Error(`Unsupported skill agent: ${skill.agent}`);
     }
   }
 
@@ -3180,7 +3315,15 @@ export class Agent {
     }
   }
 
-  private createChildTaskTools(): ToolRegistry {
+  isForkedSkill(name: string): boolean {
+    return this.getSkillRegistry().get(name)?.context === "fork";
+  }
+
+  private createChildTaskTools(
+    child?: AgentRuntime,
+    narrow?: (names: Set<string>) => void,
+  ): ToolRegistry {
+    let inlineAllowed: Set<string> | undefined;
     const registry = new ToolRegistry();
     for (const tool of createTaskTools(new SessionTaskList()))
       registry.register(tool, true);
@@ -3202,6 +3345,41 @@ export class Agent {
         true,
       );
     }
+    if (child)
+      registry.register(
+        new SkillTool({
+          invokeSkill: async (name, argumentsText) => {
+            const skill = this.getSkillRegistry().get(name);
+            if (!skill)
+              throw createMissingSkillError(
+                name,
+                this.getSkillRegistry().list(),
+              );
+            this.validateSkillForInvocation(skill, "model");
+            if (skill.context === "fork") {
+              throw new Error("Nested delegation is not supported");
+            }
+            const content = this.getSkillRegistry().materialize(name, {
+              arguments: argumentsText,
+            });
+            if (skill.allowedTools !== undefined) {
+              const current = registry
+                .getEnabledSchemas()
+                .map((schema) => schema.function.name);
+              inlineAllowed = new Set(
+                current.filter(
+                  (name) =>
+                    skill.allowedTools!.includes(name) &&
+                    (!inlineAllowed || inlineAllowed.has(name)),
+                ),
+              );
+              narrow?.(inlineAllowed);
+            }
+            return content;
+          },
+        }),
+        true,
+      );
     return registry;
   }
 

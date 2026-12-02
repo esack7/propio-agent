@@ -28,7 +28,7 @@ export class SkillTool implements PresentedTool {
     readOnly: true,
     concurrencySafe: false,
   };
-  readonly description = "Activate a loaded inline skill.";
+  readonly description = "Invoke a loaded skill and return its result.";
 
   constructor(private readonly invoker: SkillToolInvoker) {}
 
@@ -52,7 +52,7 @@ export class SkillTool implements PresentedTool {
       function: {
         name: "skill",
         description:
-          "Expands a loaded skill into the conversation. The skill becomes active immediately and can apply allowed-tools restrictions while it runs.",
+          "Invoke a loaded skill. Inline skills become active in this conversation; forked skills run in an isolated child and return its result. Skill allowed-tools restrictions narrow the available tools.",
         parameters: {
           type: "object",
           properties: {
@@ -80,12 +80,8 @@ export class SkillTool implements PresentedTool {
     const argumentsText =
       typeof args.arguments === "string" ? args.arguments : undefined;
 
-    await this.invoker.invokeSkill(name, argumentsText, {
+    return this.invoker.invokeSkill(name, argumentsText, {
       source: "model",
     });
-
-    return argumentsText
-      ? `Activated skill ${name} with arguments.`
-      : `Activated skill ${name}.`;
   }
 }

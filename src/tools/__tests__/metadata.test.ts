@@ -54,7 +54,7 @@ describe("tool metadata", () => {
     });
   });
 
-  it("marks the skill tool as a read that must not run concurrently", () => {
+  it("preserves read admission for inline skills and serializes invocation", () => {
     const tool = new SkillTool({} as never);
     expect(tool.metadata).toEqual({
       capabilities: ["read"],

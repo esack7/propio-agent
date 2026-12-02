@@ -1238,9 +1238,8 @@ tools; listing and selection grant no execution approval.
 Metadata such as `allowedTools`, `context: fork`, `agent`, `model` and `effort`
 describes requests, not granted capabilities. Loading or materializing never
 executes instructions or shell substitutions. Unknown fields produce diagnostics;
-consumers must decide whether to reject or enforce execution requests. The CLI
-continues rejecting fork execution and warning when model/effort requests are not
-applied. `materialize()` substitutes arguments but does not enforce invocation
+consumers must decide whether to reject or enforce execution requests. The CLI runs `context: fork` skills in an isolated foreground child and warns
+when model/effort requests are not applied. Named fork agents are unsupported. `materialize()` substitutes arguments but does not enforce invocation
 eligibility or execution policy. Invocation records and scopes remain available
 as typed metadata for the consuming runtime.
 

@@ -266,7 +266,9 @@ describe("what each built-in tool describes", () => {
   });
 
   it("skill: a generic description with the skill named in the title", async () => {
-    const skill = new SkillTool({ invokeSkill: async () => "" });
+    const skill = new SkillTool({
+      invokeSkill: async () => "Activated skill review with arguments.",
+    });
     const args = { name: "review", arguments: "now" };
     const before = skill.describeCall(args);
     expect(before).toEqual({

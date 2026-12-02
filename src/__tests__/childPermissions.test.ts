@@ -59,7 +59,12 @@ function fixture(
     name: "fixture",
     getCapabilities: () => ({ contextWindowTokens: 32000 }),
     async *streamChat(request) {
-      requests.push(structuredClone(request));
+      // Runtime requests carry callbacks and signals; snapshot only provider data.
+      requests.push({
+        ...request,
+        messages: structuredClone(request.messages),
+        tools: request.tools ? structuredClone(request.tools) : undefined,
+      });
       const events = steps.shift()?.(request) ?? [final];
       // Keep multi-round acceptance scripts out of the empty-tool-turn guard so
       // every planned authorization and isolation probe reaches the boundary.
