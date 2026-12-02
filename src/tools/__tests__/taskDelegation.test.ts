@@ -1,5 +1,8 @@
 import type { ChatChunk, ChatRequest, LLMProvider } from "@propio-ai/providers";
-import { createTestAgent, userSubmission } from "../../__tests__/testHelpers.js";
+import {
+  createTestAgent,
+  userSubmission,
+} from "../../__tests__/testHelpers.js";
 import { InMemoryPermissionStore } from "../../policy/index.js";
 import { jest } from "@jest/globals";
 import { createDefaultToolRegistry } from "../factory.js";
@@ -112,8 +115,13 @@ test("forwards cancellation and admission context to the foreground invoker", as
   expect(invoke).toHaveBeenCalledWith("Do work", context);
   controller.abort();
   expect(
-    (await registry.executeWithStatus("task", { instruction: "Do work" }, context))
-      .status,
+    (
+      await registry.executeWithStatus(
+        "task",
+        { instruction: "Do work" },
+        context,
+      )
+    ).status,
   ).toBe("error");
   expect(invoke).toHaveBeenCalledTimes(1);
 });
@@ -152,10 +160,15 @@ function call(name: string, args: Record<string, unknown> = {}): ChatChunk {
 }
 
 function result(request: ChatRequest, name: string): string {
-  const results = request.messages.flatMap((message) => message.toolResults ?? []);
-  const found = [...results]
-    .reverse()
-    .find((entry) => entry.toolCallId.startsWith(`call-${name}-`));
+  const call = request.messages
+    .flatMap((message) => message.toolCalls ?? [])
+    .filter((entry) => entry.function.name === name)
+    .at(-1);
+  expect(call).toBeDefined();
+  const results = request.messages.flatMap(
+    (message) => message.toolResults ?? [],
+  );
+  const found = results.find((entry) => entry.toolCallId === call!.id);
   expect(found).toBeDefined();
   return found!.content;
 }
@@ -220,6 +233,13 @@ test("Agent delegates in a fresh conversation and preserves the parent task list
     status: "pending",
   });
   expect(childTask.id).not.toBe(parentId);
+  const childListCalls = provider.requests[6]!.messages.flatMap((message) =>
+    (message.toolCalls ?? []).filter(
+      (entry) => entry.function.name === "task_list",
+    ),
+  );
+  expect(childListCalls).toHaveLength(2);
+  expect(new Set(childListCalls.map((entry) => entry.id)).size).toBe(2);
   expect(JSON.parse(result(provider.requests[6]!, "task_list")).tasks).toEqual([
     childTask,
   ]);
