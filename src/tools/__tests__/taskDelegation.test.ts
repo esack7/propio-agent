@@ -158,32 +158,10 @@ test("Agent delegates in a fresh conversation and preserves the parent task list
       return call("task_update", { id: parentId, status: "completed" });
     },
     () => call("task", { instruction: "EXPLICIT_CHILD_INSTRUCTION" }),
-    (request) => {
-      expect(JSON.stringify(request.messages)).toContain(
-        "EXPLICIT_CHILD_INSTRUCTION",
-      );
-      expect(JSON.stringify(request.messages)).not.toContain(
-        "PARENT_HISTORY_MARKER",
-      );
-      expect(
-        request.messages.filter((message) => message.role === "user"),
-      ).toHaveLength(1);
-      return call("task_list");
-    },
-    (request) => {
-      expect(JSON.parse(result(request, "task_list"))).toEqual({ tasks: [] });
-      return call("task_create", { title: "CHILD_PRIVATE_MARKER" });
-    },
     () => call("task_list"),
-    (request) => {
-      expect(JSON.parse(result(request, "task_list")).tasks).toEqual([
-        expect.objectContaining({
-          title: "CHILD_PRIVATE_MARKER",
-          status: "pending",
-        }),
-      ]);
-      return { delta: "Child final answer" };
-    },
+    () => call("task_create", { title: "CHILD_PRIVATE_MARKER" }),
+    () => call("task_list"),
+    () => ({ delta: "Child final answer" }),
     (request) => {
       const envelope = JSON.parse(result(request, "task"));
       expect(envelope).toEqual({
@@ -209,6 +187,27 @@ test("Agent delegates in a fresh conversation and preserves the parent task list
     agent.streamChat(userSubmission("PARENT_HISTORY_MARKER"), () => {}),
   ).resolves.toBe("Parent done");
   expect(provider.requests).toHaveLength(9);
+  // Assert child inputs outside its provider callback: child failures intentionally
+  // return a bounded diagnostic, which would hide an assertion thrown in the child.
+  const childStart = provider.requests[3]!;
+  expect(JSON.stringify(childStart.messages)).toContain(
+    "EXPLICIT_CHILD_INSTRUCTION",
+  );
+  expect(JSON.stringify(childStart.messages)).not.toContain(
+    "PARENT_HISTORY_MARKER",
+  );
+  expect(
+    childStart.messages.filter((message) => message.role === "user"),
+  ).toHaveLength(1);
+  expect(JSON.parse(result(provider.requests[4]!, "task_list"))).toEqual({
+    tasks: [],
+  });
+  expect(JSON.parse(result(provider.requests[6]!, "task_list")).tasks).toEqual([
+    expect.objectContaining({
+      title: "CHILD_PRIVATE_MARKER",
+      status: "pending",
+    }),
+  ]);
   // Exercise the registered Agent invoker directly once its foreground turn has ended.
   const registry = (agent as unknown as { toolRegistry: ToolRegistry })
     .toolRegistry;
