@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { publishCandidates, promoteCandidates } from "./release-operations.mjs";
+import { verifyRegistryBytes } from "./registry-receipt.mjs";
 
 import {
   assertRepository,
@@ -50,14 +50,7 @@ const artifacts = manifest.artifacts;
 for (const artifact of artifacts) {
   assert.equal(path.basename(artifact.filename), artifact.filename);
   const bytes = readFileSync(path.join(directory, artifact.filename));
-  assert.equal(
-    createHash("sha256").update(bytes).digest("hex"),
-    artifact.sha256,
-  );
-  assert.equal(
-    `sha512-${createHash("sha512").update(bytes).digest("base64")}`,
-    artifact.integrity,
-  );
+  verifyRegistryBytes(artifact, bytes);
   const packedManifest = JSON.parse(
     execFileSync(
       "tar",
