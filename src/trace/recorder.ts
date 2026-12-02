@@ -21,8 +21,6 @@ export class RunTraceRecorder implements AgentTraceRecorder {
     this.identity = { ...identity };
   }
 
-  // Runtime consumers access this through the AgentTraceRecorder contract.
-  // fallow-ignore-next-line unused-class-member
   get captureLevel(): "standard" | "full" | undefined {
     return this.sink.captureLevel;
   }
