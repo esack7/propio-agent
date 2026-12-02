@@ -88,17 +88,20 @@ function callModuleSpecifier(node, filename) {
   );
   return specifier;
 }
+function typeModuleSpecifier(node) {
+  if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+    return node.argument.literal;
+  }
+}
 function moduleSpecifier(node, filename) {
   if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
     return node.moduleSpecifier;
-  }
-  if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-    return node.argument.literal;
   }
   if (isModuleCall(node)) {
     return callModuleSpecifier(node, filename);
   }
   if (ts.isExternalModuleReference(node)) return node.expression;
+  return typeModuleSpecifier(node);
 }
 function assertSourceGraph(name, directory, packageRoot) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
