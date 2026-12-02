@@ -39,6 +39,20 @@ function forbiddenChildCall(
   );
 }
 
+function unavailableChildTool(name: string) {
+  return {
+    status: "tool_disabled" as const,
+    content: `Child tool unavailable: ${name}`,
+  };
+}
+
+async function admitChildCall(
+  context: Parameters<AgentToolExecutor["executeWithStatus"]>[2],
+) {
+  await context?.beforeApproval?.();
+  context?.admitted?.();
+}
+
 export async function authorizeChildTool(
   request: AgentToolAuthorizationRequest,
   scope: AgentToolScope,
@@ -93,6 +107,9 @@ export function childToolBoundary(
   const localNames = new Set(
     local.getEnabledSchemas().map((s) => s.function.name),
   );
+  const mcpUnavailable = (name: string) =>
+    name.startsWith("mcp__") &&
+    (!tools.deferredMcp || !deferred.permits(name, catalog()));
   return {
     managesExecutionAdmission: tools.managesExecutionAdmission,
     getEnabledSchemas: schemas,
@@ -125,39 +142,28 @@ export function childToolBoundary(
     async executeWithStatus(name, args, context) {
       const allowed = scope().allowedTools;
       if ((allowed && !allowed.has(name)) || forbiddenChildCall(name, args))
-        return {
-          status: "tool_disabled",
-          content: `Child tool unavailable: ${name}`,
-        };
+        return unavailableChildTool(name);
       if (name === MCP_DISCOVERY) {
         if (!tools.deferredMcp || catalog().length === 0)
           return {
             status: "tool_disabled",
             content: "Child discovery unavailable",
           };
-        await context?.beforeApproval?.();
-        context?.admitted?.();
+        await admitChildCall(context);
         return {
           status: "success",
           content: deferred.discover(args, catalog(), tools.deferredMcp.budget),
         };
       }
-      if (
-        name.startsWith("mcp__") &&
-        (!tools.deferredMcp || !deferred.permits(name, catalog()))
-      )
+      if (mcpUnavailable(name))
         return {
           status: "tool_disabled",
           content: "Child MCP schema unavailable",
         };
       if (localNames.has(name)) {
         if (!tools.getEnabledSchemas().some((s) => s.function.name === name))
-          return {
-            status: "tool_disabled",
-            content: `Child tool unavailable: ${name}`,
-          };
-        await context?.beforeApproval?.();
-        context?.admitted?.();
+          return unavailableChildTool(name);
+        await admitChildCall(context);
         return local.executeWithStatus(name, args, context);
       }
       return tools.executeWithStatus(name, args, context);
