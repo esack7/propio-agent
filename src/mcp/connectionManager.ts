@@ -4,6 +4,10 @@ import type { McpStdioConfigEntry } from "./types.js";
 
 /** Application host adapter: only this layer may launch local MCP processes. */
 export class McpConnectionManager extends RemoteManager {
+  protected override get supportsStdio(): boolean {
+    return true;
+  }
+
   protected override async createStdioTransport(
     name: string,
     config: McpStdioConfigEntry,

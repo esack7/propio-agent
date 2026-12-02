@@ -29,7 +29,9 @@ for resource/prompt authorization, output bounds and grant revision semantics.
 Deferred selection is exported from `@propio-ai/mcp/deferredSchemas`.
 Only manifest-listed entries are public; protocol internals and dist deep imports
 are unsupported. Stdio requires a host adapter overriding the protected transport
-factory. The CLI compatibility manager supplies that adapter and explicit cwd/env.
+factory and opting in with the protected `supportsStdio` getter. Without that
+opt-in, construction rejects stdio entries, including disabled entries. The CLI
+compatibility manager supplies that adapter and explicit cwd/env.
 The portable package never imports process launchers or the SDK package.
 
 In a source checkout, run `npm ci` after adding this workspace so npm installs

@@ -349,6 +349,11 @@ function validateContextValues(
 }
 
 export class McpConnectionManager {
+  /** Local hosts opt in only when they supply a stdio transport factory. */
+  protected get supportsStdio(): boolean {
+    return false;
+  }
+
   private readonly resourceSelections = new Set<string>();
   private readonly resourceRequests = new Map<string, AbortController>();
   private readonly authorizePrompt: McpConnectionOptions["authorizePrompt"];
@@ -385,6 +390,15 @@ export class McpConnectionManager {
     this.authorizeResource = options.authorizeResource;
     this.authorizePrompt = options.authorizePrompt;
     this.config = validateMcpConfig(options.config);
+    if (
+      !this.supportsStdio &&
+      Object.values(this.config.mcpServers ?? {}).some(
+        (server) => server.transport !== "streamable-http",
+      )
+    )
+      throw new Error(
+        "The remote MCP entry accepts only streamable-http servers",
+      );
     this.executionContexts = validateExecutionContexts(this.config, options);
     if (options.oauth && !options.oauth.owner.trim())
       throw new Error("MCP OAuth requires an owner");

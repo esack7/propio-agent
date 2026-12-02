@@ -15,13 +15,17 @@ test("the compatibility remote entry does not load the stdio host adapter", asyn
     try {
       await manager.initialize();
       expect(manager.listTools()).toEqual([]);
-      expect(
-        () =>
-          new McpConnectionManager({
-            config: { mcpServers: { local: { command: "unused" } } },
-            clientIdentity: { name: "remote-boundary", version: "1" },
-          }),
-      ).toThrow("accepts only streamable-http");
+      for (const enabled of [true, false]) {
+        expect(
+          () =>
+            new McpConnectionManager({
+              config: {
+                mcpServers: { local: { command: "unused", enabled } },
+              },
+              clientIdentity: { name: "remote-boundary", version: "1" },
+            }),
+        ).toThrow("accepts only streamable-http");
+      }
     } finally {
       await manager.close();
     }
