@@ -666,12 +666,12 @@ export class McpConnectionManager {
     runtime: McpServerRuntime,
     config: McpServerConfigEntry,
     connectionId: number,
-  ): Promise<{ client: Client; transport: Transport }> {
+  ): Promise<{ client: Client; transport: Transport } | undefined> {
     const transport = await this.createTransport(runtime.name, config);
 
     if (this.closed || runtime.connectionId !== connectionId) {
-      void transport.close();
-      throw new Error("MCP connection replaced");
+      await transport.close();
+      return undefined;
     }
     const client: Client =
       config.transport === "streamable-http"
@@ -680,8 +680,8 @@ export class McpConnectionManager {
             await import("@modelcontextprotocol/sdk/client/index.js")
           ).Client(this.clientIdentity);
     if (this.closed || runtime.connectionId !== connectionId) {
-      void transport.close();
-      throw new Error("MCP connection replaced");
+      await transport.close();
+      return undefined;
     }
     runtime.client = client;
     runtime.transport = transport;
@@ -796,11 +796,13 @@ export class McpConnectionManager {
       return;
     runtime.status = "pending";
 
-    const { client, transport } = await this.createConnection(
+    const connection = await this.createConnection(
       runtime,
       config,
       connectionId,
     );
+    if (!connection) return;
+    const { client, transport } = connection;
 
     let finishCatalogStartup = () => {};
     const startup = async (): Promise<{

@@ -3,6 +3,54 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ExplicitStdioTransport } from "../stdioTransport.js";
 import type { ChildProcess } from "node:child_process";
 import { closeClientBestEffort } from "../cleanup.js";
+import { McpConnectionManager } from "../index.js";
+
+it("resolves startup and closes an unstarted stdio transport after shutdown during loading", async () => {
+  const manager = new McpConnectionManager({
+    config: { mcpServers: { local: { command: process.execPath } } },
+    clientIdentity: { name: "loading-test", version: "1" },
+  });
+  const transport = new ExplicitStdioTransport(process.execPath, [], {
+    cwd: process.cwd(),
+    env: {},
+  });
+  let release!: () => void;
+  let loading!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const startedLoading = new Promise<void>((resolve) => (loading = resolve));
+  // Hold the async module-loading boundary before handing back a real transport.
+  const factory = jest
+    .spyOn(
+      manager as unknown as {
+        createStdioTransport(): Promise<ExplicitStdioTransport>;
+      },
+      "createStdioTransport",
+    )
+    .mockImplementation(async () => {
+      loading();
+      await gate;
+      return transport;
+    });
+  const start = jest.spyOn(transport, "start");
+  const close = jest.spyOn(transport, "close");
+  const initializing = manager.initialize();
+  try {
+    await startedLoading;
+    await manager.close();
+    release();
+    await expect(initializing).resolves.toBeUndefined();
+    expect(start).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(manager.getServerSummaries()[0]?.status).toBe("disabled");
+  } finally {
+    release();
+    await initializing;
+    await manager.close();
+    factory.mockRestore();
+    start.mockRestore();
+    close.mockRestore();
+  }
+});
 
 it("kills a live child even when a concurrent client close already resolved", async () => {
   const transport = new ExplicitStdioTransport(
