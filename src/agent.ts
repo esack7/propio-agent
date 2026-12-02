@@ -2384,10 +2384,6 @@ export class Agent {
     invocation: InvokedSkillRecord & { invocationId: string },
     options?: SkillInvocationOptions,
   ): Promise<string> {
-    let allowed =
-      skill.allowedTools === undefined
-        ? undefined
-        : new Set(skill.allowedTools);
     const userSource = (options?.source ?? "user") === "user";
     const operationId = userSource ? randomUUID() : undefined;
     const ownTrace =
@@ -2400,24 +2396,14 @@ export class Agent {
         "skill_invocation_started",
         invocation.invocationId,
       );
-    const runtime =
-      this.activeTurn && this.delegationRuntime
-        ? this.delegationRuntime
-        : this.createRuntime();
     let outcome = "failed";
     try {
-      const result = await runtime.runChild({
-        text: invocation.content,
-        signal: options?.signal,
-        ...(operationId ? { operationId } : {}),
-        skillInvocationId: invocation.invocationId,
-        instructions: [this.baseRules, this.agentsMdContent].join("\n\n"),
-        tools: (child) =>
-          this.createChildTaskTools(child, (names) => {
-            allowed = names;
-          }),
-        resolveToolScope: () => ({ allowedTools: allowed }),
-      });
+      const result = await this.executeForkedSkill(
+        skill,
+        invocation,
+        options?.signal,
+        operationId,
+      );
       outcome =
         result.status === "cancelled"
           ? "cancelled"
@@ -2425,7 +2411,7 @@ export class Agent {
             ? "failed"
             : "completed";
       const delivered = JSON.stringify(result);
-      if ((options?.source ?? "user") === "user")
+      if (userSource)
         this.contextManager.insertExternalContext(delivered, undefined);
       return delivered;
     } finally {
@@ -2441,6 +2427,34 @@ export class Agent {
         this.activeTraceRun = undefined;
       }
     }
+  }
+
+  private executeForkedSkill(
+    skill: Skill,
+    invocation: InvokedSkillRecord & { invocationId: string },
+    signal: AbortSignal | undefined,
+    operationId: string | undefined,
+  ) {
+    let allowed =
+      skill.allowedTools === undefined
+        ? undefined
+        : new Set(skill.allowedTools);
+    const runtime =
+      this.activeTurn && this.delegationRuntime
+        ? this.delegationRuntime
+        : this.createRuntime();
+    return runtime.runChild({
+      text: invocation.content,
+      signal,
+      ...(operationId ? { operationId } : {}),
+      skillInvocationId: invocation.invocationId,
+      instructions: [this.baseRules, this.agentsMdContent].join("\n\n"),
+      tools: (child) =>
+        this.createChildTaskTools(child, (names) => {
+          allowed = names;
+        }),
+      resolveToolScope: () => ({ allowedTools: allowed }),
+    });
   }
 
   private recordSkillOperation(
