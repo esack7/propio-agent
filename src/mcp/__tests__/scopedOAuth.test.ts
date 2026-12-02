@@ -8,7 +8,7 @@ import {
 it("isolates owners, serializes rotated refresh, and rejects late responses after clearing", async () => {
   const local = await oauthFixture();
   const store = new InMemoryMcpCredentialStore();
-  const create = (owner: string, path = "/mcp", loginTimeoutMs = 1000) =>
+  const create = (owner: string, path = "/mcp", loginTimeoutMs = 10000) =>
     new McpConnectionManager({
       config: {
         mcpServers: {
@@ -16,7 +16,10 @@ it("isolates owners, serializes rotated refresh, and rejects late responses afte
         },
       },
       clientIdentity: { name: "test", version: "1" },
-      connectTimeoutMs: 100,
+      // The full suite runs packed-consumer builds concurrently. Allow local
+      // HTTP startup to finish under that load; timeout behavior is exercised
+      // separately by the explicitly short expired-login deadline below.
+      connectTimeoutMs: 10000,
       loginTimeoutMs,
       oauth: {
         owner,
@@ -74,9 +77,13 @@ it("isolates owners, serializes rotated refresh, and rejects late responses afte
     ).rejects.toThrow("cancelled or timed out");
     await Promise.all([a.initialize(), b.initialize()]);
     expect(a.getServerSummaries()[0].lastError).toContain("sign in explicitly");
-    await Promise.all([
+    const connected = await Promise.all([
       a.loginServer("protected", interaction, new AbortController().signal),
       b.loginServer("protected", interaction, new AbortController().signal),
+    ]);
+    expect(connected.map((summary) => summary.status)).toEqual([
+      "connected",
+      "connected",
     ]);
     expect((await store.load(key("a"))).tokens).not.toEqual(
       (await store.load(key("b"))).tokens,
