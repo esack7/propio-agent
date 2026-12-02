@@ -25,18 +25,25 @@ function copyPortable(relative, { portable, external, save }) {
     `protocol/${relative}`,
     text.replace(/\/\/# sourceMappingURL=.*$/gm, ""),
   );
+  copyPortableImports(text, relative, { portable, external, save });
+}
+
+function copyPortableImports(text, relative, context) {
   for (const match of text.matchAll(/(?:from\s*|import\s*)["']([^"']+)["']/g)) {
-    const specifier = match[1];
-    if (specifier.startsWith(".")) {
-      copyPortable(
-        path.posix.normalize(
-          path.posix.join(path.posix.dirname(relative), specifier),
-        ),
-        { portable, external, save },
-      );
-    } else if (!specifier.startsWith("node:")) {
-      external.add(packageName(specifier));
-    }
+    copyPortableImport(match[1], relative, context);
+  }
+}
+
+function copyPortableImport(specifier, relative, context) {
+  if (specifier.startsWith(".")) {
+    copyPortable(
+      path.posix.normalize(
+        path.posix.join(path.posix.dirname(relative), specifier),
+      ),
+      context,
+    );
+  } else if (!specifier.startsWith("node:")) {
+    context.external.add(packageName(specifier));
   }
 }
 

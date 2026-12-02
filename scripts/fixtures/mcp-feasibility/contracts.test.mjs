@@ -1,6 +1,29 @@
 import { createServer } from "node:http";
 import { McpConnectionManager } from "@propio-ai/mcp-remote-candidate";
 
+function handleSessionRequest(request, response, session, sessions) {
+  if (request.method === "DELETE") {
+    sessions.get(session)?.end();
+    sessions.delete(session);
+    response.writeHead(200).end();
+    return true;
+  }
+  if (request.method === "GET") {
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.flushHeaders();
+    sessions.set(session, response);
+    return true;
+  }
+  return false;
+}
+
+async function waitFor(predicate) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 function createContractServer() {
   let sequence = 0;
   let calls = 0;
@@ -68,18 +91,7 @@ function createContractServer() {
   }
   const server = createServer(async (request, response) => {
     const session = request.headers["mcp-session-id"];
-    if (request.method === "DELETE") {
-      sessions.get(session)?.end();
-      sessions.delete(session);
-      response.writeHead(200).end();
-      return;
-    }
-    if (request.method === "GET") {
-      response.writeHead(200, { "content-type": "text/event-stream" });
-      response.flushHeaders();
-      sessions.set(session, response);
-      return;
-    }
+    if (handleSessionRequest(request, response, session, sessions)) return;
     let body = "";
     for await (const chunk of request) body += chunk;
     const message = JSON.parse(body);
@@ -158,22 +170,18 @@ async function checkInitialContracts(a, b, bare, state) {
 
 async function updateCatalogs(a, b, state) {
   const { sessions } = state;
-  for (let attempt = 0; sessions.size < 2 && attempt < 100; attempt++)
-    await new Promise((resolve) => setTimeout(resolve, 10));
+  await waitFor(() => sessions.size >= 2);
   expect(sessions.size).toBe(2);
   state.update();
   for (const stream of sessions.values())
     stream.write(
       'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n',
     );
-  for (
-    let attempt = 0;
-    ![a, b].every((manager) =>
+  await waitFor(() =>
+    [a, b].every((manager) =>
       manager.listTools().some((entry) => entry.remoteToolName === "updated"),
-    ) && attempt < 100;
-    attempt++
-  )
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    ),
+  );
 }
 
 // Production-entry equivalents of catalogUpdates, contentContract, prompts,

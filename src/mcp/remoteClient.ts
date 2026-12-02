@@ -153,20 +153,4 @@ export class RemoteClient extends Protocol<
   }
 }
 
-export type Client = Pick<
-  RemoteClient | SdkClient,
-  | "connect"
-  | "close"
-  | "request"
-  | "setNotificationHandler"
-  | "getServerCapabilities"
-  | "getInstructions"
-  | "callTool"
-  | "listPrompts"
-  | "getPrompt"
-  | "listResources"
-  | "listResourceTemplates"
-  | "readResource"
-  | "onerror"
-  | "onclose"
->;
+export type Client = RemoteClient | SdkClient;
