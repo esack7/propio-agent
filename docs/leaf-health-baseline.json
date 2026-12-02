@@ -153,6 +153,136 @@
       "crap_high": {
         "count": 1
       }
+    },
+    "packages/tools-local/src/backgroundJobs.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "packages/tools-local/src/bash.ts": {
+      "crap_high": {
+        "count": 4
+      },
+      "crap_moderate": {
+        "count": 5
+      }
+    },
+    "packages/tools-local/src/containedFiles.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "packages/tools-local/src/edit.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "packages/tools-local/src/fileChangeDisplay.ts": {
+      "crap_critical": {
+        "count": 2
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "packages/tools-local/src/find.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "packages/tools-local/src/grep.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "packages/tools-local/src/lineDiff.ts": {
+      "crap_high": {
+        "count": 4
+      },
+      "crap_moderate": {
+        "count": 5
+      }
+    },
+    "packages/tools-local/src/processGroups.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "packages/tools-local/src/read.ts": {
+      "crap_high": {
+        "count": 3
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "packages/tools-local/src/runShellCommand.ts": {
+      "crap_high": {
+        "count": 3
+      },
+      "crap_moderate": {
+        "count": 6
+      }
+    },
+    "packages/tools-local/src/searchDisplay.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "packages/tools-local/src/shared.ts": {
+      "crap_critical": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "packages/tools-local/src/write.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "packages/tools/src/argumentValidation.ts": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "packages/tools/src/display.ts": {
+      "crap_high": {
+        "count": 4
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "packages/tools/src/executionRegistry.ts": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "packages/tools/src/taskList.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "packages/tools/src/tasks.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "packages/tools/src/webFetch.ts": {
+      "crap_high": {
+        "count": 3
+      },
+      "crap_moderate": {
+        "count": 3
+      }
     }
   },
   "runtime_coverage_findings": [],

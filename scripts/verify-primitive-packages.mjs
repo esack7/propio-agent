@@ -14,6 +14,14 @@ import { fileURLToPath } from "node:url";
 
 if (
   JSON.stringify(process.argv.slice(2)) ===
+  JSON.stringify(["tool-packages", "tool-split"])
+) {
+  await import("./verify-tool-packages.mjs");
+  process.exit(0);
+}
+
+if (
+  JSON.stringify(process.argv.slice(2)) ===
   JSON.stringify(["leaf-packages", "leaf-contracts"])
 ) {
   await import("./verify-leaf-packages.mjs");
@@ -114,7 +122,14 @@ try {
       required,
     );
   }
-  const leaves = ["policy", "skills", "trace", "context"].map((name) => {
+  const leaves = [
+    "policy",
+    "skills",
+    "trace",
+    "context",
+    "tools",
+    "tools-local",
+  ].map((name) => {
     const [artifact] = JSON.parse(
       run([
         "pack",

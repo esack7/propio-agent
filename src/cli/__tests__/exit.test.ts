@@ -112,7 +112,9 @@ describe("CLI exit with a shell command running", () => {
     const code = await exited;
 
     expect(code).toBe(1);
-    expect(isAlive(pid)).toBe(false);
+    // The synchronous exit hook sends SIGKILL but cannot await OS teardown.
+    // Parent exit and descendant exit can be observed in either order.
+    await waitFor(() => (!isAlive(pid) ? true : undefined));
   }, 20000);
   it.each(["background-exit", "background-close"])(
     "%s stops detached background descendants",

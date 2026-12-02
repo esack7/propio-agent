@@ -67,6 +67,23 @@ function checkDeclarationGraph(
   visited.add(filename);
   for (const entry of ts.preProcessFile(readFileSync(filename, "utf8"))
     .importedFiles) {
+    if (entry.fileName.startsWith("@propio-ai/tools/")) {
+      const { resolvedModule } = ts.resolveModuleName(
+        entry.fileName,
+        filename,
+        {
+          module: ts.ModuleKind.NodeNext,
+          moduleResolution: ts.ModuleResolutionKind.NodeNext,
+        },
+        ts.sys,
+        undefined,
+        undefined,
+        ts.ModuleKind.ESNext,
+      );
+      expect(resolvedModule).toBeDefined();
+      checkDeclarationGraph(resolvedModule!.resolvedFileName, visited);
+      continue;
+    }
     if (!entry.fileName.startsWith(".")) {
       expect(entry.fileName).toMatch(
         /^@propio-ai\/(?:providers|context\/contentTypes|policy\/capabilities)$/,

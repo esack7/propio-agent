@@ -32,3 +32,16 @@ complexity cleanup should reduce the corresponding baseline counts.
 The explicit `src/` entries in `.fallowrc.json` retain analysis of temporary
 compatibility forwarding modules reachable through the historic wildcard export.
 They remain intentional public compatibility paths during the migration window.
+
+## Tool extraction
+
+The tool extraction extends the same baseline to 20 relocated tool files with
+findings. Their function bodies were compared to `f9ba8fdf7839` (the pre-tool
+extraction revision): every body is unchanged after removing whitespace. Imports
+now use public package entries. `src/sessions/taskList.ts` maps to
+`packages/tools/src/taskList.ts`; the other files map from `src/tools/` to their
+respective tools or tools-local workspace. Fallow estimates coverage from static
+references; moving these bodies away from their existing tests changes those
+estimates and introduces CRAP findings without changing executable logic.
+The added counts retain these relocation-induced findings only. The new tool
+verification harness is excluded and its complexity is refactored separately.

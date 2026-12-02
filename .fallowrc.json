@@ -13,7 +13,12 @@
     "src/trace/journal.ts",
     "src/trace/measurements.ts",
     "src/trace/playback.ts",
-    "src/trace/recorder.ts"
+    "src/trace/recorder.ts",
+    "scripts/fixtures/tools-consumer.mjs",
+    "scripts/fixtures/tools-local-consumer.mjs",
+    "src/tools/fileChangeDisplay.ts",
+    "src/tools/localOptions.ts",
+    "src/tools/searchDisplay.ts"
   ],
   "ignorePatterns": ["packages/agent/package.json"],
   "ignoreDependencies": ["@propio-ai/mcp-remote-candidate"],

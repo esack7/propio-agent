@@ -609,7 +609,18 @@ describe("describing a call changes nothing", () => {
 
 describe("the boundary", () => {
   const directory = join(dirname(fileURLToPath(import.meta.url)), "..");
-  const source = (name: string) => readFileSync(join(directory, name), "utf8");
+  const root = join(directory, "../..");
+  const source = (name: string) =>
+    readFileSync(
+      join(
+        root,
+        "packages",
+        name === "lineDiff.ts" ? "tools-local" : "tools",
+        "src",
+        name,
+      ),
+      "utf8",
+    );
   const IMPORT =
     /(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["']([^"']+)["']/g;
   const specifiers = (text: string) =>
@@ -617,7 +628,7 @@ describe("the boundary", () => {
 
   it.each([
     ["display.ts", /^\.\/types\.js$/],
-    ["lineDiff.ts", /^\.\/display\.js$/],
+    ["lineDiff.ts", /^@propio-ai\/tools\/display$/],
   ])("%s imports only its pure neighbour", (name, allowed) => {
     const text = source(name);
     for (const specifier of specifiers(text)) {
