@@ -86,12 +86,14 @@ jobs:
           test "$(node --version)" = v24.10.0
           test "$(npm --version)" = 11.5.1
       - run: npm ci
+      - run: npm ci --prefix scripts/browser-tooling --ignore-scripts --no-audit --no-fund
+      - run: node scripts/browser-tooling/node_modules/playwright-core/cli.js install-deps chromium
       - run: npm run format:check
       - run: npm run build
       - run: npm test
       - run: npm run fallow:audit
       - run: npm run fallow:check
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: inputs.bundle_run_id != ''
         with:
           name: workspace-release-${{ github.sha }}
@@ -126,6 +128,7 @@ jobs:
           npm install --global npm@11.5.1
           node scripts/publish-workspace.mjs release-preview
         env:
+          NPM_DIST_TAG_TOKEN: ${{ secrets.NPM_DIST_TAG_TOKEN }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           NPM_PUBLISH_ENABLED: ${{ vars.NPM_PUBLISH_ENABLED }}
           NPM_RELEASE_OWNER: ${{ vars.NPM_RELEASE_OWNER }}

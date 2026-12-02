@@ -33,6 +33,9 @@ async function storePackage(request, key, packages, tarballs) {
     version._hasShrinkwrap = entries.includes("package/npm-shrinkwrap.json");
   }
   Object.assign(previous["dist-tags"], data["dist-tags"]);
+  // Model public npm first publication: staging cannot hide a new name.
+  if (!packages.has(key))
+    previous["dist-tags"].latest = Object.keys(data.versions)[0];
   packages.set(key, previous);
 }
 

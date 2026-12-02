@@ -348,6 +348,12 @@ try {
         },
       },
       async () => {},
+      Object.fromEntries(
+        artifacts.map((artifact, index) => [
+          artifact.name,
+          index === 0 ? { latest: "1.0.0" } : {},
+        ]),
+      ),
     ),
     /injected promotion/,
   );
@@ -461,6 +467,8 @@ try {
       matchingRerun: true,
       digestConflictRejected: true,
       tagsRestored: true,
+      firstPublicationPolicy:
+        "New names retain latest; existing pre-upload latest targets restored",
       partialArtifacts: partial.map((a) => a.name),
     },
     dependencyOrder: artifacts.map((a) => `${a.name}@${a.version}`),

@@ -1,8 +1,8 @@
 # Workspace release and recovery
 
 The preview uses npm 10.9.9 and final coordinated 2.0.0 manifests, with providers
-remaining independently versioned at 0.9.0. The existing v1.1.4 baseline tag and
-its npm gitHead remain enforced by the manual workflow. Node 22 is the new minimum.
+remaining independently versioned at 0.9.0. The preview dynamically checks the registry CLI baseline gitHead against its
+version tag; a reused bundle retains that preview check. Node 22 is the new minimum.
 See [the public API migration table](primitive-packages-migration.md) for replacement
 imports and compatibility policy. Each incompatible public API change requires a
 major; the first split release uses exact sibling versions.
@@ -25,14 +25,24 @@ Inspect and retain the preview before the distinct npm publication decision. The
 manual workflow defaults to dry-run. Publish requires the exact current main SHA,
 `NPM_PUBLISH_ENABLED=true`, trusted publishing for every package and
 `NPM_RELEASE_OWNER` matching the existing package maintainers. New names must be
-available to that scope. No public publication is authorized by running the preview.
+available to that scope. Configure `NPM_DIST_TAG_TOKEN` as a granular token limited
+to release-package write access, with an expiry and workflow-compatible IP/2FA
+settings. Only dist-tag commands and their pre-upload identity/access checks use
+this token; uploads continue using OIDC trusted publishing. The check requires
+`NPM_RELEASE_OWNER` identity and read-write access to every existing package.
+The operator must include newly created names in the token's allowed scope. No public publication is authorized by running the preview.
 
 On a partial release, retain the manifest and tarballs. Never regenerate a version
 already uploaded. Rerun against those exact bytes: existing versions are reused
 only if registry integrity matches; a conflict stops the operation. Uploads use
 `primitive-staging` in dependency order. Exact-version registry server and CLI
-acceptance runs before `latest` promotion. A promotion failure restores every
-previous `latest`, including removing tags that were previously absent. Inspect
+acceptance runs before `latest` promotion. A promotion failure restores existing `latest` targets from the preview's
+pre-upload `registryPreflight.packages[].previousTags`, never post-upload tags.
+Brand-new npm names acquire `latest` on first publication even with a staging tag,
+so they are publicly installable before acceptance. Recovery deliberately leaves
+these new names on `latest` (npm may refuse its removal); it does not deprecate or
+unpublish them. This limitation is part of the distinct publication decision and
+is recorded in the receipt. Inspect
 `registry-receipt.json` and resolve any restoration failure before retrying.
 Publication cannot be rolled back: restoring tags does not remove versions.
 Keep registry-receipt pending until an authorized release and its installed
@@ -46,8 +56,7 @@ acceptance before promotion. If main advances, publication of the old bundle is
 refused: retain its receipts, prepare a new current-main preview, and obtain the
 release decision for those bytes. Existing versions can only be reused with
 identical integrity; otherwise choose new coordinated versions. Receipts persist
-after each upload and before tag promotion. Absent latest tags are restored
-idempotently by checking tags before invoking npm removal.
+after each upload and before tag promotion. Previously absent latest targets are left as published under the first-publication policy.
 
 The preview records live registry baseline version/gitHead, maintainers, name
 availability, collisions and prior tags. Its major is checked against that baseline

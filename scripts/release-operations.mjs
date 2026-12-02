@@ -36,13 +36,15 @@ export async function publishCandidates(artifacts, registry) {
 
 async function restoreTags(artifacts, registry, previous, error) {
   const restoration = await Promise.allSettled(
-    artifacts.map((artifact) =>
-      registry.tag(
-        artifact.name,
-        "latest",
-        previous[artifact.name].latest ?? null,
+    artifacts
+      .filter((artifact) => previous[artifact.name].latest)
+      .map((artifact) =>
+        registry.tag(
+          artifact.name,
+          "latest",
+          previous[artifact.name].latest ?? null,
+        ),
       ),
-    ),
   );
   const failures = restoration
     .filter((result) => result.status === "rejected")
@@ -55,17 +57,10 @@ async function restoreTags(artifacts, registry, previous, error) {
   throw error;
 }
 
-async function captureTags(artifacts, registry) {
-  const previous = {};
-  for (const artifact of artifacts)
-    previous[artifact.name] = await registry.tags(artifact.name);
+/** Restore pre-upload latest targets; first publications retain their unavoidable latest. */
+export async function promoteCandidates(artifacts, registry, verify, previous) {
+  assert(previous, "Pre-upload tag snapshot required");
   await registry.recordTags?.(previous);
-  return previous;
-}
-
-/** Validate exact staging versions before changing latest; restore absent tags too. */
-export async function promoteCandidates(artifacts, registry, verify) {
-  const previous = await captureTags(artifacts, registry);
   await verify();
   try {
     for (const artifact of artifacts)
