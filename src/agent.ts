@@ -2308,14 +2308,32 @@ export class Agent {
 
     const source = options?.source ?? "user";
     this.validateSkillForInvocation(skill, source);
+    const invocationRecord = this.materializeSkillInvocation(
+      skill,
+      source,
+      argumentsText,
+    );
 
+    if (skill.context === "fork") {
+      return this.runForkedSkill(skill, invocationRecord, options);
+    }
+    this.contextManager.recordInvokedSkill(invocationRecord);
+    this.recordConfigurationChange("skill_invoked", "skill_scope");
+    return invocationRecord.content;
+  }
+
+  private materializeSkillInvocation(
+    skill: Skill,
+    source: "user" | "model",
+    argumentsText?: string,
+  ): InvokedSkillRecord {
     const requestedModel = skill.model;
     const requestedEffort = skill.effort;
     const appliedModel =
       requestedModel && requestedModel === this.model ? this.model : undefined;
     const materializationWarnings: string[] = [];
 
-    const content = registry.materialize(
+    const content = this.getSkillRegistry().materialize(
       skill.name,
       { arguments: argumentsText },
       {
@@ -2343,7 +2361,7 @@ export class Agent {
       combinedWarnings,
     );
 
-    const invocationRecord: InvokedSkillRecord = {
+    return {
       invocationId: randomUUID(),
       name: skill.name,
       source: skill.source,
@@ -2354,13 +2372,6 @@ export class Agent {
       invokedAt: new Date().toISOString(),
       scope,
     };
-
-    if (skill.context === "fork") {
-      return this.runForkedSkill(skill, invocationRecord, options);
-    }
-    this.contextManager.recordInvokedSkill(invocationRecord);
-    this.recordConfigurationChange("skill_invoked", "skill_scope");
-    return invocationRecord.content;
   }
 
   private async runForkedSkill(
