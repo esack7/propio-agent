@@ -18,6 +18,17 @@ import {
   hostPlatform,
 } from "./installed-artifact.mjs";
 
+function applicableArtifacts(lock) {
+  return Object.entries(lock.packages)
+    .filter(([location, entry]) =>
+      isProductionArtifact(location, entry, hostPlatform()),
+    )
+    .map(([location, entry]) => ({
+      name: entry.name ?? location.split("node_modules/").at(-1),
+      ...entry,
+    }));
+}
+
 const registry =
   process.env.PRIMITIVE_REGISTRY_URL ?? "https://registry.npmjs.org";
 const manifest = JSON.parse(readFileSync(process.argv[2]));
@@ -153,25 +164,16 @@ try {
     }
     if (kind === "cli") {
       installedProductionPaths(consumer, manifest.productionLock);
-      const expected = Object.entries(manifest.productionLock.packages)
-        .filter(([p, e]) => isProductionArtifact(p, e, hostPlatform()))
-        .map(([p, e]) => ({
-          name: e.name ?? p.split("node_modules/").at(-1),
-          ...e,
-        }));
+      const expected = applicableArtifacts(manifest.productionLock);
       const identities = (values) =>
         [
           ...new Set(
             values.map((a) => JSON.stringify([a.name, a.version, a.integrity])),
           ),
         ].sort();
-      const actual = Object.entries(platformMetadata.lock.packages)
-        .filter(([p, e]) => isProductionArtifact(p, e, hostPlatform()))
-        .map(([p, e]) => ({
-          name: e.name ?? p.split("node_modules/").at(-1),
-          ...e,
-        }))
-        .filter((e) => e.name !== "@propio-ai/agent");
+      const actual = applicableArtifacts(platformMetadata.lock).filter(
+        (entry) => entry.name !== "@propio-ai/agent",
+      );
       // Physical presence is checked against the complete, platform-validated expected lock above.
       assert.deepEqual(
         identities(actual),
