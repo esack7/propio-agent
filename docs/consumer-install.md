@@ -38,3 +38,14 @@ receipts recording reviewed revision (GITHUB_SHA or PRIMITIVE_REVISION), whole
 package source digests, packed integrity and installed dependency paths. Keep
 these integrated receipts separate from the immutable accepted custom-client
 history in evidence/mcp-custom-fc70f0c. No registry publication is certified.
+
+npm 10 lockfiles can omit optional-package `libc` constraints even when the
+published artifact declares them. Before checking physical production artifacts,
+the verifier uses the pinned npm to pack locked optional artifacts with scripts
+disabled in temporary staging outside the consumer. It verifies the tarball against
+the lock's integrity and checks the manifest name/version before supplementing
+missing OS, CPU or libc constraints. Receipts retain the locked URL, identity,
+integrity and verified constraints in `supplementalPlatformMetadata`. Compatible
+optional packages must still be physically installed; missing artifacts, download
+failures and integrity or identity mismatches fail verification. No package-name
+suffix is used to determine compatibility.

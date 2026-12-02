@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  verifiedPlatformManifest,
+  supplementOptionalPlatforms,
+} from "./optional-platform.mjs";
+import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
+  readFileSync,
+  cpSync,
   mkdtempSync,
   realpathSync,
   rmSync,
@@ -161,5 +169,118 @@ test("libc filtering preserves required compatible optional artifacts", () => {
     }
   } finally {
     rmSync(consumer, { recursive: true, force: true });
+  }
+});
+
+test("npm 10 omitted libc is supplemented only from verified artifact manifests", () => {
+  const bytes = Buffer.from("exact locked artifact bytes");
+  const entry = {
+    version: "2.1.1",
+    optional: true,
+    os: ["linux"],
+    cpu: ["x64"],
+    integrity: `sha512-${createHash("sha512").update(bytes).digest("base64")}`,
+  };
+  const consumer = mkdtempSync(path.join(tmpdir(), "artifact-omitted-libc-"));
+  try {
+    mkdirSync(path.join(consumer, "node_modules"));
+    for (const libc of ["musl", "glibc"]) {
+      const name = `@napi-rs/keyring-linux-x64-${libc === "musl" ? "musl" : "gnu"}`;
+      const manifest = {
+        name,
+        version: "2.1.1",
+        os: ["linux"],
+        cpu: ["x64"],
+        libc: [libc],
+      };
+      const constraints = verifiedPlatformManifest(
+        bytes,
+        entry,
+        name,
+        () => manifest,
+      );
+      const lock = {
+        packages: { [`node_modules/${name}`]: { ...entry, ...constraints } },
+      };
+      const host = { platform: "linux", arch: "x64", libc: "glibc" };
+      if (libc === "musl")
+        assert.deepEqual(installedProductionPaths(consumer, lock, host), []);
+      else
+        assert.throws(
+          () => installedProductionPaths(consumer, lock, host),
+          /Missing physical production artifact/,
+        );
+      assert.throws(
+        () =>
+          verifiedPlatformManifest(
+            Buffer.from("different bytes"),
+            entry,
+            name,
+            () => manifest,
+          ),
+        /integrity mismatch/,
+      );
+      for (const invalid of [
+        { ...manifest, name: "wrong" },
+        { ...manifest, version: "0.0.0" },
+      ]) {
+        assert.throws(
+          () => verifiedPlatformManifest(bytes, entry, name, () => invalid),
+          /Artifact .* mismatch/,
+        );
+      }
+    }
+  } finally {
+    rmSync(consumer, { recursive: true, force: true });
+  }
+});
+
+test("supplement packs locked bytes outside consumer and records verified constraints", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "platform-manifest-"));
+  try {
+    const manifest = { name: "native", version: "2.1.1", libc: ["musl"] };
+    mkdirSync(path.join(directory, "package"));
+    writeFileSync(
+      path.join(directory, "package/package.json"),
+      JSON.stringify(manifest),
+    );
+    const tarball = path.join(directory, "native.tgz");
+    execFileSync("tar", ["-czf", tarball, "-C", directory, "package"]);
+    const entry = {
+      optional: true,
+      version: "2.1.1",
+      os: ["linux"],
+      cpu: ["x64"],
+      resolved: "https://registry.npmjs.org/native/-/native-2.1.1.tgz",
+      integrity: `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`,
+    };
+    const lock = { packages: { "node_modules/native": entry } };
+    const result = supplementOptionalPlatforms(lock, directory, (args, cwd) => {
+      assert.deepEqual(args, [
+        "pack",
+        entry.resolved,
+        "--ignore-scripts",
+        "--json",
+      ]);
+      assert.equal(path.dirname(cwd), directory);
+      cpSync(tarball, path.join(cwd, "native.tgz"));
+      return JSON.stringify([{ filename: "native.tgz" }]);
+    });
+    assert.deepEqual(result.lock.packages["node_modules/native"].libc, [
+      "musl",
+    ]);
+    assert.equal(entry.libc, undefined, "original lock stays intact");
+    assert.deepEqual(result.evidence, [
+      {
+        location: "node_modules/native",
+        name: "native",
+        version: entry.version,
+        resolved: entry.resolved,
+        integrity: entry.integrity,
+        constraints: { libc: ["musl"] },
+      },
+    ]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
 });

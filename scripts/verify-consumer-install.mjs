@@ -14,6 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertPackageGraph, packageGraph } from "./package-boundaries.mjs";
 import { packageSourceDigest } from "./artifact-source.mjs";
+import { supplementOptionalPlatforms } from "./optional-platform.mjs";
 import {
   installedArtifact,
   installedProductionPaths,
@@ -188,7 +189,15 @@ try {
       const installed = Object.entries(lock.packages).filter(([location]) =>
         location.includes("node_modules/"),
       );
-      const physicalPackages = installedProductionPaths(consumer, lock);
+      const platformMetadata = supplementOptionalPlatforms(
+        lock,
+        temporary,
+        npmRun,
+      );
+      const physicalPackages = installedProductionPaths(
+        consumer,
+        platformMetadata.lock,
+      );
       if (!["workspace", "isolation"].includes(criterion))
         for (const [location] of installed)
           assert(
@@ -356,6 +365,7 @@ try {
         npm: "10.9.9",
         installed,
         physicalPackages,
+        supplementalPlatformMetadata: platformMetadata.evidence,
         paths: selected.map((name) => ({
           name,
           path: realpathSync(
