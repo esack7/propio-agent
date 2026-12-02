@@ -18,14 +18,15 @@ export function ownsPackage(owners, owner) {
       (typeof value === "string" ? value.split(/\s/)[0] : value.name) === owner,
   );
 }
-function inspectPackage(artifact, view, owner, nextMajor, baseline) {
-  assert.equal(
-    Number(artifact.version.split(".")[0]),
-    artifact.version === baseline.version
-      ? Number(baseline.version.split(".")[0])
-      : nextMajor,
-    "CLI major must follow actual npm baseline",
-  );
+function inspectPackage(artifact, view, owner, nextMajor, baseline, mode) {
+  if (mode === "publish")
+    assert.equal(
+      Number(artifact.version.split(".")[0]),
+      artifact.version === baseline.version
+        ? Number(baseline.version.split(".")[0])
+        : nextMajor,
+      "CLI major must follow actual npm baseline",
+    );
   const metadata = view([artifact.name, "maintainers", "dist-tags"]);
   if (metadata)
     assert(
@@ -33,9 +34,9 @@ function inspectPackage(artifact, view, owner, nextMajor, baseline) {
       `Unexpected ownership: ${artifact.name}`,
     );
   const existing = view([`${artifact.name}@${artifact.version}`, "dist"]);
-  if (artifact.version === baseline.version)
+  if (mode === "publish" && artifact.version === baseline.version)
     assert(existing, "Published baseline retry requires existing bytes");
-  if (existing)
+  if (mode === "publish" && existing)
     assert.equal(
       existing.integrity,
       artifact.integrity,
@@ -63,7 +64,8 @@ function packageReceipt(name, metadata, existing) {
   };
 }
 
-export function registryPreflight(artifacts, view, owner) {
+export function registryPreflight(artifacts, view, owner, mode = "archive") {
+  assert(["archive", "publish"].includes(mode));
   const baseline = view([
     "@propio-ai/agent",
     "version",
@@ -80,9 +82,9 @@ export function registryPreflight(artifacts, view, owner) {
   );
   const nextMajor = Number(baseline.version.split(".")[0]) + 1;
   const packages = artifacts.map((artifact) =>
-    inspectPackage(artifact, view, owner, nextMajor, baseline),
+    inspectPackage(artifact, view, owner, nextMajor, baseline, mode),
   );
-  return { baseline, nextMajor, owner, packages };
+  return { baseline, nextMajor, owner, mode, packages };
 }
 function tagArguments(name, tag, version) {
   if (version === null) return ["dist-tag", "rm", name, tag];
@@ -132,4 +134,16 @@ export function recordReleaseTag(version, revision, git) {
   }
   git(["push", "origin", `refs/tags/${tag}:refs/tags/${tag}`]);
   return tag;
+}
+
+export function assertPublicationPrerequisites(preflight, confirmed) {
+  assert(
+    !preflight.packages.some((entry) => entry.available),
+    "First-publication bootstrap required before any public writes; retain exact preview bytes and obtain a separate owner decision",
+  );
+  assert.equal(
+    confirmed,
+    "true",
+    "Confirm npm trusted publishers allow both npm publish and npm dist-tag for every package; whoami/access cannot verify OIDC permissions",
+  );
 }

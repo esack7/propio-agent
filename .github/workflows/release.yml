@@ -82,9 +82,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm install --global npm@11.5.1
+          npm install --global npm@11.21.3
           test "$(node --version)" = v24.10.0
-          test "$(npm --version)" = 11.5.1
+          test "$(npm --version)" = 11.21.3
       - run: npm ci
       - run: npm ci --prefix scripts/browser-tooling --ignore-scripts --no-audit --no-fund
       - run: node scripts/browser-tooling/node_modules/playwright-core/cli.js install-deps chromium
@@ -125,10 +125,10 @@ jobs:
       - name: Publish verified workspace bytes
         if: inputs.mode == 'publish'
         run: |
-          npm install --global npm@11.5.1
+          npm install --global npm@11.21.3
           node scripts/publish-workspace.mjs release-preview
         env:
-          NPM_DIST_TAG_TOKEN: ${{ secrets.NPM_DIST_TAG_TOKEN }}
+          NPM_TRUSTED_PUBLISHERS_CONFIRMED: ${{ vars.NPM_TRUSTED_PUBLISHERS_CONFIRMED }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           NPM_PUBLISH_ENABLED: ${{ vars.NPM_PUBLISH_ENABLED }}
           NPM_RELEASE_OWNER: ${{ vars.NPM_RELEASE_OWNER }}

@@ -479,6 +479,8 @@ try {
     migrationNotes: "docs/primitive-packages-migration.md",
     compatibility:
       "Node >=22; coordinated 2.0.0; exact initial siblings; incompatible public changes require a major; providers independent",
+    bootstrapPrerequisite:
+      "New names require a separate owner-approved first-publication authentication plan using these exact bytes and provenance; automated OIDC publication is blocked until names exist and trusted publishers are configured",
     publication:
       "disposable registry only; public release requires distinct operator authorization",
   };

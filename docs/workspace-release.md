@@ -25,12 +25,22 @@ Inspect and retain the preview before the distinct npm publication decision. The
 manual workflow defaults to dry-run. Publish requires the exact current main SHA,
 `NPM_PUBLISH_ENABLED=true`, trusted publishing for every package and
 `NPM_RELEASE_OWNER` matching the existing package maintainers. New names must be
-available to that scope. Configure `NPM_DIST_TAG_TOKEN` as a granular token limited
-to release-package write access, with an expiry and workflow-compatible IP/2FA
-settings. Only dist-tag commands and their pre-upload identity/access checks use
-this token; uploads continue using OIDC trusted publishing. The check requires
-`NPM_RELEASE_OWNER` identity and read-write access to every existing package.
-The operator must include newly created names in the token's allowed scope. No public publication is authorized by running the preview.
+available to that scope. Publishing and tag changes use npm 11.21.3 on Node
+24.10.0; artifact verification retains npm 10.9.9. Configure each trusted
+publisher for esack7/propio-agent, release.yml, with both **Allow npm publish**
+and **Allow npm dist-tag** selected independently. After reviewing those settings,
+the operator sets `NPM_TRUSTED_PUBLISHERS_CONFIRMED=true`. This is an operator
+attestation, not an automated OIDC permission test; whoami/access cannot test it.
+No permanent dist-tag token is required. See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/#managing-dist-tags-with-trusted-publishing).
+
+The eight new names have an outstanding external bootstrap prerequisite. This
+workflow refuses all uploads while any name is absent. At the distinct release
+decision the owner must approve a first-publication authentication plan for the
+retained exact tarballs, source SHA and provenance from this preview, then configure
+trusted publishers for those names. This implementation does not perform bootstrap,
+create placeholders, omit provenance, or authorize account configuration. The
+initial nine-package OIDC release is therefore not automatically ready. No public
+publication is authorized by running the preview.
 
 On a partial release, retain the manifest and tarballs. Never regenerate a version
 already uploaded. Rerun against those exact bytes: existing versions are reused
@@ -59,8 +69,11 @@ identical integrity; otherwise choose new coordinated versions. Receipts persist
 after each upload and before tag promotion. Previously absent latest targets are left as published under the first-publication policy.
 
 The preview records live registry baseline version/gitHead, maintainers, name
-availability, collisions and prior tags. Its major is checked against that baseline
-and its git tag. Every staged package must identify this GitHub monorepo and its
+availability, collisions and prior tags. Archive readiness does not authorize publication: same-version snapshots and
+collisions are recorded without rejecting the archive. The publisher separately
+requires the next major or an exact matching retained baseline bundle; conflicting
+bytes always fail before uploads. Versions are not bumped on ordinary main commits.
+The baseline source revision is checked against its git tag. Every staged package must identify this GitHub monorepo and its
 workspace directory for trusted publishing and provenance.
 
 After acceptance and promotion the publisher creates and pushes an annotated
