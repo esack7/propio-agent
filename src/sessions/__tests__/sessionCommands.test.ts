@@ -10,7 +10,7 @@ import {
   SessionCommandIO,
 } from "../sessionCommands.js";
 import { writeRecoveryCheckpoint, writeSnapshot } from "../sessionHistory.js";
-import { ConversationState } from "../../context/types.js";
+import { ConversationState } from "../../application/types.js";
 import { SessionIndexEntry } from "../sessionHistory.js";
 
 // ---------------------------------------------------------------------------

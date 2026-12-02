@@ -49,9 +49,8 @@ function resolveExecuteAllowlist(
 ): ReadonlySet<string> | undefined {
   const scopedLists = skillScopes
     .map((scope) => scope.allowedTools)
-    .filter(
-      (allowedTools): allowedTools is readonly string[] =>
-        Array.isArray(allowedTools) && allowedTools.length > 0,
+    .filter((allowedTools): allowedTools is readonly string[] =>
+      Array.isArray(allowedTools),
     );
 
   if (scopedLists.length === 0) {

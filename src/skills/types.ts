@@ -55,18 +55,7 @@ export interface Skill extends SkillMetadata {
   readonly skillFile: string;
 }
 
-export interface InvokedSkillRecord {
-  /** Stable identity for this invocation across session save and recovery. */
-  readonly invocationId?: string;
-  readonly name: string;
-  readonly source: SkillSource;
-  readonly skillRoot: string;
-  readonly skillFile: string;
-  readonly arguments?: string;
-  readonly content: string;
-  readonly invokedAt: string;
-  readonly scope: SkillInvocationScope;
-}
+export type { InvokedSkillRecord } from "../application/invocationState.js";
 
 export type SkillLoadDiagnosticSeverity = "info" | "warning" | "error";
 

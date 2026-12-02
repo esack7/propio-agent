@@ -3,7 +3,7 @@ import type {
   PromptPlanSnapshot,
   TurnReasoningSummary,
 } from "../../agent.js";
-import type { ConversationState } from "../../context/types.js";
+import type { ConversationState } from "../../application/types.js";
 import {
   streamAssistantTurn,
   type AssistantTurnAgent,

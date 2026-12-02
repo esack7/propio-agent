@@ -1,4 +1,4 @@
-import { DEFAULT_SUMMARY_POLICY } from "../../../context/types.js";
+import { DEFAULT_SUMMARY_POLICY } from "../../../application/types.js";
 import {
   mkdtemp,
   writeFile,

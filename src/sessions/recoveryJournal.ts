@@ -9,8 +9,8 @@ import {
   persistTurn,
 } from "../context/codec.js";
 import type { ConversationRecoveryChange } from "../context/conversationManager.js";
-import type { SessionMetadata } from "../context/persistence.js";
-import { parseSession } from "../context/persistence.js";
+import type { SessionMetadata } from "../application/persistence.js";
+import { parseSession } from "../application/persistence.js";
 import type { InvokedSkillRecord } from "../skills/types.js";
 import { isSafeSessionId } from "./sessionId.js";
 

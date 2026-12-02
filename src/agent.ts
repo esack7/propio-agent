@@ -94,7 +94,7 @@ import {
   type AgentToolScope,
 } from "./agent-core/index.js";
 import { buildSystemPromptContext } from "./prompt/systemPromptContext.js";
-import { ContextManager } from "./context/contextManager.js";
+import { ContextManager } from "./application/contextManager.js";
 import type { ConversationRecoveryChange } from "./context/conversationManager.js";
 import {
   ArtifactToolResult,
@@ -107,7 +107,7 @@ import {
   PinnedMemoryRecord,
   PinFactInput,
   UpdateMemoryInput,
-} from "./context/types.js";
+} from "./application/types.js";
 import {
   SummaryManager,
   type SummaryGenerationHooks,
@@ -118,7 +118,7 @@ import {
   parseSession,
   restoreConversationState,
   SessionMetadata,
-} from "./context/persistence.js";
+} from "./application/persistence.js";
 import {
   getDefaultSessionsDir,
   writeInProgressMarker,

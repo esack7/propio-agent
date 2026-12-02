@@ -1,4 +1,4 @@
-import { ContextManager } from "../contextManager.js";
+import { ContextManager } from "../../application/contextManager.js";
 import {
   serializeSession,
   parseSession,
@@ -6,7 +6,7 @@ import {
   SessionParseError,
   SessionMetadata,
   PersistedSessionV1,
-} from "../persistence.js";
+} from "../../application/persistence.js";
 import {
   ArtifactToolResult,
   RollingSummaryRecord,
@@ -14,7 +14,7 @@ import {
   DEFAULT_SUMMARY_POLICY,
   ConversationState,
   PinnedMemoryRecord,
-} from "../types.js";
+} from "../../application/types.js";
 import { Buffer } from "buffer";
 
 import {

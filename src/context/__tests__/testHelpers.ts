@@ -1,9 +1,9 @@
-import { ContextManager } from "../contextManager.js";
+import { ContextManager } from "../../application/contextManager.js";
 import {
   serializeSession,
   parseSession,
   restoreConversationState,
-} from "../persistence.js";
+} from "../../application/persistence.js";
 import type {
   ArtifactToolResult,
   ArtifactRecord,
@@ -12,8 +12,11 @@ import type {
   TurnEntry,
   PinnedMemoryRecord,
   SessionMetadata,
-} from "../types.js";
-import { DEFAULT_BUDGET_POLICY, DEFAULT_SUMMARY_POLICY } from "../types.js";
+} from "../../application/types.js";
+import {
+  DEFAULT_BUDGET_POLICY,
+  DEFAULT_SUMMARY_POLICY,
+} from "../../application/types.js";
 import type { ChatMessage } from "@propio-ai/providers";
 import type {
   PromptBuildRequest,

@@ -1,11 +1,11 @@
-import { ContextManager } from "../contextManager.js";
+import { ContextManager } from "../../application/contextManager.js";
 import { RESERVED_OUTPUT_TOKENS, estimateTokens } from "../../diagnostics.js";
 import {
   ArtifactToolResult,
   RollingSummaryRecord,
   DEFAULT_SUMMARY_POLICY,
-} from "../types.js";
-import type { PinFactInput } from "../types.js";
+} from "../../application/types.js";
+import type { PinFactInput } from "../../application/types.js";
 import { MemoryValidationError } from "../memoryManager.js";
 import { expectThreeMessagePlanRoles } from "./testHelpers.js";
 

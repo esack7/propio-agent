@@ -2,7 +2,10 @@ import type { ChatStreamEvent, LLMProvider } from "@propio-ai/providers";
 import { createDefaultToolRegistry } from "../../tools/factory.js";
 import { SessionTaskList } from "../taskList.js";
 import { createTestAgent } from "../../__tests__/testHelpers.js";
-import { parseSession, SessionParseError } from "../../context/persistence.js";
+import {
+  parseSession,
+  SessionParseError,
+} from "../../application/persistence.js";
 import { InMemoryPermissionStore, PolicyEngine } from "../../policy/index.js";
 
 function registry(taskList = new SessionTaskList()) {

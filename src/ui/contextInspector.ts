@@ -6,7 +6,7 @@ import type {
   ConversationState,
   TurnRecord,
   TurnEntry,
-} from "../context/types.js";
+} from "../application/types.js";
 import type { ChatMessage } from "@propio-ai/providers";
 import type { PromptPlanSnapshot } from "../agent.js";
 import { estimateTokens } from "../diagnostics.js";

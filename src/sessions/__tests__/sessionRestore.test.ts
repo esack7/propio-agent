@@ -3,8 +3,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { ChatRequest } from "@propio-ai/providers";
 import { createTestAgent } from "../../__tests__/testHelpers.js";
-import { ContextManager } from "../../context/contextManager.js";
-import { parseSession, serializeSession } from "../../context/persistence.js";
+import { ContextManager } from "../../application/contextManager.js";
+import {
+  parseSession,
+  serializeSession,
+} from "../../application/persistence.js";
 import { createProtocolEvent } from "../../agent-core/protocol.js";
 import {
   readRecoveryJournal,
