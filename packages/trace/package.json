@@ -13,46 +13,57 @@
   ],
   "exports": {
     ".": {
+      "propio-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./measurements": {
+      "propio-source": "./src/measurements.ts",
       "types": "./dist/measurements.d.ts",
       "import": "./dist/measurements.js"
     },
     "./providerPayload": {
+      "propio-source": "./src/providerPayload.ts",
       "types": "./dist/providerPayload.d.ts",
       "import": "./dist/providerPayload.js"
     },
     "./inspection": {
+      "propio-source": "./src/inspection.ts",
       "types": "./dist/inspection.d.ts",
       "import": "./dist/inspection.js"
     },
     "./types": {
+      "propio-source": "./src/types.ts",
       "types": "./dist/types.d.ts",
       "import": "./dist/types.js"
     },
     "./recorder": {
+      "propio-source": "./src/recorder.ts",
       "types": "./dist/recorder.d.ts",
       "import": "./dist/recorder.js"
     },
     "./revisions": {
+      "propio-source": "./src/revisions.ts",
       "types": "./dist/revisions.d.ts",
       "import": "./dist/revisions.js"
     },
     "./journal": {
+      "propio-source": "./src/journal.ts",
       "types": "./dist/journal.d.ts",
       "import": "./dist/journal.js"
     },
     "./playback": {
+      "propio-source": "./src/playback.ts",
       "types": "./dist/playback.d.ts",
       "import": "./dist/playback.js"
     },
     "./redaction": {
+      "propio-source": "./src/redaction.ts",
       "types": "./dist/redaction.d.ts",
       "import": "./dist/redaction.js"
     },
     "./syncDirectory": {
+      "propio-source": "./src/syncDirectory.ts",
       "types": "./dist/syncDirectory.d.ts",
       "import": "./dist/syncDirectory.js"
     }

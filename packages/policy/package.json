@@ -13,34 +13,42 @@
   ],
   "exports": {
     ".": {
+      "propio-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./approval": {
+      "propio-source": "./src/approval.ts",
       "types": "./dist/approval.d.ts",
       "import": "./dist/approval.js"
     },
     "./capabilities": {
+      "propio-source": "./src/capabilities.ts",
       "types": "./dist/capabilities.d.ts",
       "import": "./dist/capabilities.js"
     },
     "./engine": {
+      "propio-source": "./src/engine.ts",
       "types": "./dist/engine.d.ts",
       "import": "./dist/engine.js"
     },
     "./modes": {
+      "propio-source": "./src/modes.ts",
       "types": "./dist/modes.d.ts",
       "import": "./dist/modes.js"
     },
     "./rules": {
+      "propio-source": "./src/rules.ts",
       "types": "./dist/rules.d.ts",
       "import": "./dist/rules.js"
     },
     "./presets": {
+      "propio-source": "./src/presets.ts",
       "types": "./dist/presets.d.ts",
       "import": "./dist/presets.js"
     },
     "./store": {
+      "propio-source": "./src/store.ts",
       "types": "./dist/store.d.ts",
       "import": "./dist/store.js"
     }

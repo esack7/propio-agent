@@ -13,30 +13,37 @@
   ],
   "exports": {
     ".": {
+      "propio-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./shared": {
+      "propio-source": "./src/shared.ts",
       "types": "./dist/shared.d.ts",
       "import": "./dist/shared.js"
     },
     "./parser": {
+      "propio-source": "./src/parser.ts",
       "types": "./dist/parser.d.ts",
       "import": "./dist/parser.js"
     },
     "./types": {
+      "propio-source": "./src/types.ts",
       "types": "./dist/types.d.ts",
       "import": "./dist/types.js"
     },
     "./nodeLoader": {
+      "propio-source": "./src/nodeLoader.ts",
       "types": "./dist/nodeLoader.d.ts",
       "import": "./dist/nodeLoader.js"
     },
     "./registry": {
+      "propio-source": "./src/registry.ts",
       "types": "./dist/registry.d.ts",
       "import": "./dist/registry.js"
     },
     "./discovery": {
+      "propio-source": "./src/discovery.ts",
       "types": "./dist/discovery.d.ts",
       "import": "./dist/discovery.js"
     }

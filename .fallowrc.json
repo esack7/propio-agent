@@ -38,5 +38,8 @@
   ],
   "audit": {
     "healthBaseline": "docs/leaf-health-baseline.json"
+  },
+  "resolve": {
+    "conditions": ["propio-source"]
   }
 }

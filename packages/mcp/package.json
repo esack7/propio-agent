@@ -16,62 +16,77 @@
   ],
   "exports": {
     ".": {
+      "propio-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./index": {
+      "propio-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./connectionManager": {
+      "propio-source": "./src/connectionManager.ts",
       "types": "./dist/connectionManager.d.ts",
       "import": "./dist/connectionManager.js"
     },
     "./remoteClient": {
+      "propio-source": "./src/remoteClient.ts",
       "types": "./dist/remoteClient.d.ts",
       "import": "./dist/remoteClient.js"
     },
     "./catalog": {
+      "propio-source": "./src/catalog.ts",
       "types": "./dist/catalog.d.ts",
       "import": "./dist/catalog.js"
     },
     "./cleanup": {
+      "propio-source": "./src/cleanup.ts",
       "types": "./dist/cleanup.d.ts",
       "import": "./dist/cleanup.js"
     },
     "./content": {
+      "propio-source": "./src/content.ts",
       "types": "./dist/content.d.ts",
       "import": "./dist/content.js"
     },
     "./internalTypes": {
+      "propio-source": "./src/internalTypes.ts",
       "types": "./dist/internalTypes.d.ts",
       "import": "./dist/internalTypes.js"
     },
     "./oauth": {
+      "propio-source": "./src/oauth.ts",
       "types": "./dist/oauth.d.ts",
       "import": "./dist/oauth.js"
     },
     "./prompts": {
+      "propio-source": "./src/prompts.ts",
       "types": "./dist/prompts.d.ts",
       "import": "./dist/prompts.js"
     },
     "./resources": {
+      "propio-source": "./src/resources.ts",
       "types": "./dist/resources.d.ts",
       "import": "./dist/resources.js"
     },
     "./toolName": {
+      "propio-source": "./src/toolName.ts",
       "types": "./dist/toolName.d.ts",
       "import": "./dist/toolName.js"
     },
     "./types": {
+      "propio-source": "./src/types.ts",
       "types": "./dist/types.d.ts",
       "import": "./dist/types.js"
     },
     "./validation": {
+      "propio-source": "./src/validation.ts",
       "types": "./dist/validation.d.ts",
       "import": "./dist/validation.js"
     },
     "./deferredSchemas": {
+      "propio-source": "./src/deferredSchemas.ts",
       "types": "./dist/deferredSchemas.d.ts",
       "import": "./dist/deferredSchemas.js"
     }

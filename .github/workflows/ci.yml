@@ -54,6 +54,11 @@ jobs:
       - run: npm ci
       - run: npm run fallow:audit
       - run: npm run fallow:check
+      # Packaging must not change the source graph used by the quality gates.
+      - run: npm run build
+      - run: npm run pack:cli -- --pack-destination /tmp
+      - run: npm run fallow:audit
+      - run: npm run fallow:check
 
   commit-convention:
     name: commit convention
