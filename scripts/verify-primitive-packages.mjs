@@ -13,6 +13,14 @@ import { fileURLToPath } from "node:url";
 
 if (
   JSON.stringify(process.argv.slice(2)) ===
+  JSON.stringify(["leaf-packages", "leaf-contracts"])
+) {
+  await import("./verify-leaf-packages.mjs");
+  process.exit(0);
+}
+
+if (
+  JSON.stringify(process.argv.slice(2)) ===
   JSON.stringify(["mcp-feasibility", "mcp-feasibility"])
 ) {
   await import("./verify-mcp-feasibility.mjs");
@@ -105,6 +113,19 @@ try {
       required,
     );
   }
+  const leaves = ["policy", "skills", "trace", "context"].map((name) => {
+    const [artifact] = JSON.parse(
+      run([
+        "pack",
+        "--workspace",
+        `@propio-ai/${name}`,
+        "--json",
+        "--pack-destination",
+        temporary,
+      ]),
+    );
+    return path.join(temporary, artifact.filename);
+  });
   const consumer = path.join(temporary, "consumer");
   mkdirSync(consumer);
   writeFileSync(
@@ -118,6 +139,7 @@ try {
       "--no-audit",
       "--no-fund",
       path.join(temporary, packed.filename),
+      ...leaves,
     ],
     consumer,
   );

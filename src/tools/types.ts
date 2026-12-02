@@ -54,22 +54,7 @@ export type ToolExecutionOutcome =
       readonly afterHash: string;
       readonly sideEffect: "completed";
     }
-  | {
-      readonly kind: "mcp_call";
-      readonly classification:
-        | "succeeded"
-        | "remote_error"
-        | "timed_out"
-        | "transport_error"
-        | "cancelled";
-      readonly serverName: string;
-      readonly remoteToolName: string;
-      readonly timeoutMs: number;
-      readonly durationMs: number;
-      readonly completion: "confirmed" | "not_started" | "unknown";
-      readonly sideEffect: "none" | "unknown";
-      readonly protocolErrorCode?: number;
-    };
+  | import("./contentTypes.js").McpCallOutcome;
 
 export interface ToolExecutionResult {
   status: ToolExecutionStatus;

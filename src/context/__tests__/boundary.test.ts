@@ -27,7 +27,7 @@ import { legacySessionFixture } from "./fixtures/legacySessions.js";
 
 describe("reusable context boundary", () => {
   it("keeps every production context module independent of application skill records", () => {
-    expect(productionImports(path.resolve("src/context"))).not.toEqual(
+    expect(productionImports(path.resolve("packages/context/src"))).not.toEqual(
       expect.arrayContaining([
         expect.stringMatching(/(?:^|\/)(?:skills|application)(?:\/|$)/),
       ]),

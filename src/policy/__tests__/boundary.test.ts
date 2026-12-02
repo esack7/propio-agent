@@ -1,9 +1,8 @@
 import { describe, expect, it } from "@jest/globals";
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 
-const policyDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+const policyDir = resolve("packages/policy/src");
 const sources = readdirSync(policyDir)
   .filter((name) => name.endsWith(".ts"))
   .map((name) => ({
@@ -29,7 +28,7 @@ describe("policy import boundary", () => {
       const specifiers = [...text.matchAll(IMPORT)].map((match) => match[1]);
       for (const specifier of specifiers) {
         if (specifier.startsWith("./")) {
-          // Stays inside src/policy: no parent directory, no subdirectory.
+          // Stays inside packages/policy/src: no parent directory, no subdirectory.
           expect(specifier).toMatch(/^\.\/[A-Za-z]+\.js$/);
         } else {
           expect(ALLOWED_PACKAGES.has(specifier)).toBe(true);
