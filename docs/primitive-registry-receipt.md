@@ -13,7 +13,9 @@ releases may move latest without invalidating this exact-version receipt.
 The verifier requires the completed tagged release and all nine exact artifact
 receipts, downloads public metadata and tarballs, compares SHA-256 and SHA-512,
 and repeats clean registry-only production installs with npm 10.9.9. npm's
-signature/provenance verification runs in each consumer. The server runs in
+signature/provenance verification runs in each consumer using separately installed
+npm 11.21.3 tooling; npm 10.9.9 remains the installer for reproducible dependency
+and shrinkwrap comparisons. Signature audit failures remain fatal. The server runs in
 ordinary and linked layouts with isolated type and browser tooling; CLI closure
 comparison includes applicable optional dependencies. Run browser acceptance on
 Ubuntu 24.04. See [migration guidance](primitive-packages-migration.md).
