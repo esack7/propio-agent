@@ -86,7 +86,7 @@ interface ProviderTraceEventBase {
   readonly requestedModel: string;
   readonly trace: ProviderTraceContext;
 }
-export interface ProviderTraceContext {
+interface ProviderTraceContext {
   readonly sessionId?: string;
   readonly runId?: string;
   readonly turnId?: string;

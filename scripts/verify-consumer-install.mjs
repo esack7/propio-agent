@@ -153,9 +153,13 @@ try {
           "--no-audit",
           "--no-fund",
           `--install-strategy=${strategy}`,
-          ...artifacts
-            .filter((a) => selected.includes(a.name.slice(11)))
-            .map((a) => path.join(temporary, a.filename)),
+          ...selected.map((name) => {
+            const artifact = artifacts.find(
+              (value) => value.name === `@propio-ai/${name}`,
+            );
+            assert(artifact, `Missing candidate: ${name}`);
+            return path.join(temporary, artifact.filename);
+          }),
         ],
         consumer,
       );

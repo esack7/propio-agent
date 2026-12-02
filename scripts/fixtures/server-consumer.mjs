@@ -8,30 +8,54 @@ import { ToolRegistry, createExecutableTool } from "@propio-ai/tools";
 import { McpConnectionManager } from "@propio-ai/mcp";
 import { InMemoryPermissionStore, PolicyEngine } from "@propio-ai/policy";
 
+async function serveApplication(req, res) {
+  const url = new URL(req.url, "http://localhost");
+  const owner = owners.find(
+    (value) => value.owner === url.searchParams.get("owner"),
+  );
+  if (owner) return serveOwner(req, res, url, owner);
+  servePage(res);
+}
+async function serveOwner(req, res, url, owner) {
+  if (req.method === "POST") {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(owner.session.dispatch(JSON.parse(body))));
+    return;
+  }
+  if (url.pathname === "/events") {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(owner.events));
+    return;
+  }
+  servePage(res);
+}
+function servePage(res) {
+  res.setHeader("content-type", "text/html");
+  res.end(`<button id="submit">Submit</button><button id="deny">Deny</button><button id="approve">Approve</button><pre id="events"></pre><script>
+const owner=new URLSearchParams(location.search).get('owner');let events=[];let serial=0;
+async function command(value){return fetch('/command?owner='+owner,{method:'POST',body:JSON.stringify({commandId:'browser-'+(++serial),...value})}).then(r=>r.json())}
+document.getElementById('submit').onclick=()=>command({type:'submit',text:'Echo for '+owner});
+for(const action of ['deny','approve'])document.getElementById(action).onclick=()=>{const request=events.map(e=>e.event).filter(e=>e.type==='approval_requested').at(-1).request;return command({type:'answer_approval',answer:{requestId:request.id,decision:action==='deny'?'deny':'allow_once'}})};
+setInterval(async()=>{events=await fetch('/events?owner='+owner).then(r=>r.json());document.getElementById('events').textContent=JSON.stringify(events)},25);
+</script>`);
+}
+
+async function clickAll(pages, action) {
+  await Promise.all(pages.map((page) => page.click(`#${action}`)));
+}
 const calls = [];
-const remote = createServer(async (req, res) => {
-  if (req.method !== "POST") {
-    res.writeHead(405).end();
-    return;
-  }
-  let text = "";
-  for await (const chunk of req) text += chunk;
-  const message = JSON.parse(text);
-  if (message.id === undefined) {
-    res.writeHead(202).end();
-    return;
-  }
-  let result;
+function remoteResult(message) {
   switch (message.method) {
     case "initialize":
-      result = {
+      return {
         protocolVersion: "2025-03-26",
         capabilities: { tools: {} },
         serverInfo: { name: "echo", version: "1" },
       };
-      break;
     case "tools/list":
-      result = {
+      return {
         tools: [
           {
             name: "echo",
@@ -44,19 +68,30 @@ const remote = createServer(async (req, res) => {
           },
         ],
       };
-      break;
     case "tools/call":
       calls.push(message.params.arguments.owner);
-      result = {
+      return {
         content: [
           { type: "text", text: `echo:${message.params.arguments.owner}` },
         ],
       };
-      break;
     default:
-      res.writeHead(400).end();
-      return;
+      throw new Error(`Unexpected MCP method: ${message.method}`);
   }
+}
+const remote = createServer(async (req, res) => {
+  if (req.method !== "POST") {
+    res.writeHead(405).end();
+    return;
+  }
+  let text = "";
+  for await (const chunk of req) text += chunk;
+  const message = JSON.parse(text);
+  if (message.id === undefined) {
+    res.writeHead(202).end();
+    return;
+  }
+  const result = remoteResult(message);
   res.writeHead(200, { "content-type": "application/json" });
   res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
 });
@@ -167,32 +202,7 @@ try {
     session.subscribeProtocol((event) => events.push(event));
     owners.push({ owner, manager, context, session, events });
   }
-  app = createServer(async (req, res) => {
-    const url = new URL(req.url, "http://localhost");
-    const owner = owners.find(
-      (value) => value.owner === url.searchParams.get("owner"),
-    );
-    if (req.method === "POST" && owner) {
-      let body = "";
-      for await (const chunk of req) body += chunk;
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify(owner.session.dispatch(JSON.parse(body))));
-      return;
-    }
-    if (url.pathname === "/events" && owner) {
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify(owner.events));
-      return;
-    }
-    res.setHeader("content-type", "text/html");
-    res.end(`<button id="submit">Submit</button><button id="deny">Deny</button><button id="approve">Approve</button><pre id="events"></pre><script>
-const owner=new URLSearchParams(location.search).get('owner');let events=[];let serial=0;
-async function command(value){return fetch('/command?owner='+owner,{method:'POST',body:JSON.stringify({commandId:'browser-'+(++serial),...value})}).then(r=>r.json())}
-document.getElementById('submit').onclick=()=>command({type:'submit',text:'Echo for '+owner});
-for(const action of ['deny','approve'])document.getElementById(action).onclick=()=>{const request=events.map(e=>e.event).filter(e=>e.type==='approval_requested').at(-1).request;return command({type:'answer_approval',answer:{requestId:request.id,decision:action==='deny'?'deny':'allow_once'}})};
-setInterval(async()=>{events=await fetch('/events?owner='+owner).then(r=>r.json());document.getElementById('events').textContent=JSON.stringify(events)},25);
-</script>`);
-  });
+  app = createServer(serveApplication);
   app.listen(0, "127.0.0.1");
   await once(app, "listening");
   if (process.env.PRIMITIVE_BROWSER) {
@@ -216,7 +226,7 @@ setInterval(async()=>{events=await fetch('/events?owner='+owner).then(r=>r.json(
         { type, count },
       );
     }
-    await Promise.all(pages.map((page) => page.click("#submit")));
+    await clickAll(pages, "submit");
     await Promise.all(pages.map((page) => wait(page, "approval_requested")));
     const foreign = owners[1].session.dispatch({
       type: "answer_approval",
@@ -229,12 +239,12 @@ setInterval(async()=>{events=await fetch('/events?owner='+owner).then(r=>r.json(
       },
     });
     assert.equal(foreign.accepted, false);
-    await Promise.all(pages.map((page) => page.click("#deny")));
+    await clickAll(pages, "deny");
     await Promise.all(pages.map((page) => wait(page, "session_turn_ended")));
     assert.deepEqual(calls, []);
-    await Promise.all(pages.map((page) => page.click("#submit")));
+    await clickAll(pages, "submit");
     await Promise.all(pages.map((page) => wait(page, "approval_requested", 2)));
-    await Promise.all(pages.map((page) => page.click("#approve")));
+    await clickAll(pages, "approve");
     await Promise.all(pages.map((page) => wait(page, "session_turn_ended", 2)));
     assert.deepEqual(calls.sort(), ["one", "two"]);
     for (const value of owners) {
