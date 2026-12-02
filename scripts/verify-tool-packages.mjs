@@ -205,9 +205,28 @@ function verifyConsumer(consumer, local, strategy) {
     consumer,
   );
   run(process.execPath, ["verify.mjs"], consumer);
-  verifyEntries(consumer, local);
+  verifyEntries(consumer, local, strategy);
 }
-function verifyEntries(consumer, local) {
+function verifyEntries(consumer, local, strategy) {
+  // Verify runtime isolation before adding the consumer's type-checking tools.
+  // Linked installs keep transitive @types/node private to tools-local; Node
+  // declarations also need an explicit consumer type root for undici's
+  // reference directives. Supply it as a development dependency, as a Node
+  // TypeScript application would, without changing the production closure.
+  run(
+    "npm",
+    [
+      "install",
+      "--save-dev",
+      "--include=dev",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      `--install-strategy=${strategy}`,
+      "@types/node@26.1.0",
+    ],
+    consumer,
+  );
   const selected = local ? ["tools", "tools-local"] : ["tools"];
   const entries = selected.flatMap((name) =>
     Object.keys(
