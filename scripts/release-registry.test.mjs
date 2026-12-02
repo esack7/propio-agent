@@ -5,6 +5,56 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { disposableRegistry } from "./release-registry.mjs";
+import { publishCandidates } from "./release-operations.mjs";
+
+test("accepted uploads wait for scanning without uploading twice", async () => {
+  let reads = 0;
+  let uploads = 0;
+  const artifact = {
+    name: "@propio-ai/policy",
+    version: "2.0.0",
+    integrity: "verified",
+  };
+  const result = await publishCandidates([artifact], {
+    availability: { timeoutMs: 1000, intervalMs: 1 },
+    version: async () => (++reads > 3 ? { integrity: "verified" } : null),
+    upload: async () => {
+      uploads++;
+    },
+  });
+  assert.equal(uploads, 1);
+  assert.equal(reads, 4);
+  assert.deepEqual(result, [{ ...artifact, reused: false }]);
+});
+
+test("processing timeout preserves the accepted upload and rejects conflicts", async () => {
+  const artifact = {
+    name: "@propio-ai/policy",
+    version: "2.0.0",
+    integrity: "verified",
+  };
+  let uploads = 0;
+  const registry = {
+    availability: { timeoutMs: 0, intervalMs: 1 },
+    version: async () => null,
+    upload: async () => {
+      uploads++;
+    },
+  };
+  await assert.rejects(
+    publishCandidates([artifact], registry),
+    /processing remains pending/,
+  );
+  assert.equal(uploads, 1);
+  let reads = 0;
+  registry.version = async () =>
+    ++reads > 1 ? { integrity: "conflict" } : null;
+  await assert.rejects(
+    publishCandidates([artifact], registry),
+    /Unconfirmed upload/,
+  );
+  assert.equal(uploads, 2);
+});
 
 test("registry derives shrinkwrap metadata from uploaded bytes", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "release-registry-test-"));

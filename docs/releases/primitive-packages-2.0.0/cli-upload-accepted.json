@@ -1,0 +1,8 @@
+{
+  "name": "@propio-ai/agent",
+  "version": "2.0.0",
+  "integrity": "sha512-Q/FdeMBb7Nb75kgt7XRVCZxL7YOSzdmG27s+y8zsLze8ExU8AW8CxfP4p6I7nW1bY/1glph2lEK3mTUVfHeQ7w==",
+  "sourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+  "workflow": "https://github.com/esack7/propio-agent/actions/runs/46909369517",
+  "status": "Npm trusted-publishing upload accepted; workflow failed immediate confirmation during registry scanning. Do not upload again while processing."
+}

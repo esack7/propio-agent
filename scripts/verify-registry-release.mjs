@@ -70,6 +70,37 @@ try {
     }).trim(),
     "10.9.9",
   );
+  // Keep install/lock semantics pinned to npm 10, but use the release
+  // verifier's newer Sigstore trust material for public signature audits.
+  // npm 10's bundled keys cannot verify these published attestations.
+  const signatureTooling = path.join(temporary, "signature-tooling");
+  const signatureCli = path.join(
+    signatureTooling,
+    "node_modules/npm/bin/npm-cli.js",
+  );
+  if (process.env.PRIMITIVE_REQUIRE_PROVENANCE === "1") {
+    execFileSync(
+      "npm",
+      [
+        "install",
+        "--prefix",
+        signatureTooling,
+        "--registry=https://registry.npmjs.org",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        "npm@11.21.3",
+      ],
+      { env, stdio: "inherit" },
+    );
+    assert.equal(
+      execFileSync(process.execPath, [signatureCli, "--version"], {
+        env,
+        encoding: "utf8",
+      }).trim(),
+      "11.21.3",
+    );
+  }
   const browserTools = path.join(temporary, "browser-tooling");
   cpSync(new URL("./browser-tooling", import.meta.url), browserTools, {
     recursive: true,
@@ -126,6 +157,17 @@ try {
       ],
       { cwd: consumer, env, stdio: "inherit" },
     );
+    if (process.env.PRIMITIVE_REQUIRE_PROVENANCE === "1")
+      execFileSync(
+        process.execPath,
+        [
+          signatureCli,
+          "audit",
+          "signatures",
+          "--registry=https://registry.npmjs.org",
+        ],
+        { cwd: consumer, env, stdio: "inherit" },
+      );
     const lock = JSON.parse(
       readFileSync(path.join(consumer, "package-lock.json")),
     );

@@ -1,0 +1,30 @@
+{
+  "name": "@propio-ai/mcp",
+  "authorization": "Owner-approved first-publication and trusted-publisher setup",
+  "before": null,
+  "requested": {
+    "type": "github",
+    "claims": {
+      "repository": "esack7/propio-agent",
+      "workflow_ref": {
+        "file": "release.yml"
+      }
+    },
+    "permissions": ["createPackage", "manageDistTags"]
+  },
+  "after": [
+    {
+      "id": "871f667e-e718-491b-840e-b47ed127a6b7",
+      "type": "github",
+      "claims": {
+        "repository": "esack7/propio-agent",
+        "workflow_ref": {
+          "file": "release.yml"
+        },
+        "environment": null
+      },
+      "permissions": ["createPackage", "createStagedPackage", "manageDistTags"]
+    }
+  ],
+  "verifiedAt": "2026-12-02T14:58:33.295Z"
+}

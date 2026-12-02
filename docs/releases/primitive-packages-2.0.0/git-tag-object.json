@@ -1,0 +1,24 @@
+{
+  "node_id": "TA_kwDORKPG6toAKDE4MTdjMzY4OGEzNDQ3YjM4N2VmNDZlMWFlOTg2Njk1ZjM3MzA5MTk",
+  "sha": "1817c3688a3447b387ef46e1ae986695f3730919",
+  "url": "https://api.github.com/repos/esack7/propio-agent/git/tags/1817c3688a3447b387ef46e1ae986695f3730919",
+  "tagger": {
+    "name": "github-actions[bot]",
+    "email": "41898282+github-actions[bot]@users.noreply.github.com",
+    "date": "2026-12-02T15:15:41Z"
+  },
+  "object": {
+    "sha": "be61edae23de48601fc865a8d3d3b9090f320f01",
+    "type": "commit",
+    "url": "https://api.github.com/repos/esack7/propio-agent/git/commits/be61edae23de48601fc865a8d3d3b9090f320f01"
+  },
+  "tag": "v2.0.0",
+  "message": "Release 2.0.0\n",
+  "verification": {
+    "verified": false,
+    "reason": "unsigned",
+    "signature": null,
+    "payload": null,
+    "verified_at": null
+  }
+}

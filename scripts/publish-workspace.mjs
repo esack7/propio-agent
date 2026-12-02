@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { publishCandidates, promoteCandidates } from "./release-operations.mjs";
+import { verifyRegistryBytes } from "./registry-receipt.mjs";
 
 import {
   assertRepository,
@@ -50,14 +50,7 @@ const artifacts = manifest.artifacts;
 for (const artifact of artifacts) {
   assert.equal(path.basename(artifact.filename), artifact.filename);
   const bytes = readFileSync(path.join(directory, artifact.filename));
-  assert.equal(
-    createHash("sha256").update(bytes).digest("hex"),
-    artifact.sha256,
-  );
-  assert.equal(
-    `sha512-${createHash("sha512").update(bytes).digest("base64")}`,
-    artifact.integrity,
-  );
+  verifyRegistryBytes(artifact, bytes);
   const packedManifest = JSON.parse(
     execFileSync(
       "tar",
@@ -106,6 +99,7 @@ function persist() {
 const registry = {
   recordArtifact: async (artifact) => {
     receipt.artifacts.push(artifact);
+    delete receipt.pendingArtifact;
     persist();
   },
   recordTags: async (tags) => {
@@ -113,7 +107,7 @@ const registry = {
     persist();
   },
   version: async (name, version) => view([`${name}@${version}`, "dist"]),
-  upload: async (artifact) =>
+  upload: async (artifact) => {
     npm([
       "publish",
       path.join(directory, artifact.filename),
@@ -121,7 +115,15 @@ const registry = {
       "--provenance",
       "--access=public",
       "--tag=primitive-staging",
-    ]),
+    ]);
+    receipt.pendingArtifact = {
+      name: artifact.name,
+      version: artifact.version,
+      integrity: artifact.integrity,
+      status: "accepted; awaiting registry processing",
+    };
+    persist();
+  },
   tags: async (name) => view([name, "dist-tags"]) ?? {},
   tag: npmTagAdapter(npm, async (name) => view([name, "dist-tags"]) ?? {}),
 };

@@ -1,0 +1,126 @@
+{
+  "artifactSourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+  "provenanceControllerRevision": "e2c6997a825d26d0a9162f0db5acb80f876f9f3a",
+  "workflow": "https://github.com/esack7/propio-agent/actions/runs/46902825465",
+  "certificateIdentity": "https://github.com/esack7/propio-agent/.github/workflows/release.yml@refs/heads/codex/primitive-packages-registry-receipt",
+  "all9Passed": true,
+  "receipts": [
+    {
+      "name": "@propio-ai/policy",
+      "version": "2.0.0",
+      "integrity": "sha512-x/4Q0XJ6zjvkcEVzvfqGpZKVt36wQhQBWkkwDrHs91hdHxxW+hu4omR7F7oNqPqfOYEsSJXQEJ3uJ4cPUgkpcg==",
+      "provenanceSha256": "5f1ada80ba7280a6d8834e0571dac1da936cf4ecd2845c407e4d49e9f6092ef8",
+      "subject": {
+        "name": "pkg:npm/%40propio-ai/policy@2.0.0",
+        "digest": {
+          "sha512": "c7fe10d1727ace3be4704573bdfa86a59295b77eb04214015a49300eb1ecf7585d1f1c56fa1bb8a2647b17ba0da8fa9f39812c4895d0109dee27870f52092972"
+        }
+      },
+      "passed": true
+    },
+    {
+      "name": "@propio-ai/skills",
+      "version": "2.0.0",
+      "integrity": "sha512-lCZzs/kohe8pTlrcedMTVZS+JMnqCPSIBOyZMvA3EJ18EjzjSWH71t3k5aMdPPlc3JoKZwrcw57dIelfoQOwkg==",
+      "provenanceSha256": "c017a97f239cf1aace59b56ee28ed330c55bb9c3695375f7d7221aafd64c70ab",
+      "subject": {
+        "name": "pkg:npm/%40propio-ai/skills@2.0.0",
+        "digest": {
+          "sha512": "942673b3f92885ef294e5adc79d3135594be24c9ea08f48804ec9932f037109d7c123ce34961fbd6dde4e5a31d3cf95cdc9a0a670adcc39edd21e95fa103b092"
+        }
+      },
+      "passed": true
+    },
+    {
+      "name": "@propio-ai/trace",
+      "version": "2.0.0",
+      "integrity": "sha512-A61IcZEC8fVDlKgaqxwQg+1I2CB2wyvPbjqP4Hg74w74Xu4UhLVIcU1TQ3SK10ds+qgPRd6goga2A0Ol0avkWQ==",
+      "provenanceSha256": "e0ae169b36cf804d92bcb75fe2e504142f19cbb0565d235c57c071b2110a8aa2",
+      "subject": {
+        "name": "pkg:npm/%40propio-ai/trace@2.0.0",
+        "digest": {
+          "sha512": "03ad48719102f1f54394a81aab1c1083ed48d82076c32bcf6e3a8fe0783be30ef85eee1484b548714d5343748ad7476cfaa80f45dea0a206b60343a5d1abe459"
+        }
+      },
+      "passed": true
+    },
+    {
+      "name": "@propio-ai/context",
+      "version": "2.0.0",
+      "integrity": "sha512-2Sgbq+zPbmTyO5RHXP6B1cEo699rFrxlL0iti6JQ8j37jAd39VXR/BSAO42KEjm32b+usj+BtiLDTZaoSTR/Vw==",
+      "provenanceSha256": "b6d94caf6637d502db2e3a4ac15c6ea90bd67f0061eb9123f2a31f66ccbc5ada",
+      "subject": {
+        "name": "pkg:npm/%40propio-ai/context@2.0.0",
+        "digest": {
+          "sha512": "d9281babeccf6e64f23b94475cfe81d5c128ebdf6b16bc652f48ad8ba250f23dfb8c0777f555d1fc14803b8d8a1239b7d9bfaeb23f81b622c34d96a849347f57"
+        }
+      },
+      "passed": true
+    },
+    {
+      "name": "@propio-ai/tools",
+      "version": "2.0.0",
+      "integrity": "sha512-tSzYIec6u64TUhKEpa9fkPWEKByE9uXPN/HepeaMlQrxcBRwfoaomd9WlyLda3OsM/DFis7okrZiFvBuh2LI5g==",
+      "provenanceSha256": "88f0e900d49a0dca986f39deb4d059e8910c7aedb2df3ca8308e13d27a6d4694",
+      "subject": {
+        "name": "pkg:npm/%40propio-ai/tools@2.0.0",
+        "digest": {
+          "sha512": "b52cd821e73abbae13521284a5af5f90f584281c84f6e5cf37f1dea5e68c950af17014707e86a899df569722dd6b73ac33f0c58acee892b66216f06e8762c8e6"
+        }
+      },
+      "passed": true
+    },
+    {
+      "name": "@propio-ai/tools-local",
+      "version": "2.0.0",
+      "integrity": "sha512-IndTzjebcN233UStUdstEau70+CdoM21kFzut33a+JL93E9B9VMvAzIXN0YTEwabH3jJKroQjfm4AqyShxD2cQ==",
+      "provenanceSha256": "591f67d2d76734166d42339dae06d87c2c25d574ce39a784bf6b0575889e97a6",
+      "subject": {
+        "name": "pkg:npm/%40propio-ai/tools-local@2.0.0",
+        "digest": {
+          "sha512": "227753ce379b70ddb7dd44ad51db2d11abbbd3e09da0cdb5905ceeb77ddaf892fddc4f41f5532f03321737461313069b1f78c92aba108df9b802ac928710f671"
+        }
+      },
+      "passed": true
+    },
+    {
+      "name": "@propio-ai/mcp",
+      "version": "2.0.0",
+      "integrity": "sha512-nAdfFQLX43pH/4mlxDR0Xa2ir3z3KVqe3V9saZWwZIplmfKoWVNe8Lh7Iiyl02M/+UeJGOiDNpmS65BeHiil1w==",
+      "provenanceSha256": "f453dc7b0c6add47fe189db47c060487d79c37acc5fc50a715a0bd9e4c356bf9",
+      "subject": {
+        "name": "pkg:npm/%40propio-ai/mcp@2.0.0",
+        "digest": {
+          "sha512": "9c075f1502d7e37a47ff89a5c434745dada2af7cf7295a9edd5f6c6995b0648a6599f2a859535ef0b87b222ca5d3633ff9478918e883369992eb905e1e28a5d7"
+        }
+      },
+      "passed": true
+    },
+    {
+      "name": "@propio-ai/agent-core",
+      "version": "2.0.0",
+      "integrity": "sha512-SMlotv+yoSa2BRQDQ/I23OOCGLISDjlqs99Zi6m7qr5GW5Vd6n57gIpP31IYOvju0MltPcwM81UCPW4Q8QhTPg==",
+      "provenanceSha256": "a4a77df736cb347760546126f1ab3e57a0196ceedf0c6e9513866b357f60af39",
+      "subject": {
+        "name": "pkg:npm/%40propio-ai/agent-core@2.0.0",
+        "digest": {
+          "sha512": "48c968b6ffb2a126b605140343f236dce38218b2120e396ab3df598ba9bbaabe465b955dea7e7b808a4fdf52183af8eed0c96d3dcc0cf355023d6e10f108533e"
+        }
+      },
+      "passed": true
+    },
+    {
+      "name": "@propio-ai/agent",
+      "version": "2.0.0",
+      "integrity": "sha512-Q/FdeMBb7Nb75kgt7XRVCZxL7YOSzdmG27s+y8zsLze8ExU8AW8CxfP4p6I7nW1bY/1glph2lEK3mTUVfHeQ7w==",
+      "provenanceSha256": "d12303fb96cca25a87d012fa1b24ea59986e329882b48ba1c7aeaf64038b6889",
+      "subject": {
+        "name": "pkg:npm/%40propio-ai/agent@2.0.0",
+        "digest": {
+          "sha512": "43f15d78c05becd6fbe6482ded7455099c4bed8392cdd986dbbb3ecbccec2f37bc13153c016f02c5f3f8a7a23b9d6d5b63fd609698769442b79935157c7790ef"
+        }
+      },
+      "passed": true
+    }
+  ]
+}

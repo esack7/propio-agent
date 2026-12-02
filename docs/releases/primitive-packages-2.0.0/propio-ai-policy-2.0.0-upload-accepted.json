@@ -1,0 +1,8 @@
+{
+  "name": "@propio-ai/policy",
+  "version": "2.0.0",
+  "status": "npm CLI accepted upload; registry processing pending",
+  "sourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+  "provenanceWorkflow": "https://github.com/esack7/propio-agent/actions/runs/46902825465",
+  "duplicateUploadForbiddenWhileProcessing": true
+}

@@ -1,0 +1,46 @@
+{
+  "sourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+  "all8Passed": true,
+  "entries": [
+    {
+      "name": "@propio-ai/policy",
+      "resolved": "https://registry.npmjs.org/@propio-ai/policy/-/policy-2.0.0.tgz",
+      "integrityMatches": true
+    },
+    {
+      "name": "@propio-ai/skills",
+      "resolved": "https://registry.npmjs.org/@propio-ai/skills/-/skills-2.0.0.tgz",
+      "integrityMatches": true
+    },
+    {
+      "name": "@propio-ai/trace",
+      "resolved": "https://registry.npmjs.org/@propio-ai/trace/-/trace-2.0.0.tgz",
+      "integrityMatches": true
+    },
+    {
+      "name": "@propio-ai/context",
+      "resolved": "https://registry.npmjs.org/@propio-ai/context/-/context-2.0.0.tgz",
+      "integrityMatches": true
+    },
+    {
+      "name": "@propio-ai/tools",
+      "resolved": "https://registry.npmjs.org/@propio-ai/tools/-/tools-2.0.0.tgz",
+      "integrityMatches": true
+    },
+    {
+      "name": "@propio-ai/tools-local",
+      "resolved": "https://registry.npmjs.org/@propio-ai/tools-local/-/tools-local-2.0.0.tgz",
+      "integrityMatches": true
+    },
+    {
+      "name": "@propio-ai/mcp",
+      "resolved": "https://registry.npmjs.org/@propio-ai/mcp/-/mcp-2.0.0.tgz",
+      "integrityMatches": true
+    },
+    {
+      "name": "@propio-ai/agent-core",
+      "resolved": "https://registry.npmjs.org/@propio-ai/agent-core/-/agent-core-2.0.0.tgz",
+      "integrityMatches": true
+    }
+  ]
+}

@@ -1,0 +1,137 @@
+{
+  "name": "@propio-ai/policy",
+  "version": "2.0.0",
+  "integrity": "sha512-x/4Q0XJ6zjvkcEVzvfqGpZKVt36wQhQBWkkwDrHs91hdHxxW+hu4omR7F7oNqPqfOYEsSJXQEJ3uJ4cPUgkpcg==",
+  "artifactSourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+  "provenanceControllerRevision": "e2c6997a825d26d0a9162f0db5acb80f876f9f3a",
+  "provenanceWorkflow": "https://github.com/esack7/propio-agent/actions/runs/46902825465",
+  "publisher": "local npm11.21.3 authenticated as esack7; approved exact bundle",
+  "verifiedAt": "2026-12-02T14:41:14.761Z",
+  "reused": false,
+  "dist": {
+    "shasum": "44bb45c9c6f80d9353658db537ffdff776781124",
+    "tarball": "https://registry.npmjs.org/@propio-ai/policy/-/policy-2.0.0.tgz",
+    "fileCount": 19,
+    "integrity": "sha512-x/4Q0XJ6zjvkcEVzvfqGpZKVt36wQhQBWkkwDrHs91hdHxxW+hu4omR7F7oNqPqfOYEsSJXQEJ3uJ4cPUgkpcg==",
+    "signatures": [
+      {
+        "sig": "MEQCIAIw6K7OpaJgogFQIs85aOFKrXz4m0GvUeUJehg0TtDdAiBxxJPTVIPLkEwWskJCePYvrslX/+tTW8GwxYOaRAvQ0A==",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "sig": "MEUCICM89LJ1crJqK9O5+3Lco/67E9zxWSB8XLnwVfTPgd1xAiEAv7hKmQT9I+b63MNSj4GZ75TzscYL1wCl1wKsAWG/eoY=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@propio-ai%2fpolicy@2.0.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 52447
+  },
+  "metadata": {
+    "bugs": {
+      "url": "https://github.com/esack7/propio-agent/issues"
+    },
+    "dist": {
+      "shasum": "44bb45c9c6f80d9353658db537ffdff776781124",
+      "tarball": "https://registry.npmjs.org/@propio-ai/policy/-/policy-2.0.0.tgz",
+      "fileCount": 19,
+      "integrity": "sha512-x/4Q0XJ6zjvkcEVzvfqGpZKVt36wQhQBWkkwDrHs91hdHxxW+hu4omR7F7oNqPqfOYEsSJXQEJ3uJ4cPUgkpcg==",
+      "signatures": [
+        {
+          "sig": "MEQCIAIw6K7OpaJgogFQIs85aOFKrXz4m0GvUeUJehg0TtDdAiBxxJPTVIPLkEwWskJCePYvrslX/+tTW8GwxYOaRAvQ0A==",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "sig": "MEUCICM89LJ1crJqK9O5+3Lco/67E9zxWSB8XLnwVfTPgd1xAiEAv7hKmQT9I+b63MNSj4GZ75TzscYL1wCl1wKsAWG/eoY=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "attestations": {
+        "url": "https://registry.npmjs.org/-/npm/v1/attestations/@propio-ai%2fpolicy@2.0.0",
+        "provenance": {
+          "predicateType": "https://slsa.dev/provenance/v1"
+        }
+      },
+      "unpackedSize": 52447
+    },
+    "name": "@propio-ai/policy",
+    "type": "module",
+    "_from": "file:/Users/isaacheist/Code/propio-meta-repo/specs/primitive-packages/.factory-runs/release-workflow/accepted-dry-run-46869998079/propio-ai-policy-2.0.0.tgz",
+    "engines": {
+      "node": ">=22"
+    },
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./modes": {
+        "types": "./dist/modes.d.ts",
+        "import": "./dist/modes.js"
+      },
+      "./rules": {
+        "types": "./dist/rules.d.ts",
+        "import": "./dist/rules.js"
+      },
+      "./store": {
+        "types": "./dist/store.d.ts",
+        "import": "./dist/store.js"
+      },
+      "./engine": {
+        "types": "./dist/engine.d.ts",
+        "import": "./dist/engine.js"
+      },
+      "./presets": {
+        "types": "./dist/presets.d.ts",
+        "import": "./dist/presets.js"
+      },
+      "./approval": {
+        "types": "./dist/approval.d.ts",
+        "import": "./dist/approval.js"
+      },
+      "./capabilities": {
+        "types": "./dist/capabilities.d.ts",
+        "import": "./dist/capabilities.js"
+      }
+    },
+    "gitHead": "8bc9fb3cd6274dc365eb1439fdda45807932fc9f",
+    "license": "MIT",
+    "_npmUser": {
+      "name": "esack7",
+      "email": "isaacheist@gmail.com"
+    },
+    "homepage": "https://github.com/esack7/propio-agent#readme",
+    "_resolved": "/Users/isaacheist/Code/propio-meta-repo/specs/primitive-packages/.factory-runs/release-workflow/accepted-dry-run-46869998079/propio-ai-policy-2.0.0.tgz",
+    "_integrity": "sha512-x/4Q0XJ6zjvkcEVzvfqGpZKVt36wQhQBWkkwDrHs91hdHxxW+hu4omR7F7oNqPqfOYEsSJXQEJ3uJ4cPUgkpcg==",
+    "repository": {
+      "url": "git+https://github.com/esack7/propio-agent.git",
+      "type": "git",
+      "directory": "packages/policy"
+    },
+    "_npmVersion": "11.21.3",
+    "description": "ESM on Node 22+. Import the public API from `@propio-ai/policy`. The named module subpaths in exports support incremental migration; other deep imports are unsupported. Version 2 follows the coordinated primitive release; incompatible public changes requi",
+    "directories": {},
+    "maintainers": [
+      {
+        "name": "esack7",
+        "email": "isaacheist@gmail.com"
+      }
+    ],
+    "_nodeVersion": "22.23.3",
+    "dependencies": {
+      "minimatch": "^10.2.5"
+    },
+    "_hasShrinkwrap": false,
+    "propioSourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+    "_npmOperationalInternal": {
+      "tmp": "tmp/policy_2.0.0_1796222472056_0.06371633663153276",
+      "host": "s3://npm-registry-packages-npm-production"
+    },
+    "_id": "@propio-ai/policy@2.0.0",
+    "version": "2.0.0"
+  }
+}

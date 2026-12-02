@@ -1,0 +1,10 @@
+{
+  "ref": "refs/tags/v2.0.0",
+  "node_id": "REF_kwDORKPG6rByZWZzL3RhZ3MvdjIuMC4w",
+  "url": "https://api.github.com/repos/esack7/propio-agent/git/refs/tags/v2.0.0",
+  "object": {
+    "sha": "1817c3688a3447b387ef46e1ae986695f3730919",
+    "type": "tag",
+    "url": "https://api.github.com/repos/esack7/propio-agent/git/tags/1817c3688a3447b387ef46e1ae986695f3730919"
+  }
+}

@@ -1,0 +1,169 @@
+{
+  "name": "@propio-ai/mcp",
+  "version": "2.0.0",
+  "integrity": "sha512-nAdfFQLX43pH/4mlxDR0Xa2ir3z3KVqe3V9saZWwZIplmfKoWVNe8Lh7Iiyl02M/+UeJGOiDNpmS65BeHiil1w==",
+  "artifactSourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+  "provenanceControllerRevision": "e2c6997a825d26d0a9162f0db5acb80f876f9f3a",
+  "provenanceWorkflow": "https://github.com/esack7/propio-agent/actions/runs/46902825465",
+  "publisher": "local npm11.21.3 authenticated as esack7; approved exact bundle",
+  "verifiedAt": "2026-12-02T14:55:14.435Z",
+  "reused": false,
+  "dist": {
+    "shasum": "9eb57acd033564dffae475ef9fc3de184b6d53f4",
+    "tarball": "https://registry.npmjs.org/@propio-ai/mcp/-/mcp-2.0.0.tgz",
+    "fileCount": 61,
+    "integrity": "sha512-nAdfFQLX43pH/4mlxDR0Xa2ir3z3KVqe3V9saZWwZIplmfKoWVNe8Lh7Iiyl02M/+UeJGOiDNpmS65BeHiil1w==",
+    "signatures": [
+      {
+        "sig": "MEUCIDLXmjsrulvwjJZjKaaaru9WtJ1UvLb1ikVpPqADQKv5AiEAiuyNtGAat4yG1QRdEdHxUGbabWHeF6Uyo+PE3SPYxRo=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "sig": "MEQCIHE/AHG0rvTrOK4IRHCSBiXsjyfh79FmcdqLizNx7hIaAiB5nOIQCzCPBh7eGANO+SR/7sWgYptSYv/7tqhFDlDv2A==",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@propio-ai%2fmcp@2.0.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 1018213
+  },
+  "metadata": {
+    "bugs": {
+      "url": "https://github.com/esack7/propio-agent/issues"
+    },
+    "dist": {
+      "shasum": "9eb57acd033564dffae475ef9fc3de184b6d53f4",
+      "tarball": "https://registry.npmjs.org/@propio-ai/mcp/-/mcp-2.0.0.tgz",
+      "fileCount": 61,
+      "integrity": "sha512-nAdfFQLX43pH/4mlxDR0Xa2ir3z3KVqe3V9saZWwZIplmfKoWVNe8Lh7Iiyl02M/+UeJGOiDNpmS65BeHiil1w==",
+      "signatures": [
+        {
+          "sig": "MEUCIDLXmjsrulvwjJZjKaaaru9WtJ1UvLb1ikVpPqADQKv5AiEAiuyNtGAat4yG1QRdEdHxUGbabWHeF6Uyo+PE3SPYxRo=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "sig": "MEQCIHE/AHG0rvTrOK4IRHCSBiXsjyfh79FmcdqLizNx7hIaAiB5nOIQCzCPBh7eGANO+SR/7sWgYptSYv/7tqhFDlDv2A==",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "attestations": {
+        "url": "https://registry.npmjs.org/-/npm/v1/attestations/@propio-ai%2fmcp@2.0.0",
+        "provenance": {
+          "predicateType": "https://slsa.dev/provenance/v1"
+        }
+      },
+      "unpackedSize": 1018213
+    },
+    "name": "@propio-ai/mcp",
+    "type": "module",
+    "_from": "file:/Users/isaacheist/Code/propio-meta-repo/specs/primitive-packages/.factory-runs/release-workflow/accepted-dry-run-46869998079/propio-ai-mcp-2.0.0.tgz",
+    "engines": {
+      "node": ">=22"
+    },
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./index": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./oauth": {
+        "types": "./dist/oauth.d.ts",
+        "import": "./dist/oauth.js"
+      },
+      "./types": {
+        "types": "./dist/types.d.ts",
+        "import": "./dist/types.js"
+      },
+      "./catalog": {
+        "types": "./dist/catalog.d.ts",
+        "import": "./dist/catalog.js"
+      },
+      "./cleanup": {
+        "types": "./dist/cleanup.d.ts",
+        "import": "./dist/cleanup.js"
+      },
+      "./content": {
+        "types": "./dist/content.d.ts",
+        "import": "./dist/content.js"
+      },
+      "./prompts": {
+        "types": "./dist/prompts.d.ts",
+        "import": "./dist/prompts.js"
+      },
+      "./toolName": {
+        "types": "./dist/toolName.d.ts",
+        "import": "./dist/toolName.js"
+      },
+      "./resources": {
+        "types": "./dist/resources.d.ts",
+        "import": "./dist/resources.js"
+      },
+      "./validation": {
+        "types": "./dist/validation.d.ts",
+        "import": "./dist/validation.js"
+      },
+      "./remoteClient": {
+        "types": "./dist/remoteClient.d.ts",
+        "import": "./dist/remoteClient.js"
+      },
+      "./internalTypes": {
+        "types": "./dist/internalTypes.d.ts",
+        "import": "./dist/internalTypes.js"
+      },
+      "./deferredSchemas": {
+        "types": "./dist/deferredSchemas.d.ts",
+        "import": "./dist/deferredSchemas.js"
+      },
+      "./connectionManager": {
+        "types": "./dist/connectionManager.d.ts",
+        "import": "./dist/connectionManager.js"
+      }
+    },
+    "gitHead": "8bc9fb3cd6274dc365eb1439fdda45807932fc9f",
+    "license": "MIT",
+    "_npmUser": {
+      "name": "esack7",
+      "email": "isaacheist@gmail.com"
+    },
+    "homepage": "https://github.com/esack7/propio-agent#readme",
+    "_resolved": "/Users/isaacheist/Code/propio-meta-repo/specs/primitive-packages/.factory-runs/release-workflow/accepted-dry-run-46869998079/propio-ai-mcp-2.0.0.tgz",
+    "_integrity": "sha512-nAdfFQLX43pH/4mlxDR0Xa2ir3z3KVqe3V9saZWwZIplmfKoWVNe8Lh7Iiyl02M/+UeJGOiDNpmS65BeHiil1w==",
+    "repository": {
+      "url": "git+https://github.com/esack7/propio-agent.git",
+      "type": "git",
+      "directory": "packages/mcp"
+    },
+    "_npmVersion": "11.21.3",
+    "description": "Remote MCP catalogs, OAuth, discovery, deferred schema selection and typed results. Requires Node 22. Version 2.0.0 uses exact initial sibling versions; incompatible public API changes require a major version. Independent production adoption is pending.",
+    "directories": {},
+    "maintainers": [
+      {
+        "name": "esack7",
+        "email": "isaacheist@gmail.com"
+      }
+    ],
+    "_nodeVersion": "22.23.3",
+    "dependencies": {
+      "zod": "4.4.3",
+      "pkce-challenge": "5.0.1",
+      "@propio-ai/tools": "2.0.0",
+      "eventsource-parser": "3.0.8",
+      "zod-to-json-schema": "3.25.2"
+    },
+    "_hasShrinkwrap": false,
+    "propioSourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+    "_npmOperationalInternal": {
+      "tmp": "tmp/mcp_2.0.0_1796223308913_0.7464948108263977",
+      "host": "s3://npm-registry-packages-npm-production"
+    },
+    "_id": "@propio-ai/mcp@2.0.0",
+    "version": "2.0.0"
+  }
+}

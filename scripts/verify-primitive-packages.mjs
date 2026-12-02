@@ -13,6 +13,11 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+if (process.argv[2] === "registry-receipt") {
+  await import("./verify-registry-receipt.mjs");
+  process.exit(0);
+}
+
 if (process.argv[2] === "release-workflow") {
   assert.equal(process.argv.length, 4);
   assert(
