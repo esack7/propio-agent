@@ -120,7 +120,7 @@ function isEmptyScopeContainer(location, entry) {
   );
 }
 
-function isProductionArtifact(location, entry, host) {
+export function isProductionArtifact(location, entry, host) {
   return [
     location.startsWith("node_modules/"),
     !entry.link,

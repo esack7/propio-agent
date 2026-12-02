@@ -71,7 +71,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/esack7/propio-agent.git"
+    "url": "git+https://github.com/esack7/propio-agent.git",
+    "directory": "packages/agent"
   },
   "homepage": "https://github.com/esack7/propio-agent#readme",
   "bugs": {

@@ -72,6 +72,16 @@ async function serveRead(request, response, key, packages, tarballs, url) {
 
 async function routeRequest(request, response, packages, tarballs, url) {
   const key = decodeURIComponent(request.url.slice(1));
+  const tagMatch = key.match(/^\-\/package\/(.+)\/dist-tags(?:\/(.+))?$/);
+  if (tagMatch) {
+    const tags = packages.get(tagMatch[1])?.["dist-tags"];
+    if (!tags) return response.writeHead(404).end("{}");
+    if (request.method === "PUT")
+      tags[tagMatch[2]] = await readPackage(request);
+    if (request.method === "DELETE") delete tags[tagMatch[2]];
+    response.setHeader("content-type", "application/json");
+    return response.end(JSON.stringify(tags));
+  }
   if (request.method === "PUT") {
     await storePackage(request, key, packages, tarballs);
     response.writeHead(201).end("{}");

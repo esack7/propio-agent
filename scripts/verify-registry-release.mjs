@@ -11,8 +11,15 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { supplementOptionalPlatforms } from "./optional-platform.mjs";
-import { installedProductionPaths } from "./installed-artifact.mjs";
+import {
+  installedProductionPaths,
+  installedArtifact,
+  isProductionArtifact,
+  hostPlatform,
+} from "./installed-artifact.mjs";
 
+const registry =
+  process.env.PRIMITIVE_REGISTRY_URL ?? "https://registry.npmjs.org";
 const manifest = JSON.parse(readFileSync(process.argv[2]));
 const temporary = mkdtempSync(path.join(tmpdir(), "propio-registry-receipt-"));
 const env = {
@@ -32,6 +39,8 @@ try {
       "--no-audit",
       "--no-fund",
       "npm@10.9.9",
+      "typescript@6.0.3",
+      "@types/node@26.1.0",
     ],
     { env, stdio: "inherit" },
   );
@@ -43,8 +52,36 @@ try {
     }).trim(),
     "10.9.9",
   );
-  for (const kind of ["server", "cli"]) {
-    const consumer = path.join(temporary, kind);
+  const browserTools = path.join(temporary, "browser-tooling");
+  cpSync(new URL("./browser-tooling", import.meta.url), browserTools, {
+    recursive: true,
+  });
+  execFileSync(
+    process.execPath,
+    [npmCli, "ci", "--ignore-scripts", "--no-audit"],
+    { cwd: browserTools, env, stdio: "inherit" },
+  );
+  const core = path.join(browserTools, "node_modules/playwright-core");
+  assert.equal(
+    JSON.parse(readFileSync(path.join(core, "browsers.json"))).browsers.find(
+      (b) => b.name === "chromium",
+    ).revision,
+    "1161",
+  );
+  env.PLAYWRIGHT_BROWSERS_PATH = path.join(temporary, "browsers");
+  execFileSync(
+    process.execPath,
+    [path.join(core, "cli.js"), "install", "chromium"],
+    { env, stdio: "inherit" },
+  );
+  env.PRIMITIVE_BROWSER = "1";
+  env.PRIMITIVE_PLAYWRIGHT = path.join(core, "index.mjs");
+  for (const [kind, strategy] of [
+    ["server", "hoisted"],
+    ["server", "linked"],
+    ["cli", "hoisted"],
+  ]) {
+    const consumer = path.join(temporary, `${kind}-${strategy}`);
     mkdirSync(consumer);
     writeFileSync(
       path.join(consumer, "package.json"),
@@ -64,7 +101,8 @@ try {
         "install",
         "--omit=dev",
         "--no-audit",
-        "--registry=https://registry.npmjs.org",
+        `--registry=${registry}`,
+        `--install-strategy=${strategy}`,
         ...artifacts.map((a) => `${a.name}@${a.version}`),
       ],
       { cwd: consumer, env, stdio: "inherit" },
@@ -73,7 +111,7 @@ try {
       readFileSync(path.join(consumer, "package-lock.json")),
     );
     for (const [location, entry] of Object.entries(lock.packages)) {
-      if (!location) continue;
+      if (!location || entry.link || !entry.version) continue;
       const name = entry.name ?? location.split("node_modules/").at(-1);
       const candidate = manifest.artifacts.find((a) => a.name === name);
       if (candidate) {
@@ -108,7 +146,83 @@ try {
         }),
     );
     installedProductionPaths(consumer, platformMetadata.lock);
+    for (const artifact of artifacts) {
+      const actual = installedArtifact(lock, artifact.name);
+      assert.equal(actual.version, artifact.version);
+      assert.equal(actual.integrity, artifact.integrity);
+    }
+    if (kind === "cli") {
+      installedProductionPaths(consumer, manifest.productionLock);
+      const expected = Object.entries(manifest.productionLock.packages)
+        .filter(([p, e]) => isProductionArtifact(p, e, hostPlatform()))
+        .map(([p, e]) => ({
+          name: e.name ?? p.split("node_modules/").at(-1),
+          ...e,
+        }));
+      const identities = (values) =>
+        [
+          ...new Set(
+            values.map((a) => JSON.stringify([a.name, a.version, a.integrity])),
+          ),
+        ].sort();
+      const actual = Object.entries(platformMetadata.lock.packages)
+        .filter(([p, e]) => isProductionArtifact(p, e, hostPlatform()))
+        .map(([p, e]) => ({
+          name: e.name ?? p.split("node_modules/").at(-1),
+          ...e,
+        }))
+        .filter((e) => e.name !== "@propio-ai/agent");
+      // Physical presence is checked against the complete, platform-validated expected lock above.
+      assert.deepEqual(
+        identities(actual),
+        identities(expected),
+        "Complete applicable CLI closure",
+      );
+    }
     if (kind === "server") {
+      const publicEntries = manifest.publicEntries.filter(
+        (e) =>
+          !e.startsWith("@propio-ai/agent/") &&
+          !e.startsWith("@propio-ai/tools-local"),
+      );
+      writeFileSync(
+        path.join(consumer, "entries.mjs"),
+        `for(const entry of ${JSON.stringify(publicEntries)}) await import(entry); ${strategy === "linked" ? "await import('node:assert/strict').then(({default:a})=>a.rejects(import('ajv'),{code:'ERR_MODULE_NOT_FOUND'}));" : ""}`,
+      );
+      execFileSync(process.execPath, ["entries.mjs"], {
+        cwd: consumer,
+        env,
+        stdio: "inherit",
+      });
+      writeFileSync(
+        path.join(consumer, "entries.mts"),
+        publicEntries
+          .map((e, i) => `import type * as entry${i} from '${e}';`)
+          .join("\n"),
+      );
+      cpSync(
+        new URL("./fixtures/contract-parity.mts", import.meta.url),
+        path.join(consumer, "contract-parity.mts"),
+      );
+      execFileSync(
+        process.execPath,
+        [
+          path.join(tooling, "node_modules/typescript/bin/tsc"),
+          "--noEmit",
+          "--strict",
+          "--module",
+          "NodeNext",
+          "--moduleResolution",
+          "NodeNext",
+          "--target",
+          "ES2022",
+          "--typeRoots",
+          path.join(tooling, "node_modules/@types"),
+          "entries.mts",
+          "contract-parity.mts",
+        ],
+        { cwd: consumer, env, stdio: "inherit" },
+      );
       cpSync(
         new URL("./fixtures/server-consumer.mjs", import.meta.url),
         path.join(consumer, "server-consumer.mjs"),

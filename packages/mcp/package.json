@@ -100,5 +100,10 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/esack7/propio-agent.git",
+    "directory": "packages/mcp"
   }
 }

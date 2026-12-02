@@ -37,3 +37,19 @@ previous `latest`, including removing tags that were previously absent. Inspect
 Publication cannot be rolled back: restoring tags does not remove versions.
 Keep registry-receipt pending until an authorized release and its installed
 acceptance evidence have been reviewed.
+
+Recovery uses the retained `workspace-release-<SHA>` artifact, not a regenerated
+bundle. Dispatch Release with `bundle_run_id` naming its successful preview run
+and `expected_sha` naming that same current main revision. The publisher checks
+every tarball digest and repeats exact-version browser, linked, type and CLI
+acceptance before promotion. If main advances, publication of the old bundle is
+refused: retain its receipts, prepare a new current-main preview, and obtain the
+release decision for those bytes. Existing versions can only be reused with
+identical integrity; otherwise choose new coordinated versions. Receipts persist
+after each upload and before tag promotion. Absent latest tags are restored
+idempotently by checking tags before invoking npm removal.
+
+The preview records live registry baseline version/gitHead, maintainers, name
+availability, collisions and prior tags. Its major is checked against that baseline
+and its git tag. Every staged package must identify this GitHub monorepo and its
+workspace directory for trusted publishing and provenance.

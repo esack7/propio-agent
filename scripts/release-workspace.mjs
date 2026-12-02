@@ -18,6 +18,12 @@ import { installedProductionPaths } from "./installed-artifact.mjs";
 import { supplementOptionalPlatforms } from "./optional-platform.mjs";
 import { disposableRegistry } from "./release-registry.mjs";
 
+import {
+  assertRepository,
+  registryPreflight,
+  npmTagAdapter,
+} from "./release-preflight.mjs";
+
 const root = fileURLToPath(new URL("../", import.meta.url));
 const order = [
   "policy",
@@ -114,11 +120,10 @@ const adapter = {
     ),
   tags: async (name) =>
     structuredClone(registry.packages.get(name)["dist-tags"]),
-  tag: async (name, tag, version) => {
-    const tags = registry.packages.get(name)["dist-tags"];
-    if (version === null) delete tags[tag];
-    else tags[tag] = version;
-  },
+  tag: npmTagAdapter(
+    (args) => run([...args, "--registry", registry.url], temporary),
+    async (name) => structuredClone(registry.packages.get(name)["dist-tags"]),
+  ),
 };
 try {
   // Bootstrap only with the host npm; all artifact and consumer operations use
@@ -178,6 +183,7 @@ try {
           "Sibling dependency must be exact",
         );
     }
+    assertRepository(manifest);
     delete manifest.scripts;
     delete manifest.devDependencies;
     manifest.exports = exportsForRelease(manifest.exports, directory);
@@ -317,7 +323,12 @@ try {
     ),
     /Release digest conflict/,
   );
-  registry.packages.get(artifacts[0].name)["dist-tags"].latest = "1.0.0";
+  const priorPackage = registry.packages.get(artifacts[0].name);
+  priorPackage.versions["1.0.0"] = {
+    ...structuredClone(priorPackage.versions["2.0.0"]),
+    version: "1.0.0",
+  };
+  priorPackage["dist-tags"].latest = "1.0.0";
   const previousTags = Object.fromEntries(
     [...registry.packages].map(([name, metadata]) => [
       name,
@@ -442,6 +453,8 @@ try {
     node: process.version,
     platform: `${process.platform}-${process.arch}`,
     productionClosure: production(cliLock),
+    productionLock: platformMetadata.lock,
+    publicEntries,
     supplementalPlatformMetadata: platformMetadata.evidence,
     installedClosure: production(installedLock),
     recovery: {
@@ -457,6 +470,67 @@ try {
       "Node >=22; coordinated 2.0.0; exact initial siblings; incompatible public changes require a major; providers independent",
     publication:
       "disposable registry only; public release requires distinct operator authorization",
+  };
+  manifest.registryPreflight = registryPreflight(
+    artifacts,
+    (args) => {
+      try {
+        return JSON.parse(
+          execFileSync(
+            process.execPath,
+            [
+              npm,
+              "view",
+              ...args,
+              "--json",
+              "--registry=https://registry.npmjs.org",
+            ],
+            { env, encoding: "utf8" },
+          ),
+        );
+      } catch (error) {
+        if (String(error.stderr).includes("E404")) return null;
+        throw error;
+      }
+    },
+    process.env.NPM_RELEASE_OWNER ?? "esack7",
+  );
+  const baseline = manifest.registryPreflight.baseline;
+  assert.equal(
+    execFileSync("git", ["rev-parse", `v${baseline.version}^{commit}`], {
+      cwd: root,
+      encoding: "utf8",
+    }).trim(),
+    baseline.gitHead,
+    "Registry baseline tag mismatch",
+  );
+  save(path.join(output, "release-manifest.json"), manifest);
+  // Keep the HTTP registry responsive while the exact-version verifier installs.
+  await new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      [
+        "scripts/verify-registry-release.mjs",
+        path.join(output, "release-manifest.json"),
+      ],
+      {
+        cwd: root,
+        env: { ...env, PRIMITIVE_REGISTRY_URL: registry.url },
+        stdio: "inherit",
+      },
+    );
+    child.on("error", reject);
+    child.on("exit", (code) =>
+      code === 0
+        ? resolve()
+        : reject(new Error(`Registry acceptance failed: ${code}`)),
+    );
+  });
+  manifest.exactRegistryAcceptance = {
+    passed: true,
+    strategies: ["hoisted", "linked"],
+    browser: true,
+    types: true,
   };
   save(path.join(output, "release-manifest.json"), manifest);
   console.log(JSON.stringify(manifest));

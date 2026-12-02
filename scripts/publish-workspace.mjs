@@ -5,9 +5,20 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { publishCandidates, promoteCandidates } from "./release-operations.mjs";
 
+import {
+  assertRepository,
+  registryPreflight,
+  npmTagAdapter,
+} from "./release-preflight.mjs";
+
 const directory = path.resolve(process.argv[2]);
 const manifest = JSON.parse(
   readFileSync(path.join(directory, "release-manifest.json")),
+);
+assert.equal(
+  manifest.exactRegistryAcceptance?.passed,
+  true,
+  "Successful exact-bundle preview required",
 );
 assert.equal(process.env.NPM_PUBLISH_ENABLED, "true");
 assert(
@@ -45,17 +56,27 @@ for (const artifact of artifacts) {
     `sha512-${createHash("sha512").update(bytes).digest("base64")}`,
     artifact.integrity,
   );
-  const existing = view([`${artifact.name}@${artifact.version}`, "dist"]);
-  if (existing)
-    assert.equal(existing.integrity, artifact.integrity, "Version collision");
-  const owners = view([artifact.name, "maintainers"]);
-  if (owners)
-    assert(
-      owners.some((owner) => owner.name === process.env.NPM_RELEASE_OWNER),
-      `Unexpected ownership: ${artifact.name}`,
-    );
+  assertRepository(
+    JSON.parse(
+      execFileSync(
+        "tar",
+        [
+          "-xOf",
+          path.join(directory, artifact.filename),
+          "package/package.json",
+        ],
+        { encoding: "utf8" },
+      ),
+    ),
+  );
 }
+const preflight = registryPreflight(
+  artifacts,
+  view,
+  process.env.NPM_RELEASE_OWNER,
+);
 const receipt = {
+  preflight,
   sourceRevision: manifest.sourceRevision,
   workflow: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
   artifacts: [],
@@ -86,13 +107,7 @@ const registry = {
       "--tag=primitive-staging",
     ]),
   tags: async (name) => view([name, "dist-tags"]) ?? {},
-  tag: async (name, tag, version) =>
-    npm([
-      "dist-tag",
-      version === null ? "rm" : "add",
-      version === null ? name : `${name}@${version}`,
-      tag,
-    ]),
+  tag: npmTagAdapter(npm, async (name) => view([name, "dist-tags"]) ?? {}),
 };
 try {
   await publishCandidates(artifacts, registry);

@@ -19,6 +19,15 @@ if (process.argv[2] === "release-workflow") {
     ["release", "cli-pins"].includes(process.argv[3]),
     "Unknown release criterion",
   );
+  execFileSync(
+    process.execPath,
+    [
+      "--test",
+      "scripts/release-preflight.test.mjs",
+      "scripts/release-registry.test.mjs",
+    ],
+    { stdio: "inherit" },
+  );
   await import("./release-workspace.mjs");
   process.exit(0);
 }
