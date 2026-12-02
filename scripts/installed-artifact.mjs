@@ -7,7 +7,10 @@ function isContainer(directory, name) {
     name === ".store" ||
     name === "node_modules" ||
     name.startsWith("@") ||
-    path.basename(directory) === ".store"
+    path.basename(directory) === ".store" ||
+    // Scoped linked-store keys contain a slash: .store/@scope/name@version-hash.
+    (path.basename(path.dirname(directory)) === ".store" &&
+      path.basename(directory).startsWith("@"))
   );
 }
 
