@@ -5,7 +5,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -13,7 +12,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
 import { packageSourceDigest } from "./artifact-source.mjs";
-import { installedArtifact } from "./installed-artifact.mjs";
+import {
+  installedArtifact,
+  installedProductionPaths,
+} from "./installed-artifact.mjs";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -120,33 +122,15 @@ try {
     "--all",
     "--json",
   ]);
-  const installedPaths = installed
-    .filter(([location, entry]) => {
-      if (entry.link) return false;
-      // Linked installs include empty scope namespace records in the lock,
-      // even when that scope exists only beneath a package's store directory.
-      // These records describe no artifact and need not exist at the root.
-      if (
-        /(?:^|\/)node_modules\/@[^/]+$/.test(location) &&
-        Object.keys(entry).length === 0
-      )
-        return false;
-      assert.equal(typeof entry.version, "string", location);
-      return true;
-    })
-    .map(([location, entry]) => {
-      const directory = realpathSync(path.join(consumer, location));
-      const manifest = JSON.parse(
-        readFileSync(path.join(directory, "package.json"), "utf8"),
-      );
-      assert.equal(manifest.version, entry.version, location);
-      return {
-        location,
-        path: directory,
-        name: manifest.name,
-        version: manifest.version,
-      };
-    });
+  const installedPaths = installedProductionPaths(consumer, lock);
+  assert(
+    !installedPaths.some(({ name }) =>
+      /^(?:cross-spawn|shelljs|execa|node-pty|pty\.js|chalk|cli-highlight|yocto-spinner|ora|blessed|ink|prompts|inquirer)$/.test(
+        name,
+      ),
+    ),
+    "Forbidden physical production dependency",
+  );
   const paths = forbidden.map(([location]) => ({
     location,
     explanation: npm(["explain", location, "--json"]),

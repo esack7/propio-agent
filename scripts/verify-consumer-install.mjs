@@ -14,7 +14,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertPackageGraph, packageGraph } from "./package-boundaries.mjs";
 import { packageSourceDigest } from "./artifact-source.mjs";
-import { installedArtifact } from "./installed-artifact.mjs";
+import {
+  installedArtifact,
+  installedProductionPaths,
+} from "./installed-artifact.mjs";
 
 const criterion = process.argv[3] ?? "consumer";
 // Local runs exercise the same scenario on the host. Only the acceptance CI
@@ -180,6 +183,7 @@ try {
       const installed = Object.entries(lock.packages).filter(([location]) =>
         location.includes("node_modules/"),
       );
+      const physicalPackages = installedProductionPaths(consumer, lock);
       if (!["workspace", "isolation"].includes(criterion))
         for (const [location] of installed)
           assert(
@@ -187,6 +191,14 @@ try {
               location,
             ),
             `Headless dependency: ${location}`,
+          );
+      if (!["workspace", "isolation"].includes(criterion))
+        for (const artifact of physicalPackages)
+          assert(
+            !/^(?:@propio-ai\/(?:agent|tools-local)|cross-spawn|shelljs|execa|node-pty|pty\.js|chalk|cli-highlight|yocto-spinner|ora|blessed|ink|prompts|inquirer|@modelcontextprotocol\/sdk)$/.test(
+              artifact.name,
+            ),
+            `Headless physical dependency: ${artifact.path}`,
           );
       for (const artifact of artifacts.filter((value) =>
         selected.includes(value.name.slice(11)),
@@ -338,6 +350,7 @@ try {
         node: process.version,
         npm: "10.9.9",
         installed,
+        physicalPackages,
         paths: selected.map((name) => ({
           name,
           path: realpathSync(

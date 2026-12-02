@@ -155,13 +155,14 @@ try {
         }),
         true,
       );
-    let requests = 0;
+    const requests = [];
     const provider = {
       name: "deterministic",
       getCapabilities: () => ({ contextWindowTokens: 32000 }),
-      async *streamChat() {
-        requests++;
-        if (requests % 2 === 1)
+      async *streamChat(request) {
+        requests.push(structuredClone(request.messages));
+        const last = request.messages.at(-1);
+        if (last.role !== "tool")
           yield {
             type: "tool_calls",
             toolCalls: [
@@ -174,7 +175,13 @@ try {
               },
             ],
           };
-        else yield { type: "assistant_text", delta: `answer:${owner}` };
+        else {
+          assert.equal(typeof last.content, "string");
+          yield {
+            type: "assistant_text",
+            delta: `Echo result: ${last.content}`,
+          };
+        }
       },
     };
     const runtime = new AgentRuntime({
@@ -200,7 +207,7 @@ try {
     });
     const events = [];
     session.subscribeProtocol((event) => events.push(event));
-    owners.push({ owner, manager, context, session, events });
+    owners.push({ owner, manager, context, session, events, requests });
   }
   app = createServer(serveApplication);
   app.listen(0, "127.0.0.1");
@@ -242,19 +249,84 @@ try {
     await clickAll(pages, "deny");
     await Promise.all(pages.map((page) => wait(page, "session_turn_ended")));
     assert.deepEqual(calls, []);
+    for (const value of owners)
+      assert(!value.events.at(-1).event.result.includes(`echo:${value.owner}`));
     await clickAll(pages, "submit");
     await Promise.all(pages.map((page) => wait(page, "approval_requested", 2)));
-    await clickAll(pages, "approve");
-    await Promise.all(pages.map((page) => wait(page, "session_turn_ended", 2)));
-    assert.deepEqual(calls.sort(), ["one", "two"]);
+    await pages[0].click("#approve");
+    await wait(pages[0], "session_turn_ended", 2);
+    assert.equal(
+      owners[1].events.filter(
+        (record) => record.event.type === "session_turn_ended",
+      ).length,
+      1,
+    );
+    owners[0].session.stop("owner disposed");
+    await owners[0].manager.close();
+    await pages[1].click("#approve");
+    await wait(pages[1], "session_turn_ended", 2);
+    assert.deepEqual([...calls].sort(), ["one", "two"]);
+    for (let index = 0; index < owners.length; index++) {
+      const owner = owners[index];
+      const completed = owner.events.filter(
+        (record) => record.event.type === "session_turn_ended",
+      );
+      assert.equal(
+        completed.at(-1).event.result,
+        `Echo result: echo:${owner.owner}`,
+      );
+      await pages[index].waitForFunction(
+        (expected) =>
+          document.getElementById("events").textContent.includes(expected),
+        `Echo result: echo:${owner.owner}`,
+      );
+    }
+    await pages[1].click("#submit");
+    await wait(pages[1], "approval_requested", 3);
+    await pages[1].click("#approve");
+    await wait(pages[1], "session_turn_ended", 3);
+    assert.deepEqual(calls, ["one", "two", "two"]);
+    assert(
+      owners[1].requests
+        .at(-2)
+        .some(
+          (message) =>
+            message.role === "assistant" &&
+            message.content === "Echo result: echo:two",
+        ),
+    );
+    assert.equal(owners[1].events.at(-1).event.result, "Echo result: echo:two");
     for (const value of owners) {
       assert.equal(
         value.events.filter(
           (record) => record.event.type === "session_turn_ended",
         ).length,
-        2,
+        value.owner === "one" ? 2 : 3,
       );
-      assert(JSON.stringify(value.events).includes(`answer:${value.owner}`));
+      assert(
+        JSON.stringify(value.events).includes(
+          `Echo result: echo:${value.owner}`,
+        ),
+      );
+      const history = JSON.stringify(value.context.getConversationState());
+      assert(history.includes(`Echo for ${value.owner}`));
+      assert(history.includes(`Echo result: echo:${value.owner}`));
+      let previousEnd = -1;
+      for (let index = 0; index < value.events.length; index++) {
+        if (value.events[index].event.type !== "session_turn_ended") continue;
+        const turn = value.events
+          .slice(previousEnd + 1, index + 1)
+          .map((record) => record.event.type);
+        const requested = turn.indexOf("approval_requested");
+        const resolved = turn.indexOf("approval_resolved");
+        assert(requested >= 0);
+        assert(resolved > requested);
+        assert(turn.indexOf("assistant_text") > resolved);
+        assert(
+          turn.indexOf("session_turn_ended") > turn.indexOf("assistant_text"),
+        );
+        previousEnd = index;
+      }
       assert.equal(value.events.at(-1).event.type, "session_turn_ended");
     }
     console.log(
@@ -277,10 +349,15 @@ try {
   for (const value of owners) {
     value.events.forEach((event, index) => assert.equal(event.seq, index + 1));
     const other = value.owner === "one" ? "two" : "one";
-    assert(!JSON.stringify(value.events).includes(`answer:${other}`));
+    assert(!JSON.stringify(value.events).includes(`echo:${other}`));
     assert(
       !JSON.stringify(value.context.getConversationState()).includes(
-        `answer:${other}`,
+        `Echo for ${other}`,
+      ),
+    );
+    assert(
+      !JSON.stringify(value.context.getConversationState()).includes(
+        `echo:${other}`,
       ),
     );
   }
