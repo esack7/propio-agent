@@ -828,7 +828,24 @@ export class McpConnectionManager {
     );
     if (!connection) return;
     const { client, transport } = connection;
+    await this.startConnection(
+      name,
+      runtime,
+      config,
+      connectionId,
+      client,
+      transport,
+    );
+  }
 
+  private async startConnection(
+    name: string,
+    runtime: McpServerRuntime,
+    config: McpServerConfigEntry,
+    connectionId: number,
+    client: Client,
+    transport: Transport,
+  ): Promise<void> {
     let finishCatalogStartup = () => {};
     const startup = async (): Promise<{
       readonly instructions?: string;
