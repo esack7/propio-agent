@@ -54,11 +54,11 @@ describe("tool metadata", () => {
     });
   });
 
-  it("marks the skill tool as capable of effects and nonconcurrent because it can fork", () => {
+  it("preserves read admission for inline skills and serializes invocation", () => {
     const tool = new SkillTool({} as never);
     expect(tool.metadata).toEqual({
-      capabilities: ["external"],
-      readOnly: false,
+      capabilities: ["read"],
+      readOnly: true,
       concurrencySafe: false,
     });
   });

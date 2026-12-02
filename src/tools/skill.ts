@@ -24,8 +24,8 @@ function skillTitle(args: Readonly<Record<string, unknown>>): string {
 export class SkillTool implements PresentedTool {
   readonly name = "skill";
   readonly metadata: ToolMetadata = {
-    capabilities: ["external"],
-    readOnly: false,
+    capabilities: ["read"],
+    readOnly: true,
     concurrencySafe: false,
   };
   readonly description = "Invoke a loaded skill and return its result.";

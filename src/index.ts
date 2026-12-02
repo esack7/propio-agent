@@ -664,7 +664,7 @@ async function handleSkillsSubmission(
   return null;
 }
 
-async function handleSkillSubmission(
+export async function handleSkillSubmission(
   trimmedInput: string,
   context: InteractiveSubmissionContext,
 ): Promise<number | null | undefined> {

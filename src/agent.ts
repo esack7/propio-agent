@@ -734,8 +734,13 @@ export class Agent {
         maxTimeoutMs: this.runtimeConfig.bashMaxTimeoutMs,
       },
       skillToolInvoker: {
-        invokeSkill: (name, argumentsText, options) =>
-          this.invokeSkill(name, argumentsText, options),
+        invokeSkill: async (name, argumentsText, options) => {
+          const forked = this.isForkedSkill(name);
+          const result = await this.invokeSkill(name, argumentsText, options);
+          return forked
+            ? result
+            : `Activated skill ${name}${argumentsText ? " with arguments" : ""}.`;
+        },
       },
     });
     this.mcpManager = new McpManager({
@@ -2383,26 +2388,79 @@ export class Agent {
       skill.allowedTools === undefined
         ? undefined
         : new Set(skill.allowedTools);
+    const userSource = (options?.source ?? "user") === "user";
+    const operationId = userSource ? randomUUID() : undefined;
+    const ownTrace =
+      userSource && !this.activeTraceRun
+        ? this.tryStartTraceRun(randomUUID())
+        : undefined;
+    if (operationId)
+      this.recordSkillOperation(
+        operationId,
+        "skill_invocation_started",
+        invocation.invocationId,
+      );
     const runtime =
       this.activeTurn && this.delegationRuntime
         ? this.delegationRuntime
         : this.createRuntime();
-    const result = await runtime.runChild({
-      text: invocation.content,
-      signal: options?.signal,
-      operationId: randomUUID(),
-      skillInvocationId: invocation.invocationId,
-      instructions: [this.baseRules, this.agentsMdContent].join("\n\n"),
-      tools: (child) =>
-        this.createChildTaskTools(child, (names) => {
-          allowed = names;
-        }),
-      resolveToolScope: () => ({ allowedTools: allowed }),
-    });
-    const delivered = JSON.stringify(result);
-    if ((options?.source ?? "user") === "user")
-      this.contextManager.insertExternalContext(delivered, undefined);
-    return delivered;
+    let outcome = "failed";
+    try {
+      const result = await runtime.runChild({
+        text: invocation.content,
+        signal: options?.signal,
+        ...(operationId ? { operationId } : {}),
+        skillInvocationId: invocation.invocationId,
+        instructions: [this.baseRules, this.agentsMdContent].join("\n\n"),
+        tools: (child) =>
+          this.createChildTaskTools(child, (names) => {
+            allowed = names;
+          }),
+        resolveToolScope: () => ({ allowedTools: allowed }),
+      });
+      outcome =
+        result.status === "cancelled"
+          ? "cancelled"
+          : result.status === "failed"
+            ? "failed"
+            : "completed";
+      const delivered = JSON.stringify(result);
+      if ((options?.source ?? "user") === "user")
+        this.contextManager.insertExternalContext(delivered, undefined);
+      return delivered;
+    } finally {
+      if (operationId)
+        this.recordSkillOperation(
+          operationId,
+          `skill_invocation_${options?.signal?.aborted ? "cancelled" : outcome}`,
+          invocation.invocationId,
+        );
+      if (ownTrace) {
+        this.closeTraceRun(ownTrace);
+        this.lastTraceRunId = ownTrace.recorder.identity.runId;
+        this.activeTraceRun = undefined;
+      }
+    }
+  }
+
+  private recordSkillOperation(
+    operationId: string,
+    type: string,
+    skillInvocationId: string,
+  ): void {
+    try {
+      this.activeTraceRun?.recorder.record(
+        {
+          component: "cli",
+          type,
+          identity: { operationId },
+          payload: { source: "user", skillInvocationId },
+        },
+        { durable: true },
+      );
+    } catch {
+      // Trace failures must not alter skill execution or result delivery.
+    }
   }
 
   private validateSkillForInvocation(
@@ -3261,9 +3319,7 @@ export class Agent {
               );
             this.validateSkillForInvocation(skill, "model");
             if (skill.context === "fork") {
-              return JSON.stringify(
-                await child.runChild({ text: "nested", tools: () => registry }),
-              );
+              throw new Error("Nested delegation is not supported");
             }
             const content = this.getSkillRegistry().materialize(name, {
               arguments: argumentsText,
