@@ -1,6 +1,8 @@
 {
   "entry": [
     "scripts/installed-artifact.test.mjs",
+    "scripts/release-registry.test.mjs",
+    "scripts/release-preflight.test.mjs",
     "packages/agent/src/__tests__/fixtures/subagents-consumer.mjs",
     "packages/agent/src/mcp/remote.ts",
     "packages/agent/src/context/turnUtils.ts",
@@ -32,7 +34,8 @@
     "scripts/fixtures/server-consumer.mjs",
     "scripts/fixtures/runtime-construction.mjs",
     "scripts/fixtures/leaf-consumer.mjs",
-    "scripts/fixtures/tools-construction.mjs"
+    "scripts/fixtures/tools-construction.mjs",
+    "scripts/verify-registry-release.mjs"
   ],
   "ignorePatterns": ["packages/mcp/protocol/**"],
   "ignoreDependencies": [

@@ -13,6 +13,25 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+if (process.argv[2] === "release-workflow") {
+  assert.equal(process.argv.length, 4);
+  assert(
+    ["release", "cli-pins"].includes(process.argv[3]),
+    "Unknown release criterion",
+  );
+  execFileSync(
+    process.execPath,
+    [
+      "--test",
+      "scripts/release-preflight.test.mjs",
+      "scripts/release-registry.test.mjs",
+    ],
+    { stdio: "inherit" },
+  );
+  await import("./release-workspace.mjs");
+  process.exit(0);
+}
+
 if (process.argv[2] === "consumer-install") {
   assert.equal(process.argv.length, 4, "Expected slice and criterion");
   await import("./verify-consumer-install.mjs");

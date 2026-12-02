@@ -11,6 +11,10 @@ on:
         options:
           - dry-run
           - publish
+      bundle_run_id:
+        description: Optional successful preview run ID; reuse its exact bytes (same current main SHA only).
+        required: false
+        type: string
       expected_sha:
         description: Required for publish; must be the current full main commit SHA.
         required: false
@@ -18,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: npm-release-${{ github.repository }}
@@ -27,6 +32,7 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
       id-token: write
     steps:
@@ -68,20 +74,6 @@ jobs:
               exit 1
             fi
           fi
-      - name: Verify the published-version baseline tag
-        shell: bash
-        run: |
-          set -euo pipefail
-          expected_baseline_sha="774910d0572531c8cad544dcc1a8ce7fec356293"
-          actual_baseline_sha="$(git rev-parse --verify 'v1.1.4^{commit}' 2>/dev/null || true)"
-          if [[ "$actual_baseline_sha" != "$expected_baseline_sha" ]]; then
-            echo "v1.1.4 must resolve to npm gitHead $expected_baseline_sha before release."
-            exit 1
-          fi
-          if ! git merge-base --is-ancestor "$actual_baseline_sha" "$GITHUB_SHA"; then
-            echo "v1.1.4 is not an ancestor of the selected main commit."
-            exit 1
-          fi
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "24.10.0"
@@ -90,20 +82,36 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm install --global npm@11.5.1
+          npm install --global npm@11.21.3
           test "$(node --version)" = v24.10.0
-          test "$(npm --version)" = 11.5.1
+          test "$(npm --version)" = 11.21.3
       - run: npm ci
+      - run: npm ci --prefix scripts/browser-tooling --ignore-scripts --no-audit --no-fund
+      - run: node scripts/browser-tooling/node_modules/playwright-core/cli.js install-deps chromium
       - run: npm run format:check
       - run: npm run build
       - run: npm test
       - run: npm run fallow:audit
       - run: npm run fallow:check
-      - run: npm pack --workspace @propio-ai/agent --dry-run
-      - name: Require workspace release implementation
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: inputs.bundle_run_id != ''
+        with:
+          name: workspace-release-${{ github.sha }}
+          path: release-preview
+          run-id: ${{ inputs.bundle_run_id }}
+          github-token: ${{ github.token }}
+      - name: Prepare verified release manifest and exact bytes
+        if: inputs.bundle_run_id == ''
         run: |
-          echo "Publication is suspended until the workspace release-workflow slice is verified."
-          exit 1
+          npm install --global npm@10.9.9
+          npm run verify:primitive-packages -- release-workflow release
+        env:
+          PRIMITIVE_RELEASE_OUTPUT: release-preview
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: workspace-release-${{ github.sha }}
+          path: release-preview
+          if-no-files-found: error
       - name: Confirm main has not advanced
         shell: bash
         run: |
@@ -114,15 +122,20 @@ jobs:
             echo "main moved during validation; run the workflow again for $current_main_sha."
             exit 1
           fi
-      - name: Evaluate the release
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MODE: ${{ inputs.mode }}
+      - name: Publish verified workspace bytes
+        if: inputs.mode == 'publish'
         run: |
-          set -euo pipefail
-          if [[ "$MODE" == dry-run ]]; then
-            ./node_modules/.bin/semantic-release --dry-run
-          else
-            ./node_modules/.bin/semantic-release
-          fi
+          npm install --global npm@11.21.3
+          node scripts/publish-workspace.mjs release-preview
+        env:
+          NPM_TRUSTED_PUBLISHERS_CONFIRMED: ${{ vars.NPM_TRUSTED_PUBLISHERS_CONFIRMED }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          NPM_PUBLISH_ENABLED: ${{ vars.NPM_PUBLISH_ENABLED }}
+          NPM_RELEASE_OWNER: ${{ vars.NPM_RELEASE_OWNER }}
+          PRIMITIVE_REGISTRY_VERIFY: scripts/verify-registry-release.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: workspace-release-receipt-${{ github.sha }}
+          path: release-preview/registry-receipt.json
+          if-no-files-found: ignore

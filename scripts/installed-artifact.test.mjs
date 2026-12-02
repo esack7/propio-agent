@@ -20,8 +20,34 @@ import path from "node:path";
 import test from "node:test";
 import {
   hostPlatform,
+  installedArtifact,
   installedProductionPaths,
 } from "./installed-artifact.mjs";
+
+test("CLI provider lookup respects shrinkwrapped nested dependencies and hoisting", () => {
+  const rootProvider = { version: "0.8.0", integrity: "root" };
+  const cliProvider = { version: "0.9.0", integrity: "cli" };
+  const lock = {
+    packages: {
+      "node_modules/@propio-ai/providers": rootProvider,
+      "node_modules/@propio-ai/agent/node_modules/@propio-ai/providers":
+        cliProvider,
+    },
+  };
+  const lookup = () =>
+    installedArtifact(
+      lock,
+      "@propio-ai/providers",
+      "node_modules/@propio-ai/agent",
+    );
+  assert.equal(lookup(), cliProvider);
+  delete lock.packages[
+    "node_modules/@propio-ai/agent/node_modules/@propio-ai/providers"
+  ];
+  assert.equal(lookup(), rootProvider);
+  delete lock.packages["node_modules/@propio-ai/providers"];
+  assert.throws(lookup, /Missing installed artifact/);
+});
 
 test("linked inventory traverses scoped store keys and deduplicates public links", () => {
   const consumer = mkdtempSync(path.join(tmpdir(), "artifact-inventory-"));

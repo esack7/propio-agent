@@ -54,7 +54,8 @@ jobs:
       - run: npm install --global npm@10.9.9
       - run: npm ci
       - run: npm run build
-      - run: npx --yes playwright-core@1.51.1 install-deps chromium
+      - run: npm ci --prefix scripts/browser-tooling --ignore-scripts --no-audit --no-fund
+      - run: node scripts/browser-tooling/node_modules/playwright-core/cli.js install-deps chromium
       - run: |
           for criterion in boundary isolation headless workspace consumer; do
             npm run verify:primitive-packages -- consumer-install "$criterion"
