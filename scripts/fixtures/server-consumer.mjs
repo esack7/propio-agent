@@ -316,17 +316,22 @@ try {
       let previousEnd = -1;
       for (let index = 0; index < value.events.length; index++) {
         if (value.events[index].event.type !== "session_turn_ended") continue;
-        const turn = value.events
-          .slice(previousEnd + 1, index + 1)
-          .map((record) => record.event.type);
+        const records = value.events.slice(previousEnd + 1, index + 1);
+        const turn = records.map((record) => record.event.type);
         const requested = turn.indexOf("approval_requested");
         const resolved = turn.indexOf("approval_resolved");
         assert(requested >= 0);
         assert(resolved > requested);
-        assert(turn.indexOf("assistant_text") > resolved);
-        assert(
-          turn.indexOf("session_turn_ended") > turn.indexOf("assistant_text"),
+        // Tool-round separators also use assistant_text. Check the provider's
+        // answer itself, rather than the first presentation chunk in the turn.
+        const answer = records.findIndex(
+          ({ event }) =>
+            event.type === "assistant_text" &&
+            event.delta.startsWith("Echo result: "),
         );
+        assert(answer > resolved);
+        assert.equal(records[answer].event.delta, records.at(-1).event.result);
+        assert(turn.indexOf("session_turn_ended") > answer);
         previousEnd = index;
       }
       assert.equal(value.events.at(-1).event.type, "session_turn_ended");
