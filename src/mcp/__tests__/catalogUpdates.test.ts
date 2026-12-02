@@ -245,12 +245,18 @@ it("records invalidation during initial discovery and blocks exposure until foll
   jest.spyOn(Client.prototype, "setNotificationHandler");
   const first = deferred<Awaited<ReturnType<Client["listTools"]>>>();
   const follow = deferred<Awaited<ReturnType<Client["listTools"]>>>();
+  const discoveryStarted = deferred<void>();
   const list = jest
     .spyOn(Client.prototype, "request")
-    .mockReturnValueOnce(first.promise)
+    .mockImplementationOnce(() => {
+      discoveryStarted.resolve();
+      return first.promise;
+    })
     .mockReturnValueOnce(follow.promise);
   const initialized = create().initialize();
-  await flush();
+  // The local adapter loads lazily; wait for discovery rather than counting
+  // microtasks, which does not reliably settle dynamic imports.
+  await discoveryStarted.promise;
   notification()();
   first.resolve({ tools: [tool("removed")] });
   await initialized;
