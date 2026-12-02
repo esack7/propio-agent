@@ -1,3 +1,8 @@
+import {
+  authorizeChildTool,
+  childToolBoundary,
+  narrowChildScope,
+} from "./childBoundary.js";
 import { ConversationManager } from "../context/index.js";
 import type { ChildRunInput, ChildRunResult } from "./types.js";
 import { observeToolOutput } from "./toolOutput.js";
@@ -244,7 +249,21 @@ export class AgentRuntime {
   }
 
   private createChildRuntime(input: ChildRunInput, onLimitReached: () => void) {
-    // The factory receives the child only after the nesting guard is installed.
+    // Freeze the launch ceiling, then intersect current restrictions at dispatch.
+    const parentScope = () =>
+      this.dependencies.policy.resolveToolScope?.() ?? {
+        allowedTools: this.dependencies.policy.allowedTools?.(),
+      };
+    const launch = narrowChildScope(
+      detachedScope(parentScope()),
+      input.resolveToolScope?.().allowedTools,
+    );
+    const resolveScope = () =>
+      narrowChildScope(
+        parentScope(),
+        launch.allowedTools,
+        input.resolveToolScope?.().allowedTools,
+      );
     let tools: AgentToolExecutor;
     const child = new AgentRuntime({
       provider: this.provider,
@@ -256,6 +275,7 @@ export class AgentRuntime {
         maxIterations:
           this.turnIterationLimit ?? this.runtimeConfig.maxIterations,
         useNoProgressDetector: false,
+        resolveToolScope: resolveScope,
       },
       tools: {
         getEnabledSchemas: () => tools.getEnabledSchemas(),
@@ -268,13 +288,26 @@ export class AgentRuntime {
         },
         getToolMetadata: (name) => tools.getToolMetadata?.(name),
       },
-      integrations: input.integrations,
+      integrations: {
+        ...input.integrations,
+        authorizeTool: (request) =>
+          authorizeChildTool(
+            request,
+            resolveScope(),
+            this.dependencies.integrations?.authorizeTool,
+            input.integrations?.authorizeTool,
+          ),
+      },
       onDiagnosticEvent: (event) => {
         if (event.type === "max_iterations_reached") onLimitReached();
       },
     });
     child.isChild = true;
-    tools = input.tools(child);
+    tools = childToolBoundary(
+      input.tools(child),
+      resolveScope,
+      input.questionChannel,
+    );
     return child;
   }
 

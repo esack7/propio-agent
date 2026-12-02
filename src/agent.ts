@@ -2520,7 +2520,12 @@ export class Agent {
     const skillScopes = invokedSkills.map((record) => record.scope);
     const resolved = this.resolveAllowedTools(skillScopes);
     const allowedTools = resolved
-      ? new Set([...resolved, MCP_DISCOVERY])
+      ? new Set([
+          ...resolved,
+          ...(this.getConnectedMcpToolNames().some((name) => resolved.has(name))
+            ? [MCP_DISCOVERY]
+            : []),
+        ])
       : undefined;
     const activeSkills = this.getActiveSkillTraceSummaries();
     const allowedToolNames = allowedTools

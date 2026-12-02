@@ -92,6 +92,11 @@ export interface AgentToolExecutor {
   ):
     | { readonly readOnly: boolean; readonly concurrencySafe: boolean }
     | undefined;
+  /** Full deferred catalog and budget, independent of conversation selections. */
+  readonly deferredMcp?: {
+    catalog(): ChatTool[];
+    readonly budget: number;
+  };
   getEnabledSchemas(): ChatTool[];
   /**
    * Optional argument check owned by the executor, which knows each tool's
@@ -214,6 +219,10 @@ export interface ChildRunInput {
   readonly tools: (
     child: import("./runtime.js").AgentRuntime,
   ) => AgentToolExecutor;
+  /** Additional narrowing, including restrictions from child inline skills. */
+  readonly resolveToolScope?: () => AgentToolScope;
+  /** A dedicated child channel; the parent channel is never inherited. */
+  readonly questionChannel?: import("../tools/question.js").QuestionChannel;
   readonly integrations?: AgentIntegrations;
   readonly signal?: AbortSignal;
   /** Uses the ordinary tool-result inline budget by default (50 KiB). */
