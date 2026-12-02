@@ -10,7 +10,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { installedProductionPaths } from "./installed-artifact.mjs";
+import {
+  hostPlatform,
+  installedProductionPaths,
+} from "./installed-artifact.mjs";
 
 test("linked inventory traverses scoped store keys and deduplicates public links", () => {
   const consumer = mkdtempSync(path.join(tmpdir(), "artifact-inventory-"));
@@ -95,6 +98,66 @@ test("inventory exempts only platform-incompatible optional lock entries", () =>
           ),
         /Missing physical production artifact/,
       );
+    }
+  } finally {
+    rmSync(consumer, { recursive: true, force: true });
+  }
+});
+
+test("Linux libc detection follows ldd and falls back to runtime reports", () => {
+  for (const [content, libc] of [
+    ["musl libc", "musl"],
+    ["GNU C Library", "glibc"],
+  ]) {
+    assert.equal(
+      hostPlatform("linux", "x64", { readLdd: () => content }).libc,
+      libc,
+    );
+  }
+  for (const [report, libc] of [
+    [{ header: { glibcVersionRuntime: "2.39" } }, "glibc"],
+    [{ sharedObjects: ["/lib/ld-musl-x86_64.so.1"] }, "musl"],
+  ]) {
+    assert.equal(
+      hostPlatform("linux", "x64", {
+        readLdd: () => {
+          throw new Error("unavailable");
+        },
+        getReport: () => report,
+      }).libc,
+      libc,
+    );
+  }
+});
+
+test("libc filtering preserves required compatible optional artifacts", () => {
+  const consumer = mkdtempSync(path.join(tmpdir(), "artifact-libc-"));
+  try {
+    mkdirSync(path.join(consumer, "node_modules"));
+    for (const libc of ["glibc", "musl"]) {
+      const host = { platform: "linux", arch: "x64", libc };
+      const lock = (constraint) => ({
+        packages: {
+          "node_modules/native": {
+            version: "1.0.0",
+            optional: true,
+            os: ["linux"],
+            cpu: ["x64"],
+            libc: [constraint],
+          },
+        },
+      });
+      const other = libc === "glibc" ? "musl" : "glibc";
+      assert.deepEqual(
+        installedProductionPaths(consumer, lock(other), host),
+        [],
+      );
+      for (const constraint of [libc, "any", `!${other}`]) {
+        assert.throws(
+          () => installedProductionPaths(consumer, lock(constraint), host),
+          /Missing physical production artifact/,
+        );
+      }
     }
   } finally {
     rmSync(consumer, { recursive: true, force: true });

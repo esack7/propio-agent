@@ -57,14 +57,56 @@ function scanArtifacts(directory, artifacts, visited) {
   }
 }
 
-function isIncompatibleOptional(entry) {
+/** Detect Linux libc using npm's filesystem probe, then Node's runtime report. */
+export function hostPlatform(
+  platform = process.platform,
+  arch = process.arch,
+  probes = {},
+) {
+  if (platform !== "linux") return { platform, arch };
+  const readLdd =
+    probes.readLdd ?? (() => readFileSync("/usr/bin/ldd", "utf8"));
+  let libc;
+  try {
+    const content = readLdd();
+    libc = content.includes("musl")
+      ? "musl"
+      : content.includes("GNU C Library")
+        ? "glibc"
+        : null;
+  } catch {
+    const getReport =
+      probes.getReport ??
+      (() => {
+        const previous = process.report.excludeNetwork;
+        try {
+          process.report.excludeNetwork = true;
+          return process.report.getReport();
+        } finally {
+          process.report.excludeNetwork = previous;
+        }
+      });
+    const report = getReport();
+    libc = report.header?.glibcVersionRuntime
+      ? "glibc"
+      : report.sharedObjects?.some(
+            (file) => file.includes("libc.musl-") || file.includes("ld-musl-"),
+          )
+        ? "musl"
+        : null;
+  }
+  return { platform, arch, libc };
+}
+
+function isIncompatibleOptional(entry, host) {
   // Locks retain platform-specific optionals that npm intentionally does not
   // install on this host. Compatible optionals must still be present: do not
   // hide failed native installs by exempting every optional dependency.
   if (!entry.optional) return false;
   return ![
-    matchesPlatform(entry.os, process.platform),
-    matchesPlatform(entry.cpu, process.arch),
+    matchesPlatform(entry.os, host.platform),
+    matchesPlatform(entry.cpu, host.arch),
+    matchesPlatform(entry.libc, host.libc),
   ].every(Boolean);
 }
 
@@ -75,11 +117,11 @@ function isEmptyScopeContainer(location, entry) {
   );
 }
 
-function isProductionArtifact(location, entry) {
+function isProductionArtifact(location, entry, host) {
   return [
     location.startsWith("node_modules/"),
     !entry.link,
-    !isIncompatibleOptional(entry),
+    !isIncompatibleOptional(entry, host),
     !isEmptyScopeContainer(location, entry),
   ].every(Boolean);
 }
@@ -97,9 +139,9 @@ function matchesPlatform(constraints, value) {
   return matchesAllowedPlatform(values, value);
 }
 
-function verifyPhysicalArtifacts(physical, lock) {
+function verifyPhysicalArtifacts(physical, lock, host) {
   for (const [location, entry] of Object.entries(lock.packages)) {
-    if (!isProductionArtifact(location, entry)) continue;
+    if (!isProductionArtifact(location, entry, host)) continue;
     assert.equal(typeof entry.version, "string", location);
     const name = entry.name ?? location.split("node_modules/").at(-1);
     assert(
@@ -112,11 +154,15 @@ function verifyPhysicalArtifacts(physical, lock) {
 }
 
 /** Inspect real artifacts, including transitive packages nested in npm's store. */
-export function installedProductionPaths(consumer, lock) {
+export function installedProductionPaths(
+  consumer,
+  lock,
+  host = hostPlatform(),
+) {
   const artifacts = new Map();
   scanArtifacts(path.join(consumer, "node_modules"), artifacts, new Set());
   const physical = [...artifacts.values()];
-  verifyPhysicalArtifacts(physical, lock);
+  verifyPhysicalArtifacts(physical, lock, host);
   return physical;
 }
 
