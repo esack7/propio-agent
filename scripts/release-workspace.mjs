@@ -244,10 +244,6 @@ try {
       cliLock = lock;
       save(path.join(directory, "npm-shrinkwrap.json"), lock);
       rmSync(path.join(directory, "package-lock.json"));
-      // Arborist uses this manifest marker to load a dependency's shrinkwrap.
-      // A local tarball install cannot rely on the public registry adding it.
-      manifest._hasShrinkwrap = true;
-      save(path.join(directory, "package.json"), manifest);
     }
     const [packed] = JSON.parse(
       await run(
@@ -279,7 +275,6 @@ try {
     }
     inspectTargets(packedManifest.exports);
     if (suffix === "agent") {
-      assert.equal(packedManifest._hasShrinkwrap, true);
       const packedLock = JSON.parse(
         execFileSync(
           "tar",
@@ -360,7 +355,7 @@ try {
   await run(
     [
       "install",
-      path.join(output, artifacts.at(-1).filename),
+      `${artifacts.at(-1).name}@${artifacts.at(-1).version}`,
       "--omit=dev",
       "--no-audit",
       "--registry",
@@ -370,6 +365,11 @@ try {
   );
   const installedLock = JSON.parse(
     readFileSync(path.join(consumer, "package-lock.json")),
+  );
+  assert.equal(
+    installedLock.packages["node_modules/@propio-ai/agent"].integrity,
+    artifacts.at(-1).integrity,
+    "Registry install must exercise the packed CLI bytes",
   );
   const identities = (lock) =>
     [

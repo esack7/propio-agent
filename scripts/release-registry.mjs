@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { execFileSync } from "node:child_process";
 
 async function readPackage(request) {
   let body = "";
@@ -19,6 +20,18 @@ async function storePackage(request, key, packages, tarballs) {
   const previous = packages.get(key) ?? { versions: {}, "dist-tags": {} };
   storeAttachments(data, key, tarballs);
   Object.assign(previous.versions, data.versions);
+  // npm's registry supplies this metadata after inspecting the uploaded bytes.
+  // It is not a package.json field: pacote normalizes private fields away when
+  // reading a local tarball, so embedding it cannot test registry installation.
+  for (const version of Object.values(data.versions)) {
+    const filename = version.dist.tarball.split("/").at(-1);
+    const bytes = tarballs.get(`${key}/-/${filename}`);
+    const entries = execFileSync("tar", ["-tzf", "-"], {
+      input: bytes,
+      encoding: "utf8",
+    }).split("\n");
+    version._hasShrinkwrap = entries.includes("package/npm-shrinkwrap.json");
+  }
   Object.assign(previous["dist-tags"], data["dist-tags"]);
   packages.set(key, previous);
 }
