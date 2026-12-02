@@ -1,0 +1,37 @@
+{
+  "name": "@propio-ai/policy",
+  "authorization": "Owner-approved first-publication and trusted-publisher setup",
+  "before": [],
+  "requested": {
+    "type": "github",
+    "claims": {
+      "repository": "esack7/propio-agent",
+      "workflow_ref": {
+        "file": "release.yml"
+      }
+    },
+    "permissions": [
+      "createPackage",
+      "manageDistTags"
+    ]
+  },
+  "after": [
+    {
+      "id": "4df2cb31-5bb5-4da6-9598-46f89d897b88",
+      "type": "github",
+      "claims": {
+        "repository": "esack7/propio-agent",
+        "workflow_ref": {
+          "file": "release.yml"
+        },
+        "environment": null
+      },
+      "permissions": [
+        "createPackage",
+        "createStagedPackage",
+        "manageDistTags"
+      ]
+    }
+  ],
+  "verifiedAt": "2026-12-02T14:58:27.054Z"
+}

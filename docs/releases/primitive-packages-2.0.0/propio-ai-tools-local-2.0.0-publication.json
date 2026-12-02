@@ -1,0 +1,187 @@
+{
+  "name": "@propio-ai/tools-local",
+  "version": "2.0.0",
+  "integrity": "sha512-IndTzjebcN233UStUdstEau70+CdoM21kFzut33a+JL93E9B9VMvAzIXN0YTEwabH3jJKroQjfm4AqyShxD2cQ==",
+  "artifactSourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+  "provenanceControllerRevision": "e2c6997a825d26d0a9162f0db5acb80f876f9f3a",
+  "provenanceWorkflow": "https://github.com/esack7/propio-agent/actions/runs/46902825465",
+  "publisher": "local npm11.21.3 authenticated as esack7; approved exact bundle",
+  "verifiedAt": "2026-12-02T14:56:26.119Z",
+  "reused": false,
+  "dist": {
+    "shasum": "2806572e7707625a751fea427135cf0b51f4d569",
+    "tarball": "https://registry.npmjs.org/@propio-ai/tools-local/-/tools-local-2.0.0.tgz",
+    "fileCount": 43,
+    "integrity": "sha512-IndTzjebcN233UStUdstEau70+CdoM21kFzut33a+JL93E9B9VMvAzIXN0YTEwabH3jJKroQjfm4AqyShxD2cQ==",
+    "signatures": [
+      {
+        "sig": "MEUCIB78r95lMRtTTyJus+5Dx4e8PZlK75kRYTqeDGMKJzHmAiEAhZMqwdPNEM4f2zKPH128GvGCYE/n653V9CqGbXpsgVU=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "sig": "MEUCIBG83wJluCTJplrT8w7ZyiheGJjuWvPVKPKVXG2DAvWSAiEA2gCBNJkfJzvmQJ78YE2N7OkECt6dWuCwywTozoyQklw=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@propio-ai%2ftools-local@2.0.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 104828
+  },
+  "metadata": {
+    "bugs": {
+      "url": "https://github.com/esack7/propio-agent/issues"
+    },
+    "dist": {
+      "shasum": "2806572e7707625a751fea427135cf0b51f4d569",
+      "tarball": "https://registry.npmjs.org/@propio-ai/tools-local/-/tools-local-2.0.0.tgz",
+      "fileCount": 43,
+      "integrity": "sha512-IndTzjebcN233UStUdstEau70+CdoM21kFzut33a+JL93E9B9VMvAzIXN0YTEwabH3jJKroQjfm4AqyShxD2cQ==",
+      "signatures": [
+        {
+          "sig": "MEUCIB78r95lMRtTTyJus+5Dx4e8PZlK75kRYTqeDGMKJzHmAiEAhZMqwdPNEM4f2zKPH128GvGCYE/n653V9CqGbXpsgVU=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "sig": "MEUCIBG83wJluCTJplrT8w7ZyiheGJjuWvPVKPKVXG2DAvWSAiEA2gCBNJkfJzvmQJ78YE2N7OkECt6dWuCwywTozoyQklw=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "attestations": {
+        "url": "https://registry.npmjs.org/-/npm/v1/attestations/@propio-ai%2ftools-local@2.0.0",
+        "provenance": {
+          "predicateType": "https://slsa.dev/provenance/v1"
+        }
+      },
+      "unpackedSize": 104828
+    },
+    "name": "@propio-ai/tools-local",
+    "type": "module",
+    "_from": "file:/Users/isaacheist/Code/propio-meta-repo/specs/primitive-packages/.factory-runs/release-workflow/accepted-dry-run-46869998079/propio-ai-tools-local-2.0.0.tgz",
+    "engines": {
+      "node": ">=22"
+    },
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./ls": {
+        "types": "./dist/ls.d.ts",
+        "import": "./dist/ls.js"
+      },
+      "./bash": {
+        "types": "./dist/bash.d.ts",
+        "import": "./dist/bash.js"
+      },
+      "./edit": {
+        "types": "./dist/edit.d.ts",
+        "import": "./dist/edit.js"
+      },
+      "./find": {
+        "types": "./dist/find.d.ts",
+        "import": "./dist/find.js"
+      },
+      "./grep": {
+        "types": "./dist/grep.d.ts",
+        "import": "./dist/grep.js"
+      },
+      "./read": {
+        "types": "./dist/read.d.ts",
+        "import": "./dist/read.js"
+      },
+      "./local": {
+        "types": "./dist/local.d.ts",
+        "import": "./dist/local.js"
+      },
+      "./write": {
+        "types": "./dist/write.d.ts",
+        "import": "./dist/write.js"
+      },
+      "./shared": {
+        "types": "./dist/shared.d.ts",
+        "import": "./dist/shared.js"
+      },
+      "./lineDiff": {
+        "types": "./dist/lineDiff.d.ts",
+        "import": "./dist/lineDiff.js"
+      },
+      "./nodeShell": {
+        "types": "./dist/nodeShell.d.ts",
+        "import": "./dist/nodeShell.js"
+      },
+      "./localTools": {
+        "types": "./dist/localTools.d.ts",
+        "import": "./dist/localTools.js"
+      },
+      "./localOptions": {
+        "types": "./dist/localOptions.d.ts",
+        "import": "./dist/localOptions.js"
+      },
+      "./processGroups": {
+        "types": "./dist/processGroups.d.ts",
+        "import": "./dist/processGroups.js"
+      },
+      "./searchDisplay": {
+        "types": "./dist/searchDisplay.d.ts",
+        "import": "./dist/searchDisplay.js"
+      },
+      "./backgroundJobs": {
+        "types": "./dist/backgroundJobs.d.ts",
+        "import": "./dist/backgroundJobs.js"
+      },
+      "./containedFiles": {
+        "types": "./dist/containedFiles.d.ts",
+        "import": "./dist/containedFiles.js"
+      },
+      "./runShellCommand": {
+        "types": "./dist/runShellCommand.d.ts",
+        "import": "./dist/runShellCommand.js"
+      },
+      "./fileChangeDisplay": {
+        "types": "./dist/fileChangeDisplay.d.ts",
+        "import": "./dist/fileChangeDisplay.js"
+      }
+    },
+    "gitHead": "8bc9fb3cd6274dc365eb1439fdda45807932fc9f",
+    "license": "MIT",
+    "_npmUser": {
+      "name": "esack7",
+      "email": "isaacheist@gmail.com"
+    },
+    "homepage": "https://github.com/esack7/propio-agent#readme",
+    "_resolved": "/Users/isaacheist/Code/propio-meta-repo/specs/primitive-packages/.factory-runs/release-workflow/accepted-dry-run-46869998079/propio-ai-tools-local-2.0.0.tgz",
+    "_integrity": "sha512-IndTzjebcN233UStUdstEau70+CdoM21kFzut33a+JL93E9B9VMvAzIXN0YTEwabH3jJKroQjfm4AqyShxD2cQ==",
+    "repository": {
+      "url": "git+https://github.com/esack7/propio-agent.git",
+      "type": "git",
+      "directory": "packages/tools-local"
+    },
+    "_npmVersion": "11.21.3",
+    "description": "Explicit Node filesystem tools, shell execution and owner-scoped background jobs. Supply an absolute workspaceRoot and shellExecutor to createLocalTools; close BackgroundJobs when disposing the owner. Path resolution is not a sandbox.",
+    "directories": {},
+    "maintainers": [
+      {
+        "name": "esack7",
+        "email": "isaacheist@gmail.com"
+      }
+    ],
+    "_nodeVersion": "22.23.3",
+    "dependencies": {
+      "minimatch": "^10.2.5",
+      "@types/node": "26.1.0",
+      "@propio-ai/tools": "2.0.0"
+    },
+    "_hasShrinkwrap": false,
+    "propioSourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+    "_npmOperationalInternal": {
+      "tmp": "tmp/tools-local_2.0.0_1796223377529_0.5370504034563861",
+      "host": "s3://npm-registry-packages-npm-production"
+    },
+    "_id": "@propio-ai/tools-local@2.0.0",
+    "version": "2.0.0"
+  }
+}

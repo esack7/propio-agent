@@ -7,6 +7,9 @@ export function validateReleaseReceipt(manifest, receipt, workflow) {
   assert.equal(receipt.status, "tagged", "Completed tagged release required");
   assert.equal(receipt.pendingArtifact, undefined);
   assert.equal(receipt.error, undefined);
+  assert.equal(workflow.event, "workflow_dispatch");
+  assert.equal(workflow.path, ".github/workflows/release.yml");
+  assert.equal(workflow.head_branch, "main");
   assert.equal(workflow.status, "completed");
   assert.equal(workflow.conclusion, "success");
   assert.equal(workflow.head_sha, manifest.sourceRevision);

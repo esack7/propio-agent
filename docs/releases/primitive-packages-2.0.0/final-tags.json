@@ -1,0 +1,70 @@
+{
+  "verifiedAt": "2026-12-02T15:18:45.410Z",
+  "releaseWorkflow": "https://github.com/esack7/propio-agent/actions/runs/46910912107",
+  "sourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+  "tags": [
+    {
+      "name": "@propio-ai/policy",
+      "tags": {
+        "latest": "2.0.0",
+        "primitive-staging": "2.0.0"
+      }
+    },
+    {
+      "name": "@propio-ai/skills",
+      "tags": {
+        "latest": "2.0.0",
+        "primitive-staging": "2.0.0"
+      }
+    },
+    {
+      "name": "@propio-ai/trace",
+      "tags": {
+        "latest": "2.0.0",
+        "primitive-staging": "2.0.0"
+      }
+    },
+    {
+      "name": "@propio-ai/context",
+      "tags": {
+        "latest": "2.0.0",
+        "primitive-staging": "2.0.0"
+      }
+    },
+    {
+      "name": "@propio-ai/tools",
+      "tags": {
+        "latest": "2.0.0",
+        "primitive-staging": "2.0.0"
+      }
+    },
+    {
+      "name": "@propio-ai/tools-local",
+      "tags": {
+        "latest": "2.0.0",
+        "primitive-staging": "2.0.0"
+      }
+    },
+    {
+      "name": "@propio-ai/mcp",
+      "tags": {
+        "latest": "2.0.0",
+        "primitive-staging": "2.0.0"
+      }
+    },
+    {
+      "name": "@propio-ai/agent-core",
+      "tags": {
+        "latest": "2.0.0",
+        "primitive-staging": "2.0.0"
+      }
+    },
+    {
+      "name": "@propio-ai/agent",
+      "tags": {
+        "latest": "2.0.0",
+        "primitive-staging": "2.0.0"
+      }
+    }
+  ]
+}

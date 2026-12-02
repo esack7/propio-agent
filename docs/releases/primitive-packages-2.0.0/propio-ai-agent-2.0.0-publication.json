@@ -1,0 +1,198 @@
+{
+  "name": "@propio-ai/agent",
+  "version": "2.0.0",
+  "integrity": "sha512-Q/FdeMBb7Nb75kgt7XRVCZxL7YOSzdmG27s+y8zsLze8ExU8AW8CxfP4p6I7nW1bY/1glph2lEK3mTUVfHeQ7w==",
+  "artifactSourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+  "provenanceControllerRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+  "provenanceWorkflow": "https://github.com/esack7/propio-agent/actions/runs/46909369517",
+  "publisher": "npm11.21.3 trusted publishing from GitHubActions main",
+  "verifiedAt": "2026-12-02T15:06:46.817Z",
+  "dist": {
+    "shasum": "5462802bd10aefc3c70f450932bb81fda570ab8a",
+    "tarball": "https://registry.npmjs.org/@propio-ai/agent/-/agent-2.0.0.tgz",
+    "fileCount": 546,
+    "integrity": "sha512-Q/FdeMBb7Nb75kgt7XRVCZxL7YOSzdmG27s+y8zsLze8ExU8AW8CxfP4p6I7nW1bY/1glph2lEK3mTUVfHeQ7w==",
+    "signatures": [
+      {
+        "sig": "MEUCIBGwoEQM7Ca3tq0R9LtjlCl9w08SYRSS7HHPSsQ5DI3UAiEAlbNdME771ywYi5zvfCgfJSnvwkyTQ7NrviliGlxGask=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "sig": "MEYCIQDOzglV21eZ9IllX1jOd7ZtWvlmv75Zp+B3giLWPi1UmgIhANpUuyl3gBWpksCJ5pScSJi3Gq2yGxrcQiKpbYkAPBlb",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@propio-ai%2fagent@2.0.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 1494026
+  },
+  "metadata": {
+    "bin": {
+      "propio": "bin/propio.cjs"
+    },
+    "bugs": {
+      "url": "https://github.com/esack7/propio-agent/issues"
+    },
+    "dist": {
+      "shasum": "5462802bd10aefc3c70f450932bb81fda570ab8a",
+      "tarball": "https://registry.npmjs.org/@propio-ai/agent/-/agent-2.0.0.tgz",
+      "fileCount": 546,
+      "integrity": "sha512-Q/FdeMBb7Nb75kgt7XRVCZxL7YOSzdmG27s+y8zsLze8ExU8AW8CxfP4p6I7nW1bY/1glph2lEK3mTUVfHeQ7w==",
+      "signatures": [
+        {
+          "sig": "MEUCIBGwoEQM7Ca3tq0R9LtjlCl9w08SYRSS7HHPSsQ5DI3UAiEAlbNdME771ywYi5zvfCgfJSnvwkyTQ7NrviliGlxGask=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "sig": "MEYCIQDOzglV21eZ9IllX1jOd7ZtWvlmv75Zp+B3giLWPi1UmgIhANpUuyl3gBWpksCJ5pScSJi3Gq2yGxrcQiKpbYkAPBlb",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "attestations": {
+        "url": "https://registry.npmjs.org/-/npm/v1/attestations/@propio-ai%2fagent@2.0.0",
+        "provenance": {
+          "predicateType": "https://slsa.dev/provenance/v1"
+        }
+      },
+      "unpackedSize": 1494026
+    },
+    "main": "dist/index.js",
+    "name": "@propio-ai/agent",
+    "type": "module",
+    "_from": "file:/home/runner/work/propio-agent/propio-agent/release-preview/propio-ai-agent-2.0.0.tgz",
+    "types": "./dist/index.d.ts",
+    "engines": {
+      "node": ">=22"
+    },
+    "exports": {
+      ".": {
+        "default": "./dist/index.js"
+      },
+      "./mcp": {
+        "types": "./dist/mcp/index.d.ts",
+        "import": "./dist/mcp/index.js"
+      },
+      "./auth": {
+        "types": "./dist/auth/index.d.ts",
+        "import": "./dist/auth/index.js"
+      },
+      "./tools": {
+        "types": "./dist/tools/index.d.ts",
+        "import": "./dist/tools/index.js"
+      },
+      "./trace": {
+        "types": "./dist/trace/index.d.ts",
+        "import": "./dist/trace/index.js"
+      },
+      "./policy": {
+        "types": "./dist/policy/index.d.ts",
+        "import": "./dist/policy/index.js"
+      },
+      "./skills": {
+        "types": "./dist/skills/index.d.ts",
+        "import": "./dist/skills/index.js"
+      },
+      "./context": {
+        "types": "./dist/context/index.d.ts",
+        "import": "./dist/context/index.js"
+      },
+      "./sessions": {
+        "types": "./dist/sessions/index.d.ts",
+        "import": "./dist/sessions/index.js"
+      },
+      "./agent-core": {
+        "types": "./dist/agent-core/index.d.ts",
+        "import": "./dist/agent-core/index.js"
+      },
+      "./tools/core": {
+        "types": "./dist/tools/core.d.ts",
+        "import": "./dist/tools/core.js"
+      },
+      "./tools/local": {
+        "types": "./dist/tools/local.d.ts",
+        "import": "./dist/tools/local.js"
+      }
+    },
+    "license": "MIT",
+    "_npmUser": {
+      "name": "GitHub Actions",
+      "email": "npm-oidc-no-reply@github.com",
+      "trustedPublisher": {
+        "id": "github",
+        "oidcConfigId": "e9333ffa-49fc-4e74-a739-48b24f05a0e5"
+      }
+    },
+    "homepage": "https://github.com/esack7/propio-agent#readme",
+    "keywords": [
+      "ai",
+      "agent",
+      "cli",
+      "llm",
+      "ollama",
+      "openrouter",
+      "openai",
+      "meta",
+      "gemini",
+      "xai",
+      "cloudflare",
+      "anthropic"
+    ],
+    "_resolved": "/home/runner/work/propio-agent/propio-agent/release-preview/propio-ai-agent-2.0.0.tgz",
+    "_integrity": "sha512-Q/FdeMBb7Nb75kgt7XRVCZxL7YOSzdmG27s+y8zsLze8ExU8AW8CxfP4p6I7nW1bY/1glph2lEK3mTUVfHeQ7w==",
+    "repository": {
+      "url": "git+https://github.com/esack7/propio-agent.git",
+      "type": "git",
+      "directory": "packages/agent"
+    },
+    "_npmVersion": "11.21.3",
+    "description": "Multi-provider AI agent CLI supporting Ollama, OpenRouter, OpenAI, Meta, Gemini, xAI, Cloudflare, and Anthropic",
+    "directories": {},
+    "maintainers": [
+      {
+        "name": "esack7",
+        "email": "isaacheist@gmail.com"
+      }
+    ],
+    "_nodeVersion": "24.10.0",
+    "dependencies": {
+      "zod": "4.4.3",
+      "jose": "6.2.12",
+      "chalk": "5.6.2",
+      "marked": "^18.0.5",
+      "cross-spawn": "7.0.6",
+      "cli-highlight": "^2.1.11",
+      "yocto-spinner": "^1.2.1",
+      "@propio-ai/mcp": "2.0.0",
+      "@propio-ai/tools": "2.0.0",
+      "@propio-ai/trace": "2.0.0",
+      "@propio-ai/policy": "2.0.0",
+      "@propio-ai/skills": "2.0.0",
+      "@propio-ai/context": "2.0.0",
+      "@propio-ai/providers": "0.9.0",
+      "@propio-ai/agent-core": "2.0.0",
+      "@propio-ai/tools-local": "2.0.0",
+      "@modelcontextprotocol/sdk": "1.29.0"
+    },
+    "publishConfig": {
+      "access": "public",
+      "provenance": true
+    },
+    "_hasShrinkwrap": true,
+    "readmeFilename": "README.md",
+    "optionalDependencies": {
+      "os-lock": "2.0.0",
+      "@napi-rs/keyring": "2.1.1"
+    },
+    "propioSourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+    "_npmOperationalInternal": {
+      "tmp": "tmp/agent_2.0.0_1796223996309_0.04772119050096146",
+      "host": "s3://npm-registry-packages-npm-production"
+    },
+    "_id": "@propio-ai/agent@2.0.0",
+    "version": "2.0.0"
+  }
+}

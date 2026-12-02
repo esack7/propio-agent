@@ -1,0 +1,166 @@
+{
+  "name": "@propio-ai/tools",
+  "version": "2.0.0",
+  "integrity": "sha512-tSzYIec6u64TUhKEpa9fkPWEKByE9uXPN/HepeaMlQrxcBRwfoaomd9WlyLda3OsM/DFis7okrZiFvBuh2LI5g==",
+  "artifactSourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+  "provenanceControllerRevision": "e2c6997a825d26d0a9162f0db5acb80f876f9f3a",
+  "provenanceWorkflow": "https://github.com/esack7/propio-agent/actions/runs/46902825465",
+  "publisher": "local npm11.21.3 authenticated as esack7; approved exact bundle",
+  "verifiedAt": "2026-12-02T14:53:25.585Z",
+  "reused": false,
+  "dist": {
+    "shasum": "3750c4be1d3a7a87d9e130aa0ee11bde0d7766ea",
+    "tarball": "https://registry.npmjs.org/@propio-ai/tools/-/tools-2.0.0.tgz",
+    "fileCount": 35,
+    "integrity": "sha512-tSzYIec6u64TUhKEpa9fkPWEKByE9uXPN/HepeaMlQrxcBRwfoaomd9WlyLda3OsM/DFis7okrZiFvBuh2LI5g==",
+    "signatures": [
+      {
+        "sig": "MEYCIQDG4XypSElJ5ZvmLL6R0SpsxxhEm8RMiRwm5rLNHftS3AIhANkML6wI1sfXIs/zkVYPrGm550n5vYc7OXvr+eaiZDFX",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "sig": "MEYCIQCvw6TXn7dVLyYt1h4Mxz5hC0fNzzsev4N56SoZrDI53QIhAPwSqmSJwLiajwSRrPZ0+0sS4eGs5WFYZTAItsgOhQSR",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@propio-ai%2ftools@2.0.0",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 72092
+  },
+  "metadata": {
+    "bugs": {
+      "url": "https://github.com/esack7/propio-agent/issues"
+    },
+    "dist": {
+      "shasum": "3750c4be1d3a7a87d9e130aa0ee11bde0d7766ea",
+      "tarball": "https://registry.npmjs.org/@propio-ai/tools/-/tools-2.0.0.tgz",
+      "fileCount": 35,
+      "integrity": "sha512-tSzYIec6u64TUhKEpa9fkPWEKByE9uXPN/HepeaMlQrxcBRwfoaomd9WlyLda3OsM/DFis7okrZiFvBuh2LI5g==",
+      "signatures": [
+        {
+          "sig": "MEYCIQDG4XypSElJ5ZvmLL6R0SpsxxhEm8RMiRwm5rLNHftS3AIhANkML6wI1sfXIs/zkVYPrGm550n5vYc7OXvr+eaiZDFX",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "sig": "MEYCIQCvw6TXn7dVLyYt1h4Mxz5hC0fNzzsev4N56SoZrDI53QIhAPwSqmSJwLiajwSRrPZ0+0sS4eGs5WFYZTAItsgOhQSR",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        }
+      ],
+      "attestations": {
+        "url": "https://registry.npmjs.org/-/npm/v1/attestations/@propio-ai%2ftools@2.0.0",
+        "provenance": {
+          "predicateType": "https://slsa.dev/provenance/v1"
+        }
+      },
+      "unpackedSize": 72092
+    },
+    "name": "@propio-ai/tools",
+    "type": "module",
+    "_from": "file:/Users/isaacheist/Code/propio-meta-repo/specs/primitive-packages/.factory-runs/release-workflow/accepted-dry-run-46869998079/propio-ai-tools-2.0.0.tgz",
+    "engines": {
+      "node": ">=22"
+    },
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./core": {
+        "types": "./dist/core.d.ts",
+        "import": "./dist/core.js"
+      },
+      "./tasks": {
+        "types": "./dist/tasks.d.ts",
+        "import": "./dist/tasks.js"
+      },
+      "./types": {
+        "types": "./dist/types.d.ts",
+        "import": "./dist/types.js"
+      },
+      "./display": {
+        "types": "./dist/display.d.ts",
+        "import": "./dist/display.js"
+      },
+      "./question": {
+        "types": "./dist/question.d.ts",
+        "import": "./dist/question.js"
+      },
+      "./taskList": {
+        "types": "./dist/taskList.d.ts",
+        "import": "./dist/taskList.js"
+      },
+      "./webFetch": {
+        "types": "./dist/webFetch.d.ts",
+        "import": "./dist/webFetch.js"
+      },
+      "./adaptTool": {
+        "types": "./dist/adaptTool.d.ts",
+        "import": "./dist/adaptTool.js"
+      },
+      "./execution": {
+        "types": "./dist/execution.d.ts",
+        "import": "./dist/execution.js"
+      },
+      "./interface": {
+        "types": "./dist/interface.d.ts",
+        "import": "./dist/interface.js"
+      },
+      "./contentTypes": {
+        "types": "./dist/contentTypes.d.ts",
+        "import": "./dist/contentTypes.js"
+      },
+      "./deferredSchemas": {
+        "types": "./dist/deferredSchemas.d.ts",
+        "import": "./dist/deferredSchemas.js"
+      },
+      "./executionRegistry": {
+        "types": "./dist/executionRegistry.d.ts",
+        "import": "./dist/executionRegistry.js"
+      },
+      "./argumentValidation": {
+        "types": "./dist/argumentValidation.d.ts",
+        "import": "./dist/argumentValidation.js"
+      }
+    },
+    "gitHead": "8bc9fb3cd6274dc365eb1439fdda45807932fc9f",
+    "license": "MIT",
+    "_npmUser": {
+      "name": "esack7",
+      "email": "isaacheist@gmail.com"
+    },
+    "homepage": "https://github.com/esack7/propio-agent#readme",
+    "_resolved": "/Users/isaacheist/Code/propio-meta-repo/specs/primitive-packages/.factory-runs/release-workflow/accepted-dry-run-46869998079/propio-ai-tools-2.0.0.tgz",
+    "_integrity": "sha512-tSzYIec6u64TUhKEpa9fkPWEKByE9uXPN/HepeaMlQrxcBRwfoaomd9WlyLda3OsM/DFis7okrZiFvBuh2LI5g==",
+    "repository": {
+      "url": "git+https://github.com/esack7/propio-agent.git",
+      "type": "git",
+      "directory": "packages/tools"
+    },
+    "_npmVersion": "11.21.3",
+    "description": "Portable execution contracts, JSON Schema validation, registry, display data, operator questions and conversation task tools. No filesystem or process execution dependencies.",
+    "directories": {},
+    "maintainers": [
+      {
+        "name": "esack7",
+        "email": "isaacheist@gmail.com"
+      }
+    ],
+    "_nodeVersion": "22.23.3",
+    "dependencies": {
+      "ajv": "8.20.0",
+      "@propio-ai/policy": "2.0.0"
+    },
+    "_hasShrinkwrap": false,
+    "propioSourceRevision": "be61edae23de48601fc865a8d3d3b9090f320f01",
+    "_npmOperationalInternal": {
+      "tmp": "tmp/tools_2.0.0_1796223199847_0.1662109852284378",
+      "host": "s3://npm-registry-packages-npm-production"
+    },
+    "_id": "@propio-ai/tools@2.0.0",
+    "version": "2.0.0"
+  }
+}
