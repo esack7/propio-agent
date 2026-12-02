@@ -244,6 +244,10 @@ try {
       cliLock = lock;
       save(path.join(directory, "npm-shrinkwrap.json"), lock);
       rmSync(path.join(directory, "package-lock.json"));
+      // Arborist uses this manifest marker to load a dependency's shrinkwrap.
+      // A local tarball install cannot rely on the public registry adding it.
+      manifest._hasShrinkwrap = true;
+      save(path.join(directory, "package.json"), manifest);
     }
     const [packed] = JSON.parse(
       await run(
@@ -275,6 +279,7 @@ try {
     }
     inspectTargets(packedManifest.exports);
     if (suffix === "agent") {
+      assert.equal(packedManifest._hasShrinkwrap, true);
       const packedLock = JSON.parse(
         execFileSync(
           "tar",
