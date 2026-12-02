@@ -1,5 +1,6 @@
 {
   "entry": [
+    "scripts/installed-artifact.test.mjs",
     "packages/agent/src/__tests__/fixtures/subagents-consumer.mjs",
     "packages/agent/src/mcp/remote.ts",
     "packages/agent/src/context/turnUtils.ts",

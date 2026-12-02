@@ -2,15 +2,20 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
+function isScopedStoreContainer(directory) {
+  // Scoped linked-store keys contain a slash: .store/@scope/name@version-hash.
+  return (
+    path.basename(path.dirname(directory)) === ".store" &&
+    path.basename(directory).startsWith("@")
+  );
+}
+
 function isContainer(directory, name) {
   return (
-    name === ".store" ||
-    name === "node_modules" ||
+    [".store", "node_modules"].includes(name) ||
     name.startsWith("@") ||
     path.basename(directory) === ".store" ||
-    // Scoped linked-store keys contain a slash: .store/@scope/name@version-hash.
-    (path.basename(path.dirname(directory)) === ".store" &&
-      path.basename(directory).startsWith("@"))
+    isScopedStoreContainer(directory)
   );
 }
 

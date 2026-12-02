@@ -74,6 +74,7 @@ function entries(names) {
 }
 const receipts = [];
 try {
+  run(process.execPath, ["--test", "scripts/installed-artifact.test.mjs"]);
   run("npm", [
     "install",
     "--prefix",
