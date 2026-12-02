@@ -8,7 +8,7 @@ import {
   mkdirSync,
   rmSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -278,7 +278,15 @@ try {
       ["--version"],
       {
         cwd: sandboxWorkspace,
-        env: { ...env, HOME: sandboxHome },
+        env: {
+          ...env,
+          // Isolate Propio state without hiding Docker's selected host context.
+          // Relative config paths must resolve before the launcher's cwd changes.
+          DOCKER_CONFIG: path.resolve(
+            env.DOCKER_CONFIG || path.join(homedir(), ".docker"),
+          ),
+          HOME: sandboxHome,
+        },
         encoding: "utf8",
       },
     );
