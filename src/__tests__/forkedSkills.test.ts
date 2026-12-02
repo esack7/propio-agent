@@ -23,7 +23,12 @@ function fixture(steps: ChatStreamEvent[][], ask = false) {
     name: "fixture",
     getCapabilities: () => ({ contextWindowTokens: 128000 }),
     async *streamChat(request) {
-      requests.push(structuredClone(request));
+      // Runtime requests carry callbacks and signals; snapshot only provider data.
+      requests.push({
+        ...request,
+        messages: structuredClone(request.messages),
+        tools: request.tools ? structuredClone(request.tools) : undefined,
+      });
       yield* steps.shift() ?? [{ type: "assistant_text", delta: "done" }];
     },
   };
@@ -45,6 +50,7 @@ function fixture(steps: ChatStreamEvent[][], ask = false) {
         },
       }),
     }),
+    sessionsDir: join(root, "sessions"),
     cwd: root,
     homeDir: root,
     ...(ask ? { permissions: undefined } : {}),
