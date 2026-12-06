@@ -6,6 +6,7 @@ import {
   writeFileSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -274,7 +275,8 @@ export function runCliReplay(cli, compact = true, route = "meta") {
 
 if (
   !process.env.PROPIO_REPLAY_TRANSPORT &&
-  process.argv[1] === fileURLToPath(import.meta.url)
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   console.log(
     JSON.stringify(
