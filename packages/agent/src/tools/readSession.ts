@@ -256,14 +256,7 @@ async function discover(
     const file = queue.shift()!;
     // Unrelated links and foreign-owned entries are outside discovery scope.
     // History-shaped records still fail closed in validateDiscoveredFile.
-    const entryStat = fs.lstatSync(file);
-    if (
-      file !== root &&
-      !supportedFilename(file, source) &&
-      (entryStat.isSymbolicLink() ||
-        (process.getuid && entryStat.uid !== process.getuid()))
-    )
-      continue;
+    if (outsideDiscoveryScope(root, file, source)) continue;
     const stat = validateDiscoveredFile(root, file);
     if (stat.isDirectory()) {
       if (discoverDirectory(source, file, root, queue, visited))
@@ -287,6 +280,18 @@ async function discover(
     }
   }
   return { candidates, warnings, incomplete };
+}
+function outsideDiscoveryScope(
+  root: string,
+  file: string,
+  source: "codex" | "propio",
+): boolean {
+  const stat = fs.lstatSync(file);
+  if (file === root || supportedFilename(file, source)) return false;
+  return (
+    stat.isSymbolicLink() ||
+    (process.getuid !== undefined && stat.uid !== process.getuid())
+  );
 }
 function isHistoryRecord(
   file: string,
@@ -444,14 +449,9 @@ async function codex(
       line++;
       const item = parseCodexLine(raw, line, warnings);
       if (!item) continue;
-      if (line === 1 && item.type !== "session_meta")
-        throw new Error("unsupported metadata");
-      const payload = record(item.payload);
-      if (item.type === "session_meta") {
-        if (line !== 1) throw new Error("unsupported metadata");
-        matches = payload.id === id;
-        if (!matches) break;
-      }
+      validateCodexMetadata(item, line);
+      if (line === 1) matches = record(item.payload).id === id;
+      if (!matches) break;
       const message = codexMessage(item, file, line);
       if (message) messages.push(message);
     }
@@ -461,6 +461,10 @@ async function codex(
     stream.destroy();
   }
   return matches ? { file, messages, warnings } : undefined;
+}
+function validateCodexMetadata(item: RecordValue, line: number): void {
+  if ((line === 1) !== (item.type === "session_meta"))
+    throw new Error("unsupported metadata");
 }
 function parseCodexLine(
   raw: string,
