@@ -7,6 +7,7 @@ import {
 
 export type ShellExecutionOptions = Omit<RunShellCommandOptions, "cwd"> & {
   cwd: string;
+  toolCallId?: string;
 };
 export type ShellExecutionResult = RunShellCommandResult;
 export type ShellExecutor = (

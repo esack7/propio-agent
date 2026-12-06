@@ -21,7 +21,7 @@ export function getAgentsMdSection(agentsMdContent: string): string {
 export function getToolUtilizationSection(): string {
   return `# Tool Utilization
 
-Use tools when they materially help complete the request. Prefer the smallest set of tool calls needed to gather evidence or make a change.
+Use tools when they materially help complete the request. Prefer the smallest set of tool calls needed to gather evidence or make a change. Request independent reads together in one response. Wait for a lookup result before issuing another lookup that depends on it.
 
 Detailed parameters, constraints, and per-tool behavior live in each tool's schema description. Follow those schemas when choosing arguments.
 

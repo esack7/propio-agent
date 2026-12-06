@@ -3433,6 +3433,8 @@ export class Agent {
       },
       tools: {
         managesExecutionAdmission: true,
+        canRunTogether: (name, args, toolCallId) =>
+          this.toolPermissions.canRunTogether(name, args, toolCallId),
         getToolMetadata: (name) => this.toolRegistry.getToolMetadata(name),
         getEnabledSchemas: () => this.getMergedToolSchemas(),
         validateArguments: (name, args) =>
@@ -3464,6 +3466,7 @@ export class Agent {
         prepareTurn: (submission) => this.attachFileMentions(submission.text),
         startTurn: async () => {
           this.startLocalTurn();
+          this.toolPermissions.beginTurn();
           // Apply refreshed permissions before model requests or tool operations.
           await this.toolPermissions.refresh();
         },

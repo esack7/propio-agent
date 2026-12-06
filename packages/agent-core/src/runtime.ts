@@ -633,10 +633,12 @@ export class AgentRuntime {
     signal?: AbortSignal,
     onOutput?: ToolExecutionContext["onOutput"],
     admission?: Pick<ToolExecutionContext, "beforeApproval" | "admitted">,
+    toolCallId?: string,
   ): Promise<ToolExecutionResult> {
     try {
       return await this.dependencies.tools.executeWithStatus(name, args, {
         signal,
+        toolCallId,
         onOutput,
         ...admission,
       });
@@ -1724,6 +1726,14 @@ export class AgentRuntime {
   }
 
   private canRunToolsTogether(toolCall: ChatToolCall): boolean {
+    if (
+      this.dependencies.tools.canRunTogether?.(
+        toolCall.function.name,
+        toolCall.function.arguments,
+        toolCall.id,
+      )
+    )
+      return true;
     const metadata = this.dependencies.tools.getToolMetadata?.(
       toolCall.function.name,
     );
@@ -2039,6 +2049,7 @@ export class AgentRuntime {
               abortSignal,
               output.append,
               this.toolAdmissions.get(toolCallId),
+              toolCallId,
             ),
         ),
         abortSignal,

@@ -260,6 +260,7 @@ export class BashTool implements PresentedTool {
     const result = await this.config.shellExecutor({
       command,
       ...executionOptions,
+      toolCallId: context.toolCallId,
       abortSignal: context.signal,
       onOutput: context.onOutput,
       maxBuffer: this.outputInlineLimit * 2,
