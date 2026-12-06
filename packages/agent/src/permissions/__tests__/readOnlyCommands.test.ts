@@ -144,13 +144,13 @@ describe("user-enabled workspace read commands", () => {
     expect((await h.run("cat a.txt")).status).toBe("tool_disabled");
     expect(h.counts().executions).toBe(0);
   });
-  it("classifies only existing read-only SQLite queries", () => {
+  it("rejects invalid and absent SQLite databases", () => {
     expect(
       classifyReadCommands(
         { command: "sqlite3 a.txt 'SELECT * FROM records LIMIT 10'" },
         root,
       ),
-    ).toHaveLength(1);
+    ).toBeUndefined();
     expect(
       classifyReadCommands(
         { command: "sqlite3 absent 'SELECT * FROM records LIMIT 10'" },
@@ -216,6 +216,7 @@ it("uses SQLite read-only connections and leaves database bytes unchanged", asyn
     `import { DatabaseSync } from 'node:sqlite'; const db = new DatabaseSync(process.argv[1]); db.exec('CREATE TABLE records(value TEXT); INSERT INTO records VALUES (42)'); db.close();`,
     path.join(root, "records.db"),
   ]);
+  const names = fs.readdirSync(root).sort();
   const before = fs.readFileSync(path.join(root, "records.db"));
   const h = harness();
   const result = await h.run(
@@ -223,6 +224,7 @@ it("uses SQLite read-only connections and leaves database bytes unchanged", asyn
   );
   expect(result.status).toBe("success");
   expect(result.content).toContain("42");
+  expect(fs.readdirSync(root).sort()).toEqual(names);
   expect(h.counts()).toEqual({ prompts: 0, executions: 1 });
   expect(fs.readFileSync(path.join(root, "records.db"))).toEqual(before);
 });
@@ -374,5 +376,64 @@ it.each(["symlink", "oversize", "directory"])(
     } finally {
       fs.rmSync(outside, { recursive: true, force: true });
     }
+  },
+);
+
+it.each(["wal", "wal-header", "journal"])(
+  "declines SQLite %s inputs without changing bytes or directory entries",
+  async (kind) => {
+    execFileSync(process.execPath, [
+      "--input-type=module",
+      "-e",
+      `import { DatabaseSync } from 'node:sqlite';
+       import * as fs from 'node:fs';
+       const source = process.argv[1];
+       const target = process.argv[2];
+       const db = new DatabaseSync(source);
+       db.exec('PRAGMA journal_mode=WAL; CREATE TABLE records(value TEXT); INSERT INTO records VALUES (42)');
+       fs.copyFileSync(source, target);
+       fs.copyFileSync(source + '-wal', target + '-wal');
+       db.close();`,
+      path.join(root, "source.db"),
+      path.join(root, "copy.db"),
+    ]);
+    const database = path.join(root, "copy.db");
+    if (kind !== "wal") fs.unlinkSync(database + "-wal");
+    if (kind === "journal") {
+      fs.copyFileSync(path.join(root, "source.db"), database);
+      const header = fs.readFileSync(database);
+      header[18] = 1;
+      header[19] = 1;
+      fs.writeFileSync(database, header);
+      fs.writeFileSync(database + "-journal", "synthetic hot journal");
+    }
+    const snapshot = () =>
+      fs
+        .readdirSync(root)
+        .sort()
+        .map((name) => ({
+          name,
+          bytes: fs.readFileSync(path.join(root, name)),
+        }));
+    const before = snapshot();
+    const command = "sqlite3 copy.db 'SELECT * FROM records LIMIT 1'";
+    expect(classifyReadCommands({ command }, root)).toBeUndefined();
+    const h = harness();
+    expect((await h.run(command)).status).toBe("tool_disabled");
+    expect(h.counts()).toEqual({ prompts: 1, executions: 0 });
+    expect(snapshot()).toEqual(before);
+  },
+);
+
+it.each(["fifo", "symlink", "oversize"])(
+  "rejects SQLite %s metadata before reading it",
+  async (kind) => {
+    const database = path.join(root, "copy.db");
+    if (kind === "fifo") execFileSync("mkfifo", [database]);
+    else if (kind === "symlink") fs.symlinkSync("/dev/zero", database);
+    else fs.writeFileSync(database, Buffer.alloc(1024 * 1024 + 1));
+    const h = harness();
+    await h.run("sqlite3 copy.db 'SELECT * FROM records LIMIT 1'");
+    expect(h.counts()).toEqual({ prompts: 1, executions: 0 });
   },
 );

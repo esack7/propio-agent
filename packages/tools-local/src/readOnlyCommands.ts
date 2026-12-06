@@ -271,12 +271,36 @@ function sqliteInvocation(
   )
     return;
   const database = path.resolve(cwd, args[0]!);
-  const operands = [database];
+  const paths = inspectPaths([database], cwd, root, false);
+  if (!fs.lstatSync(database).isFile()) return;
+  // Even a read-only SQLite connection can create WAL shared-memory files.
+  // Refuse all journal sidecars, including dangling links, without opening them.
   for (const suffix of ["-wal", "-shm", "-journal"]) {
-    if (fs.existsSync(database + suffix)) operands.push(database + suffix);
+    try {
+      fs.lstatSync(database + suffix);
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
   }
-  const paths = inspectPaths(operands, cwd, root, false);
-  if (paths.some((item) => !fs.statSync(item).isFile())) return;
+  const fd = fs.openSync(
+    database,
+    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
+  );
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > 1024 * 1024) return;
+    const header = Buffer.alloc(100);
+    if (fs.readSync(fd, header, 0, header.length, 0) !== header.length) return;
+    if (
+      header.subarray(0, 16).toString("binary") !== "SQLite format 3\0" ||
+      header[18] !== 1 ||
+      header[19] !== 1
+    )
+      return;
+  } finally {
+    fs.closeSync(fd);
+  }
   const script = `import { DatabaseSync } from 'node:sqlite'; const db = new DatabaseSync(process.argv[1], { readOnly: true, allowExtension: false }); db.exec('PRAGMA trusted_schema=OFF'); console.log(JSON.stringify(db.prepare(process.argv[2]).all())); db.close();`;
   return {
     executable: process.execPath,

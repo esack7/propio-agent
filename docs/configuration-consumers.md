@@ -230,7 +230,10 @@ The accepted grammar is deliberately small: `cat FILE...`; `ls` with `-l`,
 with short/porcelain/branch/oneline/no-decorate and bounded count options;
 `sqlite3 FILE 'SELECT COLUMNS FROM TABLE LIMIT N'` where columns are `*` or
 plain identifiers and N is 1–1000. SQLite uses a library read-only connection
-with extensions disabled, never the SQLite CLI. Up to four segments may be
+with extensions disabled, never the SQLite CLI. Only regular, bounded databases
+with rollback-journal header versions qualify. WAL-mode headers and any `-wal`,
+`-shm` or `-journal` sidecar require ordinary approval, since even read-only
+connections can write WAL shared-memory files. Up to four segments may be
 joined with `&&`; each segment and all inspected paths must qualify.
 
 Eligible calls use controlled executable paths, argv and environment. Ripgrep
@@ -238,7 +241,9 @@ ignores ambient configuration, runs fixed-string searches and receives explicit
 file operands. No preprocessors, decompressors, shell expansions, redirects,
 find actions, Git configuration overrides or output files are admitted. Git
 helpers and external configuration are disabled; repositories with helper or
-indirection configuration require ordinary approval. Symlinks and special files
+indirection configuration require ordinary approval, including repositories with
+remotes, partial clones, alternates or worktree configuration; linked worktrees
+whose `.git` is a file are also excluded. Symlinks and special files
 are excluded. Preflight allows at most 2,000 entries, 1 MiB of file bytes and
 200 ms; each executed segment is capped at five seconds and 64 KiB per stream.
 Unsupported flags, syntax, paths and over-limit inputs retain ordinary policy.
