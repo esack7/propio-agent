@@ -3433,6 +3433,8 @@ export class Agent {
       },
       tools: {
         managesExecutionAdmission: true,
+        canRunTogether: (name, args) =>
+          this.toolPermissions.canRunTogether(name, args),
         getToolMetadata: (name) => this.toolRegistry.getToolMetadata(name),
         getEnabledSchemas: () => this.getMergedToolSchemas(),
         validateArguments: (name, args) =>

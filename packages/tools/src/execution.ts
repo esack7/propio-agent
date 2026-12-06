@@ -8,6 +8,7 @@ export interface ToolOutputChunk {
 }
 
 export interface ToolExecutionContext {
+  readonly toolCallId?: string;
   /** Scheduler barrier before an executor-owned approval question. */
   readonly beforeApproval?: () => Promise<void>;
   /** Called after authorization, immediately before implementation dispatch. */

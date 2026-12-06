@@ -378,6 +378,23 @@ export class ToolPermissions {
     input: ToolAuthorizationInput,
   ): Promise<AgentToolPolicyDecision> {
     const decision = await this.decideAndNotify(input);
+    if (decision.allowed && this.readApproval(input)) {
+      const key = input.toolCallId ?? this.readKey(input.args);
+      const plans = this.approvedReads.get(key) ?? [];
+      plans.push(
+        JSON.stringify(
+          classifyReadCommands(input.args, this.toolWorkspaceRoot),
+        ),
+      );
+      this.approvedReads.set(key, plans);
+      input.signal?.addEventListener(
+        "abort",
+        () => {
+          this.approvedReads.delete(key);
+        },
+        { once: true },
+      );
+    }
     this.lastDecision = {
       toolName: input.name,
       allowed: decision.allowed,
@@ -423,13 +440,6 @@ export class ToolPermissions {
           reason: "Classified workspace read",
         }
       : this.standingApproval(input, request);
-    if (readApproval)
-      this.approvedReads.set(
-        this.readKey(input.args),
-        JSON.stringify(
-          classifyReadCommands(input.args, this.toolWorkspaceRoot),
-        ),
-      );
     if (standing) {
       engine.abandon(decision.request.id);
       return allowed(
@@ -448,7 +458,7 @@ export class ToolPermissions {
     );
   }
 
-  private readonly approvedReads = new Map<string, string>();
+  private readonly approvedReads = new Map<string, string[]>();
 
   private readKey(args: Readonly<Record<string, unknown>>): string {
     return JSON.stringify([
@@ -465,11 +475,39 @@ export class ToolPermissions {
   /** A failed revalidation never falls through to an automatically approved shell. */
   shellExecutor(fallback: ShellExecutor): ShellExecutor {
     return async (options) => {
-      if (this.approvedReads.size === 0) return fallback(options);
-      const key = this.readKey(options);
-      const approved = this.approvedReads.get(key);
-      if (!approved) return fallback(options);
-      this.approvedReads.delete(key);
+      const executionArgs = {
+        command: options.command,
+        cwd: options.cwd,
+        ...(Object.keys(options.env ?? {}).length ? { env: options.env } : {}),
+      };
+      const key = options.toolCallId ?? this.readKey(options);
+      const plans = this.approvedReads.get(key);
+      const approved = plans?.shift();
+      if (!approved) {
+        if (options.toolCallId && this.canRunTogether("bash", executionArgs))
+          throw new Error("Missing audited read authorization");
+        return fallback(options);
+      }
+      if (plans?.length === 0) this.approvedReads.delete(key);
+      options.abortSignal?.throwIfAborted();
+      const policy = await this.evaluateWithoutAsking({
+        name: "bash",
+        args: executionArgs,
+        metadata: {
+          capabilities: ["process"],
+          readOnly: false,
+          concurrencySafe: false,
+        },
+      });
+      if (policy.outcome !== "allow") {
+        return {
+          stdout: "",
+          stderr: "Read permission changed before execution",
+          exitCode: -1,
+          launchFailed: true,
+          durationMs: 0,
+        };
+      }
       const commands = classifyReadCommands(
         { command: options.command, cwd: options.cwd },
         this.toolWorkspaceRoot,
@@ -576,6 +614,21 @@ export class ToolPermissions {
       else pending = decision;
     }
     return pending;
+  }
+
+  canRunTogether(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+  ): boolean {
+    return this.readApproval({
+      name,
+      args,
+      metadata: {
+        capabilities: ["process"],
+        readOnly: false,
+        concurrencySafe: false,
+      },
+    });
   }
 
   private readApproval(input: ToolAuthorizationInput): boolean {
