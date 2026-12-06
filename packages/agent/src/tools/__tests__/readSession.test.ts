@@ -73,6 +73,82 @@ describe("exact bounded session history", () => {
       (await read({ session_id: "other", cursor: first.next_cursor })).error,
     ).toBe("invalid_cursor");
   });
+  test("filters Codex-injected user context without deduplicating real turns", async () => {
+    rollout();
+    const filename = path.join(root, "rollout.jsonl");
+    for (const text of [
+      "<environment_context>private context</environment_context>",
+      "<user_instructions>private instructions</user_instructions>",
+      "# AGENTS.md instructions for /workspace",
+      "<user_shell_command>private command</user_shell_command>",
+      "<turn_aborted>private interruption</turn_aborted>",
+    ]) {
+      fs.appendFileSync(
+        filename,
+        "\n" +
+          JSON.stringify({
+            type: "response_item",
+            payload: { type: "message", role: "user", content: [{ text }] },
+          }),
+      );
+    }
+    const result = await read();
+    expect(result.status).toBe("success");
+    expect(
+      result.messages.map((message: { role: string }) => message.role),
+    ).toEqual(["user", "user", "assistant"]);
+    expect(JSON.stringify(result)).not.toContain("private");
+  });
+  test("malformed cursors and arguments have distinct statuses", async () => {
+    for (const cursor of ["{", "bm90LWpzb24", "", 42]) {
+      expect((await read({ cursor })).status).toBe("invalid_cursor");
+    }
+    expect((await read({ limit: 0 })).status).toBe("invalid_arguments");
+  });
+  test("retains paginated messages around corrupt and oversized rollout entries", async () => {
+    rollout();
+    fs.appendFileSync(
+      path.join(root, "rollout.jsonl"),
+      "\n" + "x".repeat(300000) + "\n" + '{"truncated":',
+    );
+    const first = await read({ limit: 1 });
+    expect(first.status).toBe("partial");
+    expect(first.warnings).toHaveLength(2);
+    const rest = await read({ cursor: first.next_cursor });
+    expect(rest.status).toBe("partial");
+    expect(
+      rest.messages.map((message: { text: string }) => message.text),
+    ).toEqual(["same", "All seven slices merged #158–#164"]);
+    expect(JSON.stringify(rest)).not.toContain("xxxxx");
+  });
+  test("stale and linked configured roots do not block a valid later root", async () => {
+    rollout();
+    const workspace = path.join(root, "workspace");
+    fs.mkdirSync(workspace);
+    const allowed = path.join(root, "allowed");
+    fs.mkdirSync(allowed);
+    fs.renameSync(
+      path.join(root, "rollout.jsonl"),
+      path.join(allowed, "rollout.jsonl"),
+    );
+    const linked = path.join(root, "linked-root");
+    fs.symlinkSync(allowed, linked);
+    const tool = createReadSessionTool(workspace, undefined, [
+      path.join(root, "missing"),
+      linked,
+      allowed,
+    ]);
+    const args = { source: "codex", session_id: "wanted", root: allowed };
+    expect(JSON.parse(await tool.execute(args)).status).toBe("success");
+    expect(
+      JSON.parse(await tool.execute({ ...args, root: workspace })).status,
+    ).toBe("absent");
+    expect(
+      JSON.parse(
+        await tool.execute({ ...args, root: path.join(root, "missing") }),
+      ).status,
+    ).toBe("inaccessible");
+  });
   test("distinguishes absent, ambiguous, corrupt and escaped roots without contents", async () => {
     expect((await read()).status).toBe("absent");
     rollout();

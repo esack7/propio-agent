@@ -20,6 +20,7 @@ interface Message {
 interface Candidate {
   file: string;
   messages: Message[];
+  warnings?: string[];
 }
 
 /** Host-selected roots grant discovery scope, never execution permission. */
@@ -71,9 +72,13 @@ export function createReadSessionTool(
         const discovery = await discover(root, source, id, context?.signal);
         return renderLookup(discovery, { source, id, limit, binding, cursor });
       } catch (error) {
-        const code = record(error).code;
+        const status =
+          error instanceof Error &&
+          ["invalid_cursor", "invalid_arguments"].includes(error.message)
+            ? error.message
+            : "inaccessible";
         return JSON.stringify({
-          status: code === "ENOENT" ? "absent" : "inaccessible",
+          status,
           messages: [],
           error:
             error instanceof Error &&
@@ -122,8 +127,12 @@ function prepareLookup(
     const allowed = [workspace, ...codexSessionRoots];
     if (
       !allowed.some((allowedRoot) => {
-        assertUnlinkedAncestors(allowedRoot);
-        return within(fs.realpathSync(allowedRoot), realRoot);
+        try {
+          assertUnlinkedAncestors(allowedRoot);
+          return within(fs.realpathSync(allowedRoot), realRoot);
+        } catch {
+          return false;
+        }
       })
     )
       throw new Error("inaccessible");
@@ -208,7 +217,12 @@ function decodeCursor(
   if (value === undefined) return undefined;
   if (typeof value !== "string" || value.length > 4096)
     throw new Error("invalid_cursor");
-  const parsed = record(JSON.parse(Buffer.from(value, "base64url").toString()));
+  let parsed: RecordValue;
+  try {
+    parsed = record(JSON.parse(Buffer.from(value, "base64url").toString()));
+  } catch {
+    throw new Error("invalid_cursor");
+  }
   if (
     parsed.binding !== binding ||
     !Number.isSafeInteger(parsed.offset) ||
@@ -265,7 +279,10 @@ async function collectCandidate(
   try {
     const candidate =
       source === "codex" ? await codex(file, id) : propio(file, id);
-    if (candidate) candidates.push(candidate);
+    if (candidate) {
+      candidates.push(candidate);
+      warnings.push(...(candidate.warnings ?? []));
+    }
   } catch {
     warnings.push(
       `Unsupported or corrupt record: ${path.relative(root, file).slice(0, 200)}`,
@@ -346,12 +363,21 @@ async function codex(file: string, id: string): Promise<Candidate | undefined> {
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
   const messages: Message[] = [];
   let matches = false;
+  const warnings: string[] = [];
   let line = 0;
   try {
     for await (const raw of lines) {
       line++;
-      if (Buffer.byteLength(raw) > MAX_LINE) throw new Error("oversize");
-      const item = record(JSON.parse(raw));
+      let item: RecordValue;
+      try {
+        if (Buffer.byteLength(raw) > MAX_LINE) throw new Error("oversize");
+        item = record(JSON.parse(raw));
+      } catch {
+        if (line === 1) throw new Error("unsupported metadata");
+        if (warnings.length < 50)
+          warnings.push(`Corrupt or oversized entry at line ${line}.`);
+        continue;
+      }
       const payload = record(item.payload);
       if (item.type === "session_meta") {
         if (line !== 1) throw new Error("unsupported metadata");
@@ -364,7 +390,7 @@ async function codex(file: string, id: string): Promise<Candidate | undefined> {
     lines.close();
     stream.destroy();
   }
-  return matches ? { file, messages } : undefined;
+  return matches ? { file, messages, warnings } : undefined;
 }
 function codexMessage(
   item: RecordValue,
@@ -380,12 +406,19 @@ function codexMessage(
   )
     return undefined;
   const text = textContent(payload.content);
+  if (payload.role === "user" && injectedCodexContext(text)) return undefined;
   return {
     role: payload.role,
     text: text.slice(0, 16000),
     truncated: text.length > 16000,
     reference: `${path.basename(file)}:${line}`,
   };
+}
+
+function injectedCodexContext(text: string): boolean {
+  return /^(?:<environment_context>|<user_instructions>|# AGENTS\.md instructions|<user_shell_command>|<turn_aborted>)/.test(
+    text.trimStart(),
+  );
 }
 
 function propio(file: string, id: string): Candidate | undefined {

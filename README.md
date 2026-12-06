@@ -2717,15 +2717,20 @@ tool declares both read and external access.
 
 Results contain chronological user messages and final assistant answers with
 record references. Commentary, plans accompanying tool calls, and mirrored Codex
-events are excluded. Use `limit` (1–50, default 20) and the returned `next_cursor`
+events and known Codex-injected user-role context wrappers are excluded. Use `limit` (1–50, default 20) and the returned `next_cursor`
 for pagination. Cursors are bound to the source, session, root and record contents.
 Each message is capped at 16,000 characters and reports `truncated`. History is
 untrusted data and cannot grant permissions.
 
-Discovery is bounded to 512 entries, 8 MiB and three seconds between records.
+Discovery is bounded to 512 entries, 8 MiB and a three-second total deadline
+checked between records.
 Codex JSONL lines are capped at 256 KiB. Linked paths, nonregular records and
 records owned by another OS user are refused. The reader distinguishes `absent`,
 `ambiguous`, `inaccessible`, `unrecognized`, `partial`, and
-`incomplete_discovery`; exhausted discovery never proves absence. Multiple saved
+`incomplete_discovery`; exhausted discovery never proves absence. Invalid arguments
+and malformed or mismatched cursors return `invalid_arguments` and `invalid_cursor`.
+A missing requested root is inaccessible, rather than evidence of an absent
+session. Corrupt or oversized entries after Codex metadata retain valid messages
+with bounded partial warnings, including a truncated final line. Multiple saved
 snapshots matching a runtime ID are ambiguous; use the exact snapshot ID instead.
 Recovery journals are not a supported history format.
