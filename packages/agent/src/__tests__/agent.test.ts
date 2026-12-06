@@ -1204,7 +1204,11 @@ describe("Agent with Multi-Provider Configuration", () => {
         agent.streamChat(userSubmission("Keep going"), () => {}),
       ).resolves.toBe("Mock response");
       expect(close).toHaveBeenCalledTimes(1);
-      expect(mockProvider.streamChatCalls[0].trace).toBeUndefined();
+      // Usage attribution retains a request identity even without a journal.
+      expect(mockProvider.streamChatCalls[0].trace).toMatchObject({
+        requestId: expect.any(String),
+        purpose: "answer",
+      });
     });
 
     it("records between-turn configuration changes in the next trace run", async () => {

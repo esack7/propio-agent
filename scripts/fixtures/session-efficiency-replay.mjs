@@ -190,14 +190,22 @@ export function runCliReplay(cli, compact = true, route = "meta") {
       recursive: true,
     });
     const snapshots = files.filter(
-      (file) => file.endsWith(".json") && !file.includes("writers"),
+      (file) =>
+        (file.endsWith(".json") ||
+          (path.basename(file).startsWith("recovery-") &&
+            file.endsWith(".jsonl"))) &&
+        !file.includes("writers"),
     );
     const saved = snapshots
-      .map((file) =>
-        readFileSync(path.join(home, ".propio/sessions", file), "utf8"),
-      )
+      .flatMap((file) => {
+        const text = readFileSync(
+          path.join(home, ".propio/sessions", file),
+          "utf8",
+        );
+        return file.endsWith(".jsonl") ? text.trim().split("\n") : [text];
+      })
       .filter((text) => text.includes("reasoningContent"));
-    assert(saved.length > 0, "saved session snapshot missing");
+    assert(saved.length > 0, "saved session replay state missing");
     for (const text of saved) {
       if (compact) {
         assert(
