@@ -419,7 +419,7 @@ export class AgentRuntime {
     }
   >();
 
-  private takeAssistantUsage(): AssistantRequestUsage[] {
+  private takeAssistantUsage(): AssistantRequestUsage[] | undefined {
     const records = [...this.assistantRequests]
       .filter(([, value]) => value.completed)
       .map(([requestId, value]) => ({
@@ -427,7 +427,7 @@ export class AgentRuntime {
         observations: structuredClone(value.observations),
       }));
     this.assistantRequests.clear();
-    return records;
+    return records.length > 0 ? records : undefined;
   }
 
   private currentTurnId: string | undefined;
