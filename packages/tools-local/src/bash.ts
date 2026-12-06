@@ -42,6 +42,30 @@ function classifyCommandResult(
   return result.exitCode === 0 ? "succeeded" : "nonzero_exit";
 }
 
+function formatCommandContent(
+  result: Awaited<ReturnType<ShellExecutor>>,
+): string {
+  return JSON.stringify(
+    {
+      stdout: result.stdout,
+      stderr: result.stderr,
+      exit_code: result.exitCode,
+      outcome: classifyCommandResult(result),
+      status_scope: result.readSegments
+        ? "structured_segments"
+        : "shell_aggregate",
+      ...(result.readSegments ? { segments: result.readSegments } : {}),
+      ...(result.exitCode !== 0 && !result.stderr
+        ? {
+            diagnostic: `Command exited with status ${result.exitCode}; no stderr was captured. Cause unavailable.`,
+          }
+        : {}),
+    },
+    null,
+    2,
+  );
+}
+
 function parseBashToolResult(content: string): BashToolResult | undefined {
   try {
     const parsed: unknown = JSON.parse(content);
@@ -241,25 +265,7 @@ export class BashTool implements PresentedTool {
       maxBuffer: this.outputInlineLimit * 2,
     });
 
-    const content = JSON.stringify(
-      {
-        stdout: result.stdout,
-        stderr: result.stderr,
-        exit_code: result.exitCode,
-        outcome: classifyCommandResult(result),
-        status_scope: result.readSegments
-          ? "structured_segments"
-          : "shell_aggregate",
-        ...(result.readSegments ? { segments: result.readSegments } : {}),
-        ...(result.exitCode !== 0 && !result.stderr
-          ? {
-              diagnostic: `Command exited with status ${result.exitCode}; no stderr was captured. Cause unavailable.`,
-            }
-          : {}),
-      },
-      null,
-      2,
-    );
+    const content = formatCommandContent(result);
     return {
       status: result.aborted ? "error" : "success",
       content,

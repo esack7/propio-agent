@@ -284,6 +284,26 @@ function createOutputCollector(maxBytes: number, exceeded: () => void) {
   };
 }
 
+function spawnFailureDiagnostic(
+  command: string,
+  code: number | null,
+  interrupted: boolean,
+): string {
+  return code && !interrupted ? `Command failed: /bin/sh -c ${command}\n` : "";
+}
+
+function spawnCommand(
+  options: RunShellCommandOptions,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+) {
+  return spawn(
+    options.invocation?.executable ?? "/bin/sh",
+    options.invocation?.argv ?? ["-c", options.command],
+    { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true },
+  );
+}
+
 async function runWithSpawn(
   options: RunShellCommandOptions,
 ): Promise<RunShellCommandResult> {
@@ -292,17 +312,8 @@ async function runWithSpawn(
   const signal = options.abortSignal;
 
   return await new Promise<RunShellCommandResult>((resolve) => {
-    const child = spawn(
-      options.invocation?.executable ?? "/bin/sh",
-      options.invocation?.argv ?? ["-c", options.command],
-      {
-        cwd,
-        env,
-        stdio: ["ignore", "pipe", "pipe"],
-        // Own process group, so termination reaches what the shell started.
-        detached: true,
-      },
-    );
+    // Own process group, so termination reaches what the shell started.
+    const child = spawnCommand(options, cwd, env);
 
     let settled = false;
     let timedOut = false;
@@ -417,9 +428,11 @@ async function runWithSpawn(
           stdout,
           stderr:
             stderr ||
-            (code && !aborted && !timedOut && !maxBufferExceeded
-              ? `Command failed: /bin/sh -c ${options.command}\n`
-              : ""),
+            spawnFailureDiagnostic(
+              options.command,
+              code,
+              aborted || timedOut || maxBufferExceeded,
+            ),
           code,
           aborted,
           signalAborted: signal?.aborted ?? false,
