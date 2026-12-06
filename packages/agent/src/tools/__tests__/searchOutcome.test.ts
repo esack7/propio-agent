@@ -6,6 +6,7 @@ import { BashTool } from "../bash.js";
 import {
   executeNodeShell,
   readOnlyShellExecutor,
+  type ShellExecutor,
 } from "@propio-ai/tools-local/nodeShell";
 
 let root: string;
@@ -17,7 +18,29 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-function tool(shellExecutor = readOnlyShellExecutor(root, executeNodeShell)) {
+// Use the host's POSIX literal-search executable for deterministic subprocess
+// outcomes. The controlled rg plan is still classified and its status projected
+// by the production executor; these checks do not require an optional rg install.
+const literalSearchExecutor: ShellExecutor = (options) => {
+  const invocation = options.invocation;
+  if (invocation && path.basename(invocation.executable) === "rg") {
+    const separator = invocation.argv.indexOf("--");
+    expect(separator).toBeGreaterThanOrEqual(0);
+    return executeNodeShell({
+      ...options,
+      invocation: {
+        ...invocation,
+        executable: "/usr/bin/grep",
+        argv: ["-F", "--", ...invocation.argv.slice(separator + 1)],
+      },
+    });
+  }
+  return executeNodeShell(options);
+};
+
+function tool(
+  shellExecutor = readOnlyShellExecutor(root, literalSearchExecutor),
+) {
   return new BashTool({
     workspaceRoot: root,
     resolvePath: (value) => path.resolve(root, String(value)),
@@ -78,8 +101,8 @@ it("retains actual read errors and bounded diagnostics", async () => {
   const bash = tool(executeNodeShell);
   const error = JSON.parse(
     await bash.execute({
-      command: "rg -F literal absent",
-      env: { PATH: "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin" },
+      command: "/usr/bin/grep -F literal absent",
+      env: { PATH: "/usr/bin:/bin" },
     }),
   );
   expect(error.exit_code).toBeGreaterThan(1);
