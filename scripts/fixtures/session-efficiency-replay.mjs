@@ -207,6 +207,39 @@ function checkContinuation(request, route) {
     );
 }
 
+function runReplayProcess({ cli, workspace, home, capture, route, resumed }) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      fileURLToPath(import.meta.url),
+      cli,
+      "--json",
+      "--workspace-instructions-only",
+      "--max-retries",
+      "0",
+      ...(resumed ? ["--continue"] : []),
+    ],
+    {
+      cwd: workspace,
+      input: resumed ? "Continue." : "Read both files.",
+      encoding: "utf8",
+      timeout: 60000,
+      env: {
+        HOME: home,
+        USERPROFILE: home,
+        PATH: path.dirname(process.execPath),
+        TMPDIR: home,
+        NO_COLOR: "1",
+        PROPIO_REPLAY_TRANSPORT: capture,
+        PROPIO_REPLAY_ROUTE: route,
+        ...(resumed ? { PROPIO_REPLAY_RESUMED: "1" } : {}),
+      },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+}
+
 export function runCliReplay(cli, compact = true, route = "meta") {
   const root = mkdtempSync(path.join(tmpdir(), "session-replay-"));
   try {
@@ -214,36 +247,7 @@ export function runCliReplay(cli, compact = true, route = "meta") {
     const requests = [];
     for (const resumed of [false, true]) {
       const capture = path.join(root, `requests-${resumed}.json`);
-      const result = spawnSync(
-        process.execPath,
-        [
-          "--import",
-          fileURLToPath(import.meta.url),
-          cli,
-          "--json",
-          "--workspace-instructions-only",
-          "--max-retries",
-          "0",
-          ...(resumed ? ["--continue"] : []),
-        ],
-        {
-          cwd: workspace,
-          input: resumed ? "Continue." : "Read both files.",
-          encoding: "utf8",
-          timeout: 60000,
-          env: {
-            HOME: home,
-            USERPROFILE: home,
-            PATH: path.dirname(process.execPath),
-            TMPDIR: home,
-            NO_COLOR: "1",
-            PROPIO_REPLAY_TRANSPORT: capture,
-            PROPIO_REPLAY_ROUTE: route,
-            ...(resumed ? { PROPIO_REPLAY_RESUMED: "1" } : {}),
-          },
-        },
-      );
-      assert.equal(result.status, 0, result.stderr || result.stdout);
+      runReplayProcess({ cli, workspace, home, capture, route, resumed });
       requests.push(JSON.parse(readFileSync(capture, "utf8")));
     }
     assert.equal(requests[0].length, 2);
