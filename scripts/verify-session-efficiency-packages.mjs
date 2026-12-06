@@ -109,16 +109,23 @@ function overrideProvider(checkout, specification) {
   );
 }
 function providerResolutions(checkout) {
-  return JSON.parse(
-    run(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `import {createRequire} from 'node:module'; import {realpathSync,readFileSync} from 'node:fs'; import path from 'node:path'; console.log(JSON.stringify(['.','packages/agent','packages/context','packages/agent-core'].map(workspace=>{ const require=createRequire(path.resolve(workspace,'package.json')); const entry=realpathSync(require.resolve('@propio-ai/providers')); const manifest=JSON.parse(readFileSync(path.resolve(path.dirname(entry),'../package.json'))); return {workspace,entry,version:manifest.version}; })));`,
-      ],
-      checkout,
-    ),
+  // Resolve with ESM import conditions from each workspace, just as the CLI does.
+  // The provider's public entry deliberately has no CommonJS require export.
+  return [".", "packages/agent", "packages/context", "packages/agent-core"].map(
+    (workspace) => ({
+      workspace,
+      ...JSON.parse(
+        run(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `import {realpathSync,readFileSync} from 'node:fs'; import {fileURLToPath} from 'node:url'; import path from 'node:path'; const entry=realpathSync(fileURLToPath(import.meta.resolve('@propio-ai/providers'))); const manifest=JSON.parse(readFileSync(path.resolve(path.dirname(entry),'../package.json'))); console.log(JSON.stringify({entry,version:manifest.version}));`,
+          ],
+          path.join(checkout, workspace),
+        ),
+      ),
+    }),
   );
 }
 try {
