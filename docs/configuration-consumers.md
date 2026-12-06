@@ -214,3 +214,40 @@ protocol replay. Fixture receipts check rejected calls and restore without remot
 requests; invalid project startup has a valid provider and a launchable user
 server as a positive control. This verifies CLI wiring without claiming a TTY
 keyboard or Docker end-to-end test.
+
+### Automatic workspace command reads
+
+Set user `runtime.allowReadOnlyCommandsWithoutPrompt` to `true` to opt in
+(default `false`; project settings cannot enable it). The CLI uses the same
+policy for interactive and noninteractive calls. Explicit ask/deny rules,
+resolved operand path rules, child scope and plan/discover mode checks still apply.
+The `read-only` permission preset continues to deny process execution.
+
+The accepted grammar is deliberately small: `cat FILE...`; `ls` with `-l`,
+`-a`, `-1` and workspace operands; literal `rg` with `-F`, `-n`, `-i`, `-l`
+(or their long forms), a quoted or plain pattern and workspace operands;
+`find PATH` with optional `-name PATTERN`; root-level `git status` or `git log`
+with short/porcelain/branch/oneline/no-decorate and bounded count options;
+`sqlite3 FILE 'SELECT COLUMNS FROM TABLE LIMIT N'` where columns are `*` or
+plain identifiers and N is 1–1000. SQLite uses a library read-only connection
+with extensions disabled, never the SQLite CLI. Up to four segments may be
+joined with `&&`; each segment and all inspected paths must qualify.
+
+Eligible calls use controlled executable paths, argv and environment. Ripgrep
+ignores ambient configuration, runs fixed-string searches and receives explicit
+file operands. No preprocessors, decompressors, shell expansions, redirects,
+find actions, Git configuration overrides or output files are admitted. Git
+helpers and external configuration are disabled; repositories with helper or
+indirection configuration require ordinary approval. Symlinks and special files
+are excluded. Preflight allows at most 2,000 entries, 1 MiB of file bytes and
+200 ms; each executed segment is capped at five seconds and 64 KiB per stream.
+Unsupported flags, syntax, paths and over-limit inputs retain ordinary policy.
+
+Shell result JSON includes the available `exit_code`, `outcome` and
+`status_scope`, with bounded
+stdout/stderr. For an isolated `rg`, 0 means matches and 1 means no matches;
+other statuses are errors. Missing executables in structured execution report
+`launch_failed`. Structured results retain each executed segment's exit code
+and distinguish search matches, no matches, errors and unavailable executables.
+Empty stderr leaves the cause unknown. Generic shell chains
+report only the shell's aggregate status, not individual search outcomes.

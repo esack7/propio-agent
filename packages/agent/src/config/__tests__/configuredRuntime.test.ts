@@ -82,6 +82,7 @@ it("rejects project attempts to enable user-only controls before constructing co
   for (const runtime of [
     { traceCaptureLevel: "full" },
     { allowGlobalInstallsWithoutPrompt: true },
+    { allowReadOnlyCommandsWithoutPrompt: true },
   ]) {
     fs.writeFileSync(projectSettingsPath, JSON.stringify({ runtime }));
     expect(() =>

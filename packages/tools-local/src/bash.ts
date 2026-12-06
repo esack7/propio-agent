@@ -246,6 +246,16 @@ export class BashTool implements PresentedTool {
         stdout: result.stdout,
         stderr: result.stderr,
         exit_code: result.exitCode,
+        outcome: classifyCommandResult(result),
+        status_scope: result.readSegments
+          ? "structured_segments"
+          : "shell_aggregate",
+        ...(result.readSegments ? { segments: result.readSegments } : {}),
+        ...(result.exitCode !== 0 && !result.stderr
+          ? {
+              diagnostic: `Command exited with status ${result.exitCode}; no stderr was captured. Cause unavailable.`,
+            }
+          : {}),
       },
       null,
       2,
@@ -259,7 +269,7 @@ export class BashTool implements PresentedTool {
         exitCode: result.exitCode,
         terminationSignal: result.terminationSignal,
         cwd: executionOptions.cwd,
-        timeoutMs: executionOptions.timeoutMs,
+        timeoutMs: result.effectiveTimeoutMs ?? executionOptions.timeoutMs,
         durationMs: result.durationMs,
         environmentKeys: Object.keys(executionOptions.env ?? {}).sort(),
         outputDiscarded: result.maxBufferExceeded === true,

@@ -42,6 +42,7 @@ export interface RuntimeConfig {
   readonly rollingSummaryTargetTokens: number;
 
   // Safety gates
+  readonly allowReadOnlyCommandsWithoutPrompt: boolean;
   readonly allowGlobalInstallsWithoutPrompt: boolean;
 }
 
@@ -96,6 +97,7 @@ export const DEFAULTS: RuntimeConfig = {
 
   rollingSummaryTargetTokens: 2048,
 
+  allowReadOnlyCommandsWithoutPrompt: false,
   allowGlobalInstallsWithoutPrompt: false,
 };
 
@@ -123,6 +125,7 @@ export const RUNTIME_CONFIG_KEYS = [
   "outputTokenRecoveryLimit",
   "consecutive529FallbackLimit",
   "rollingSummaryTargetTokens",
+  "allowReadOnlyCommandsWithoutPrompt",
   "allowGlobalInstallsWithoutPrompt",
 ] as const satisfies ReadonlyArray<keyof RuntimeConfig>;
 

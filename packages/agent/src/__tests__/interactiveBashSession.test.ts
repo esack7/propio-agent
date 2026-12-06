@@ -78,6 +78,7 @@ function createRuntimeConfig(
     consecutive529FallbackLimit: 3,
     rollingSummaryTargetTokens: 2048,
     traceCaptureLevel: "standard",
+    allowReadOnlyCommandsWithoutPrompt: false,
     allowGlobalInstallsWithoutPrompt: false,
     ...overrides,
   };

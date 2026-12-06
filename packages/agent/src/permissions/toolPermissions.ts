@@ -1,3 +1,8 @@
+import {
+  classifyReadCommands,
+  executeReadCommands,
+  type ShellExecutor,
+} from "@propio-ai/tools-local/nodeShell";
 import type { ToolDisplay } from "../tools/display.js";
 import * as fs from "fs";
 import * as os from "os";
@@ -50,6 +55,7 @@ export interface ToolPermissionsOptions {
   /** Answers approval requests. Without one, every `ask` is denied. */
   readonly approvalChannel?: ApprovalChannel;
   /** Deprecated `PROPIO_ALLOW_GLOBAL_INSTALLS=1`: classified installs run unasked. */
+  readonly allowReadOnlyCommandsWithoutPrompt?: boolean;
   readonly allowGlobalInstallsWithoutPrompt?: boolean;
   /** Called when applied permissions load, reload, or are explicitly edited. */
   readonly onChange?: () => void;
@@ -242,6 +248,7 @@ export class ToolPermissions {
 
   /** Read the stored rules again; called once at the start of each turn. */
   async refresh(): Promise<void> {
+    this.approvedReads.clear();
     if (!this.engine) {
       await this.loadEngine();
       return;
@@ -350,8 +357,19 @@ export class ToolPermissions {
     input: ToolAuthorizationInput,
   ): Promise<PolicyDecision> {
     const engine = await this.loadEngine();
-    const decision = engine.evaluate(this.policyRequest(input));
-    if (decision.outcome === "ask") engine.abandon(decision.request.id);
+    const decision = this.evaluatePolicy(input, engine);
+    if (decision.outcome === "ask") {
+      engine.abandon(decision.request.id);
+      if (decision.source === "mode" && this.readApproval(input)) {
+        return {
+          outcome: "allow",
+          rule: "settings:read_only_commands",
+          reason: "Classified workspace read",
+          actor: "application",
+          source: "mode",
+        };
+      }
+    }
     return decision;
   }
 
@@ -384,7 +402,7 @@ export class ToolPermissions {
   ): Promise<AgentToolPolicyDecision> {
     const engine = await this.loadEngine();
     const request = this.policyRequest(input);
-    const decision = engine.evaluate(request);
+    const decision = this.evaluatePolicy(input, engine);
     const mode = engine.mode;
     if (decision.outcome !== "ask") {
       return decision.outcome === "allow"
@@ -397,7 +415,20 @@ export class ToolPermissions {
     }
     // Only a mode default may be replaced by one of the application's own
     // approvals, or explained by the global-install classifier.
-    const standing = this.standingApproval(input, request);
+    const readApproval = this.readApproval(input);
+    const standing = readApproval
+      ? {
+          rule: "settings:read_only_commands",
+          reason: "Classified workspace read",
+        }
+      : this.standingApproval(input, request);
+    if (readApproval)
+      this.approvedReads.set(
+        this.readKey(input.args),
+        JSON.stringify(
+          classifyReadCommands(input.args, this.toolWorkspaceRoot),
+        ),
+      );
     if (standing) {
       engine.abandon(decision.request.id);
       return allowed(
@@ -413,6 +444,138 @@ export class ToolPermissions {
         reason: this.globalInstallReason(request) ?? decision.request.reason,
       },
       undefined,
+    );
+  }
+
+  private readonly approvedReads = new Map<string, string>();
+
+  private readKey(args: Readonly<Record<string, unknown>>): string {
+    return JSON.stringify([
+      args.command,
+      fs.realpathSync(
+        resolveToolPath(
+          args.cwd ?? this.toolWorkspaceRoot,
+          this.toolWorkspaceRoot,
+        ),
+      ),
+    ]);
+  }
+
+  /** A failed revalidation never falls through to an automatically approved shell. */
+  shellExecutor(fallback: ShellExecutor): ShellExecutor {
+    return async (options) => {
+      if (this.approvedReads.size === 0) return fallback(options);
+      const key = this.readKey(options);
+      const approved = this.approvedReads.get(key);
+      if (!approved) return fallback(options);
+      this.approvedReads.delete(key);
+      const commands = classifyReadCommands(
+        { command: options.command, cwd: options.cwd },
+        this.toolWorkspaceRoot,
+      );
+      if (!commands || JSON.stringify(commands) !== approved) {
+        return {
+          stdout: "",
+          stderr:
+            "Read operands changed after authorization; execution refused",
+          exitCode: -1,
+          launchFailed: true,
+          durationMs: 0,
+        };
+      }
+      return executeReadCommands(options, commands, fallback);
+    };
+  }
+
+  private evaluatePolicy(
+    input: ToolAuthorizationInput,
+    engine: PolicyEngine,
+  ): PolicyDecision {
+    const original = engine.evaluate(this.policyRequest(input));
+    if (original.outcome === "deny") return original;
+    const constraint = this.readConstraint(input, engine);
+    if (!constraint) return original;
+    if (
+      constraint.outcome !== "deny" &&
+      original.outcome === "ask" &&
+      original.source !== "mode"
+    ) {
+      if (constraint.outcome === "ask") engine.abandon(constraint.request.id);
+      return original;
+    }
+    if (original.outcome === "ask") engine.abandon(original.request.id);
+    return constraint;
+  }
+
+  private readConstraint(
+    input: ToolAuthorizationInput,
+    engine: PolicyEngine,
+  ): PolicyDecision | undefined {
+    if (
+      !this.options.allowReadOnlyCommandsWithoutPrompt ||
+      input.name !== "bash"
+    )
+      return;
+    const commands = classifyReadCommands(input.args, this.toolWorkspaceRoot);
+    if (!commands) return;
+    const requests: PolicyRequest[] = [];
+    for (const command of commands) {
+      requests.push({
+        ...this.policyRequest(input),
+        target: { kind: "command", command: command.command },
+      });
+      for (const operand of command.paths) {
+        const family = command.command.match(/^\w+/)?.[0];
+        const toolName =
+          family === "rg"
+            ? "grep"
+            : family === "ls" || family === "find"
+              ? family
+              : "read";
+        for (const name of new Set(["read", toolName])) {
+          requests.push({
+            toolName: name,
+            args: {},
+            metadata: {
+              capabilities: ["read"],
+              readOnly: true,
+              concurrencySafe: true,
+            },
+            target: {
+              kind: "path",
+              path: this.translatePath?.(operand) ?? operand,
+            },
+          });
+        }
+      }
+    }
+    return this.firstReadConstraint(engine, requests);
+  }
+
+  private firstReadConstraint(
+    engine: PolicyEngine,
+    requests: PolicyRequest[],
+  ): PolicyDecision | undefined {
+    let pending: PolicyDecision | undefined;
+    for (const request of requests) {
+      const decision = engine.evaluate(request);
+      if (decision.outcome === "deny") {
+        if (pending?.outcome === "ask") engine.abandon(pending.request.id);
+        return decision;
+      }
+      if (decision.outcome !== "ask") continue;
+      if (decision.source === "mode" || pending)
+        engine.abandon(decision.request.id);
+      else pending = decision;
+    }
+    return pending;
+  }
+
+  private readApproval(input: ToolAuthorizationInput): boolean {
+    return (
+      this.options.allowReadOnlyCommandsWithoutPrompt === true &&
+      input.name === "bash" &&
+      classifyReadCommands(input.args, this.toolWorkspaceRoot) !== undefined
     );
   }
 
