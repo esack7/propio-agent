@@ -231,17 +231,10 @@ function cloneEntry(entry: MutableTurnEntry): TurnEntry {
 
 function cloneTurn(turn: MutableTurnRecord): TurnRecord {
   return {
-    id: turn.id,
-    promptRuntimeEnvironment: turn.promptRuntimeEnvironment,
-    promptRetryLevel: turn.promptRetryLevel,
+    ...turn,
     promptHistoryTurnIds: turn.promptHistoryTurnIds
       ? [...turn.promptHistoryTurnIds]
       : undefined,
-    startedAt: turn.startedAt,
-    completedAt: turn.completedAt,
-    importance: turn.importance,
-    summary: turn.summary,
-    estimatedTokens: turn.estimatedTokens,
     userMessage: cloneMessage(turn.userMessage),
     entries: turn.entries.map(cloneEntry),
   };

@@ -407,6 +407,33 @@ const ENTRY_MESSAGE_ROLES: Readonly<Record<string, string>> = {
   guidance: "user",
 };
 
+function validateInvocationProjection(
+  inv: Record<string, unknown>,
+  label: string,
+): void {
+  if (
+    inv.promptInlineCap !== undefined &&
+    (!Number.isSafeInteger(inv.promptInlineCap) ||
+      Number(inv.promptInlineCap) < 0)
+  ) {
+    throw new SessionParseError(
+      `${label}.promptInlineCap must be a nonnegative safe integer`,
+    );
+  }
+  if (inv.promptReduction !== undefined) {
+    assertObject(inv.promptReduction, `${label}.promptReduction`);
+    const reduction = inv.promptReduction;
+    if (
+      (reduction.reason !== "context_pressure" &&
+        reduction.reason !== "overflow_retry") ||
+      !Number.isSafeInteger(reduction.boundary) ||
+      Number(reduction.boundary) < 0
+    ) {
+      throw new SessionParseError(`${label}.promptReduction is invalid`);
+    }
+  }
+}
+
 function validateToolInvocations(
   entry: Record<string, unknown>,
   label: string,
@@ -420,27 +447,7 @@ function validateToolInvocations(
   (entry.toolInvocations as unknown[]).forEach((inv, i) => {
     const invLabel = `${label}.toolInvocations[${i}]`;
     assertObject(inv, invLabel);
-    if (
-      inv.promptInlineCap !== undefined &&
-      (!Number.isSafeInteger(inv.promptInlineCap) ||
-        Number(inv.promptInlineCap) < 0)
-    ) {
-      throw new SessionParseError(
-        `${invLabel}.promptInlineCap must be a nonnegative safe integer`,
-      );
-    }
-    if (inv.promptReduction !== undefined) {
-      assertObject(inv.promptReduction, `${invLabel}.promptReduction`);
-      const reduction = inv.promptReduction;
-      if (
-        (reduction.reason !== "context_pressure" &&
-          reduction.reason !== "overflow_retry") ||
-        !Number.isSafeInteger(reduction.boundary) ||
-        Number(reduction.boundary) < 0
-      ) {
-        throw new SessionParseError(`${invLabel}.promptReduction is invalid`);
-      }
-    }
+    validateInvocationProjection(inv, invLabel);
     for (const field of [
       "toolCallId",
       "toolName",

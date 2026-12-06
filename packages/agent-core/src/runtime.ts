@@ -901,6 +901,22 @@ export class AgentRuntime {
   }
 
   private prepareProviderRequest(request: ChatRequest): ChatRequest {
+    this.validateRequestBudget(request);
+    const caching = this.provider.getCapabilities(this.model).features
+      ?.promptCaching;
+    const checkpoint = this.stableSystemMessageIndex;
+    const routed = this.withSessionCacheKey(request);
+    return {
+      ...routed,
+      ...(checkpoint !== undefined &&
+      caching?.support === "supported" &&
+      caching.controls.includes("cacheCheckpoint")
+        ? { cacheCheckpoint: { systemMessageIndex: checkpoint } }
+        : {}),
+    };
+  }
+
+  private validateRequestBudget(request: ChatRequest): void {
     const schemaTokens = Math.ceil(
       JSON.stringify(request.tools ?? []).length / 4,
     );
@@ -916,18 +932,6 @@ export class AgentRuntime {
         "Rendered request exceeds the input budget after reserving output tokens.",
       );
     }
-    const caching = this.provider.getCapabilities(this.model).features
-      ?.promptCaching;
-    const checkpoint = this.stableSystemMessageIndex;
-    const routed = this.withSessionCacheKey(request);
-    return {
-      ...routed,
-      ...(checkpoint !== undefined &&
-      caching?.support === "supported" &&
-      caching.controls.includes("cacheCheckpoint")
-        ? { cacheCheckpoint: { systemMessageIndex: checkpoint } }
-        : {}),
-    };
   }
 
   private withSessionCacheKey(request: ChatRequest): ChatRequest {

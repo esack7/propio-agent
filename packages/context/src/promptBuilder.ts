@@ -210,9 +210,10 @@ export class PromptBuilder {
     const invocations = (active?.entries ?? []).flatMap((entry) =>
       entry.kind === "tool" ? [...entry.toolInvocations] : [],
     );
-    for (const invocation of invocations) {
+    for (const invocation of invocations.filter(
+      (item) => item.promptInlineCap,
+    )) {
       if (plan.estimatedPromptTokens <= budget) break;
-      if (!invocation.promptInlineCap) continue;
       invocation.promptReduction = {
         reason: "context_pressure",
         boundary: active!.entries.length,
