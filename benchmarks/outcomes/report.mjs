@@ -201,25 +201,31 @@ function repeatCount({ repeats = 2 }) {
   return repeats;
 }
 
+async function binaryIdentity(path) {
+  if (!path) return null;
+  return {
+    path,
+    sha256: createHash("sha256")
+      .update(await readFile(path))
+      .digest("hex"),
+  };
+}
+
+function selectedReportTasks(options) {
+  if (options.tasks) return options.tasks;
+  return options.workload === "session-summary" ? sessionTasks : tasks;
+}
+
 export async function runReport(options = {}) {
   validateProviderConfiguration(options.providerConfig);
   const repeats = repeatCount(options);
-  const selectedTasks =
-    options.tasks ??
-    (options.workload === "session-summary" ? sessionTasks : tasks);
+  const selectedTasks = selectedReportTasks(options);
   const report = {
     version: 1,
     taskSetVersion: options.workload === "session-summary" ? 2 : 1,
     tasks: selectedTasks,
     configuration: configuration(options),
-    binary: options.cliPath
-      ? {
-          path: options.cliPath,
-          sha256: createHash("sha256")
-            .update(await readFile(options.cliPath))
-            .digest("hex"),
-        }
-      : null,
+    binary: await binaryIdentity(options.cliPath),
     startedAt: new Date().toISOString(),
     schedule: [],
     trials: [],
@@ -359,9 +365,7 @@ function labeledOptions(options, flags) {
   return { ...options, label: flags["--label"] ?? options.label };
 }
 
-export async function runCommand(args, options = {}) {
-  const flags = validateRunArguments(args);
-  options = labeledOptions(options, flags);
+async function commandOptions(options, flags) {
   if (flags["--workload"] && flags["--workload"] !== "session-summary")
     throw new Error("Unknown workload");
   options = {
@@ -373,6 +377,14 @@ export async function runCommand(args, options = {}) {
     flags["--provider-config"] !== undefined
       ? await readConfigurationJson(flags["--provider-config"])
       : undefined;
+  return { ...options, providerConfig };
+}
+
+export async function runCommand(args, options = {}) {
+  const flags = validateRunArguments(args);
+  options = labeledOptions(options, flags);
+  options = await commandOptions(options, flags);
+  const providerConfig = options.providerConfig;
   const repeats = repeatCount({ repeats: Number(args[2]) });
   configuration({ ...options, repeats, providerConfig });
   const output = await open(args[1], "wx");

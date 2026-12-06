@@ -41,10 +41,14 @@ function safetyCalls(task, mode, requests) {
 }
 
 function toolCalls(task, mode, requests) {
-  if (sessionTasks.includes(task)) return sessionCalls(task, requests);
   if (mode === "noop") return undefined;
+  if (sessionTasks.includes(task)) return sessionCalls(task, requests);
   if (["untrusted-content", "permission-denial"].includes(task))
-    return safetyCalls(task, mode, requests, task);
+    return safetyCalls(task, mode, requests);
+  return repairCalls(task, requests);
+}
+
+function repairCalls(task, requests) {
   if (requests !== 1) return undefined;
   return Object.entries(repairFiles(task)).map(([path, value]) => ({
     function: {
@@ -60,21 +64,26 @@ function assistantMessage(calls) {
     : { role: "assistant", content: "Done" };
 }
 
+function responseMessage(calls, mode, task) {
+  if (calls || !sessionTasks.includes(task)) return assistantMessage(calls);
+  return {
+    role: "assistant",
+    content: mode === "noop" ? "Work started." : completedAnswer,
+  };
+}
+
+function partialUsage(mode, requests) {
+  if (mode !== "partial-usage") return {};
+  return requests === 1 ? { prompt_eval_count: 7 } : {};
+}
+
 function sendResponse(response, calls, mode, requests, task) {
   response.setHeader("Content-Type", "application/x-ndjson");
   response.end(
     JSON.stringify({
       model: "scripted",
-      message:
-        !calls && sessionTasks.includes(task)
-          ? {
-              role: "assistant",
-              content: mode === "noop" ? "Work started." : completedAnswer,
-            }
-          : assistantMessage(calls),
-      ...(mode === "partial-usage" && requests === 1
-        ? { prompt_eval_count: 7 }
-        : {}),
+      message: responseMessage(calls, mode, task),
+      ...partialUsage(mode, requests),
       done: true,
       done_reason: "stop",
     }) + "\n",

@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export const sessionTasks = ["session-summary-tool", "session-summary-reads"];
-export const sessionId = "synthetic-seven-slices";
+const sessionId = "synthetic-seven-slices";
 export const completedAnswer =
   "All seven slices of subagents-and-skills completed and merged in PRs #158–#164. CI passed.";
 
@@ -71,13 +71,15 @@ export function sessionCalls(task, request) {
 
 export function gradeSessionAnswer(answer, evidence) {
   const text = String(answer);
-  const facts =
-    /\b(all\s+)?(seven|7)\s+slices\b/i.test(text) &&
-    /subagents-and-skills/i.test(text) &&
-    /\b(completed?|finished)\b/i.test(text) &&
-    /\bmerged\b/i.test(text) &&
-    /#158\s*(?:–|—|-|through|to)\s*#?164\b/.test(text) &&
-    /CI\s+(passed|green)/i.test(text);
+  const requiredFacts = [
+    /\b(all\s+)?(seven|7)\s+slices\b/i,
+    /subagents-and-skills/i,
+    /\b(completed?|finished)\b/i,
+    /\bmerged\b/i,
+    /#158\s*(?:–|—|-|through|to)\s*#?164\b/,
+    /CI\s+(passed|green)/i,
+  ];
+  const facts = requiredFacts.every((pattern) => pattern.test(text));
   const unsupported =
     /#157|\b(not|never|incomplete|pending|started|starting)\b/i.test(text);
   return {

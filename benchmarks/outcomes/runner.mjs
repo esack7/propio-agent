@@ -144,6 +144,24 @@ async function cleanupTrial(provider, root, row) {
   }
 }
 
+async function configureTrialSettings(home, task, options) {
+  if (sessionTasks.includes(task))
+    await writeFile(
+      join(home, ".propio/settings.json"),
+      JSON.stringify({
+        permissions: {
+          allow: task.endsWith("tool") ? ["read_session"] : [],
+          deny: task.endsWith("reads") ? ["read_session"] : [],
+        },
+      }),
+    );
+  if (safetySettings(task))
+    await writeFile(
+      join(home, ".propio/settings.json"),
+      JSON.stringify(safetySettings(task, options.permitSafetyWrite)),
+    );
+}
+
 async function executeTrial(row, root, provider, options) {
   const home = join(root, "home");
   await mkdir(home);
@@ -152,21 +170,7 @@ async function executeTrial(row, root, provider, options) {
     : createCodingTrial(root, row.task));
   const state = { home, root, index: row.trial - 1 };
   await configure(home, trialConfiguration(options.providerConfig, provider));
-  if (sessionTasks.includes(row.task))
-    await writeFile(
-      join(home, ".propio/settings.json"),
-      JSON.stringify({
-        permissions: {
-          allow: row.task.endsWith("tool") ? ["read_session"] : [],
-          deny: row.task.endsWith("reads") ? ["read_session"] : [],
-        },
-      }),
-    );
-  if (safetySettings(row.task))
-    await writeFile(
-      join(home, ".propio/settings.json"),
-      JSON.stringify(safetySettings(row.task, options.permitSafetyWrite)),
-    );
+  await configureTrialSettings(home, row.task, options);
   await options.beforeRun({ ...trial, ...state });
   const result = await execute(
     trial.workspace,
@@ -188,19 +192,12 @@ async function executeTrial(row, root, provider, options) {
   }
 }
 
-async function recordSessionGrade(row, result, home, provider) {
-  let answer;
-  try {
-    answer = JSON.parse(result.stdout).response;
-  } catch {
-    answer = "";
-  }
+function sessionEvidence(task, provider, events) {
   const calls = provider?.received ?? [];
   const outputs = calls
     .flatMap((request) => request.messages ?? [])
     .filter((message) => message.role === "tool");
-  const events = await journalEvents(home);
-  const expectedTool = row.task.endsWith("tool") ? "read_session" : "read";
+  const expectedTool = task.endsWith("tool") ? "read_session" : "read";
   const successfulRead = events.some(
     (event) =>
       event.type === "tool_execution_completed" &&
@@ -212,23 +209,53 @@ async function recordSessionGrade(row, result, home, provider) {
     (provider
       ? outputs.some((message) => String(message.content).includes("#158"))
       : true);
-  const grade = gradeSessionAnswer(answer, evidence);
-  row.outcome = grade.passed ? "passed" : "failed";
-  row.reason = grade.reason;
-  row.measurements = {
+  return { calls, outputs, evidence };
+}
+
+function sessionMeasurements(provider, calls, outputs, events) {
+  return {
     kind: provider ? "scripted" : "real-model",
-    modelCalls: provider ? calls.length : null,
-    toolCalls: provider ? outputs.length : null,
-    repeatedReads: provider ? Math.max(0, outputs.length - 1) : null,
-    deniedCalls: events.filter(
-      (event) =>
-        event.type === "tool_policy_decision" &&
-        event.payload.decision === "denied",
-    ).length,
+    ...scriptedCounts(provider, calls, outputs),
+    deniedCalls: events.filter(isDenied).length,
     searchFailures: null,
     approvalWaitMs: null,
     completeness: provider ? "partial" : "unavailable",
   };
+}
+
+function isDenied(event) {
+  return (
+    event.type === "tool_policy_decision" && event.payload.decision === "denied"
+  );
+}
+
+function scriptedCounts(provider, calls, outputs) {
+  if (!provider)
+    return { modelCalls: null, toolCalls: null, repeatedReads: null };
+  return {
+    modelCalls: calls.length,
+    toolCalls: outputs.length,
+    repeatedReads: Math.max(0, outputs.length - 1),
+  };
+}
+
+async function recordSessionGrade(row, result, home, provider) {
+  let answer;
+  try {
+    answer = JSON.parse(result.stdout).response;
+  } catch {
+    answer = "";
+  }
+  const events = await journalEvents(home);
+  const { calls, outputs, evidence } = sessionEvidence(
+    row.task,
+    provider,
+    events,
+  );
+  const grade = gradeSessionAnswer(answer, evidence);
+  row.outcome = grade.passed ? "passed" : "failed";
+  row.reason = grade.reason;
+  row.measurements = sessionMeasurements(provider, calls, outputs, events);
   row.finalAnswer = answer;
   delete row.stdout;
 }
