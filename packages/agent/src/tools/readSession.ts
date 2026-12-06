@@ -83,11 +83,7 @@ export function createReadSessionTool(
     },
   };
 }
-function prepareLookup(
-  args: Record<string, unknown>,
-  workspaceRoot: string,
-  sessionsDir?: string,
-) {
+function lookupArguments(args: Record<string, unknown>) {
   const source = args.source;
   const id = String(args.session_id);
   if (
@@ -103,6 +99,14 @@ function prepareLookup(
     limit > 50
   )
     throw new Error("invalid_arguments");
+  return { source, id, limit };
+}
+function prepareLookup(
+  args: Record<string, unknown>,
+  workspaceRoot: string,
+  sessionsDir?: string,
+) {
+  const { source, id, limit } = lookupArguments(args);
   const workspace = fs.realpathSync(workspaceRoot);
   const root =
     source === "propio"
@@ -124,11 +128,7 @@ function prepareLookup(
     cursor,
   };
 }
-function renderLookup(
-  discovery: Awaited<ReturnType<typeof discover>>,
-  options: Omit<ReturnType<typeof prepareLookup>, "root">,
-): string {
-  const { source, id, limit, binding, cursor } = options;
+function discoveryFailure(discovery: Awaited<ReturnType<typeof discover>>) {
   if (discovery.incomplete)
     return JSON.stringify({
       status: "incomplete_discovery",
@@ -144,6 +144,16 @@ function renderLookup(
       messages: [],
       warnings: discovery.warnings,
     });
+  return undefined;
+}
+function renderLookup(
+  discovery: Awaited<ReturnType<typeof discover>>,
+  options: Omit<ReturnType<typeof prepareLookup>, "root">,
+): string {
+  const { source, id, limit, binding, cursor } = options;
+  const unavailable = discoveryFailure(discovery);
+  if (unavailable) return unavailable;
+  const candidate = discovery.candidates[0]!;
   const fingerprint = createHash("sha256")
     .update(JSON.stringify(candidate))
     .digest("hex");
@@ -210,36 +220,65 @@ async function discover(
   let incomplete = false;
   const deadline = Date.now() + 3000;
   while (queue.length) {
-    if (++visited > 512 || Date.now() > deadline || signal?.aborted) {
+    if (discoveryExpired(++visited, deadline, signal)) {
       incomplete = true;
       break;
     }
     const file = queue.shift()!;
     const stat = validateDiscoveredFile(root, file);
     if (stat.isDirectory()) {
-      if (source === "codex" || file === root) {
-        if (enqueueDirectory(file, queue, visited)) incomplete = true;
-      }
+      if (discoverDirectory(source, file, root, queue, visited))
+        incomplete = true;
       continue;
     }
-    if (!file.endsWith(source === "codex" ? ".jsonl" : ".json")) continue;
+    if (!supportedFilename(file, source)) continue;
     if (!stat.isFile()) throw new Error("inaccessible");
     bytes += stat.size;
     if (bytes > MAX_BYTES) {
       incomplete = true;
       break;
     }
-    try {
-      const candidate =
-        source === "codex" ? await codex(file, id) : propio(file, id);
-      if (candidate) candidates.push(candidate);
-    } catch {
-      warnings.push(
-        `Unsupported or corrupt record: ${path.relative(root, file).slice(0, 200)}`,
-      );
-    }
+    await collectCandidate(file, root, source, id, candidates, warnings);
   }
   return { candidates, warnings, incomplete };
+}
+async function collectCandidate(
+  file: string,
+  root: string,
+  source: "codex" | "propio",
+  id: string,
+  candidates: Candidate[],
+  warnings: string[],
+): Promise<void> {
+  try {
+    const candidate =
+      source === "codex" ? await codex(file, id) : propio(file, id);
+    if (candidate) candidates.push(candidate);
+  } catch {
+    warnings.push(
+      `Unsupported or corrupt record: ${path.relative(root, file).slice(0, 200)}`,
+    );
+  }
+}
+function supportedFilename(file: string, source: "codex" | "propio") {
+  return file.endsWith(source === "codex" ? ".jsonl" : ".json");
+}
+function discoverDirectory(
+  source: "codex" | "propio",
+  file: string,
+  root: string,
+  queue: string[],
+  visited: number,
+): boolean {
+  if (source !== "codex" && file !== root) return false;
+  return enqueueDirectory(file, queue, visited);
+}
+function discoveryExpired(
+  visited: number,
+  deadline: number,
+  signal?: AbortSignal,
+) {
+  return visited > 512 || Date.now() > deadline || signal?.aborted;
 }
 function enqueueDirectory(
   file: string,
