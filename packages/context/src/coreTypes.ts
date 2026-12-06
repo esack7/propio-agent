@@ -1,4 +1,4 @@
-import { ChatMessage } from "@propio-ai/providers";
+import { type ProviderTraceEvent, ChatMessage } from "@propio-ai/providers";
 
 // ---------------------------------------------------------------------------
 // Pinned Memory (Phase 7)
@@ -260,9 +260,18 @@ export interface ArtifactToolResult {
  * Tool entries carry ToolInvocationRecord metadata alongside the ChatMessage.
  * The ChatMessage holds summary content; full raw content lives in artifacts.
  */
+/** Private request observations; aggregate with the same cumulative/delta rules as traces. */
+export interface AssistantRequestUsage {
+  readonly requestId: string;
+  readonly observations: ReadonlyArray<
+    Extract<ProviderTraceEvent, { type: "provider_usage_reported" }>
+  >;
+}
+
 export type TurnEntry =
   | {
       readonly kind: "assistant";
+      readonly requestUsage?: ReadonlyArray<AssistantRequestUsage>;
       readonly createdAt: string;
       readonly estimatedTokens?: number;
       readonly message: ChatMessage;

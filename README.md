@@ -2673,3 +2673,35 @@ key unless caller options are supplied. This routing does not guarantee cache hi
 Request admission counts rendered input, tool schemas and the output reserve;
 small context windows can enter overflow recovery before a provider request and
 fail locally when required content cannot fit.
+
+Saved assistant entries optionally retain `requestUsage`: request IDs and private
+normalized provider usage observations from the requests contributing to that
+entry. Observation IDs, attempt IDs, cumulative/delta semantics, zero counters,
+and partial/unavailable status are preserved. Use the trace aggregation rules
+when totaling observations; repeated cumulative reports are not separate charges.
+Failed logical requests without an assistant entry remain attributable in traces.
+Older sessions without these fields remain readable. Usage metadata is excluded
+from provider messages and ordinary answer output.
+
+The CLI now pins providers 0.10.0, enabling provider-owned compact Responses
+replay in normal installations. Private replay data remains alongside canonical
+tool calls in session storage; older replay arrays remain readable. Do not use
+providers 0.9.0 to open sessions written with the compact envelope.
+
+For the session-efficiency delivery checkpoint, run
+`node scripts/verify-session-efficiency-packages.mjs` after committing source.
+It preserves the tracked workspace layout in disposable archives, tests the
+pinned producer tarball, frozen legacy fixture, and updated lockfile separately,
+and drives a packed installed CLI through save/reopen/continue. It emits exact
+input identities and package receipts. The runner must retain and inspect all
+three receipts against the reviewed consumer commit, repeat them on changed
+inputs, and keep session-records in review until merge evidence and factory
+verification promote it to verified. This verifier performs deterministic local
+transport fixtures and makes no live inference requests.
+
+Agent-core migration for session usage: `AgentRuntime` now supplies `trace` identities
+and an `onTraceEvent` observer even when no trace recorder is configured. Custom
+providers must forward trace observations to retain per-request session usage.
+Requests therefore contain a function and cannot be passed directly to
+`structuredClone`; clone the serializable fields separately, excluding
+`onTraceEvent`, and retain the observer separately when forwarding requests.

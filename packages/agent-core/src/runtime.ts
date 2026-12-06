@@ -1,3 +1,4 @@
+import type { AssistantRequestUsage } from "@propio-ai/context/coreTypes";
 import {
   authorizeChildTool,
   childToolBoundary,
@@ -410,6 +411,25 @@ export class AgentRuntime {
   }
 
   private currentTurnOperationId: string | undefined;
+  private readonly assistantRequests = new Map<
+    string,
+    {
+      observations: AssistantRequestUsage["observations"][number][];
+      completed: boolean;
+    }
+  >();
+
+  private takeAssistantUsage(): AssistantRequestUsage[] | undefined {
+    const records = [...this.assistantRequests]
+      .filter(([, value]) => value.completed)
+      .map(([requestId, value]) => ({
+        requestId,
+        observations: structuredClone(value.observations),
+      }));
+    this.assistantRequests.clear();
+    return records.length > 0 ? records : undefined;
+  }
+
   private currentTurnId: string | undefined;
   private currentPromptRevisionId: string | undefined;
   private currentSummaryRevisionId: string | undefined;
@@ -671,6 +691,7 @@ export class AgentRuntime {
     if (this.running) throw new Error("An agent turn is already running");
     this.throwIfAbortCancelled(options?.abortSignal);
     this.running = true;
+    this.assistantRequests.clear();
     this.turnSignal = options?.abortSignal;
     this.turnIterationLimit = options?.maxIterations;
     this.turnStarted = false;
@@ -832,8 +853,26 @@ export class AgentRuntime {
     purpose: ProviderRequestPurpose,
   ): ChatRequest {
     const recorder = this.dependencies.trace;
-    if (!recorder) return request;
+    if (!recorder) {
+      const requestId = randomUUID();
+      this.assistantRequests.set(requestId, {
+        observations: [],
+        completed: false,
+      });
+      return {
+        ...request,
+        trace: { requestId, purpose, operationId: randomUUID() },
+        onTraceEvent: (event) => {
+          request.onTraceEvent?.(event);
+          this.observeAssistantUsage(event);
+        },
+      };
+    }
     const requestId = randomUUID();
+    this.assistantRequests.set(requestId, {
+      observations: [],
+      completed: false,
+    });
     const operationId = randomUUID();
     const parentOperationId = this.currentTurnOperationId;
     const identity = {
@@ -895,6 +934,7 @@ export class AgentRuntime {
       },
       onTraceEvent: (event) => {
         previousObserver?.(event);
+        this.observeAssistantUsage(event);
         this.recordProviderTraceEvent(event);
       },
     };
@@ -1028,6 +1068,14 @@ export class AgentRuntime {
       },
     };
     return captured;
+  }
+
+  private observeAssistantUsage(event: ProviderTraceEvent): void {
+    const record = this.assistantRequests.get(event.trace.requestId);
+    if (!record) return;
+    if (event.type === "provider_usage_reported")
+      record.observations.push(structuredClone(event));
+    if (event.type === "provider_request_completed") record.completed = true;
   }
 
   private recordProviderTraceEvent(event: ProviderTraceEvent): void {
@@ -1457,7 +1505,11 @@ export class AgentRuntime {
     }
 
     this.throwIfAbortCancelled(abortSignal);
-    this.contextManager.commitAssistantResponse(streamState.fullResponse);
+    this.contextManager.commitAssistantResponse(
+      streamState.fullResponse,
+      undefined,
+      { requestUsage: this.takeAssistantUsage() },
+    );
     this.dependencies.integrations?.onAssistantResponse?.(
       streamState.fullResponse,
     );
@@ -2499,7 +2551,10 @@ export class AgentRuntime {
     this.contextManager.commitAssistantResponse(
       fullResponse,
       normalizedToolCalls,
-      hasToolCalls ? { reasoningContent } : undefined,
+      {
+        reasoningContent: hasToolCalls ? reasoningContent : undefined,
+        requestUsage: this.takeAssistantUsage(),
+      },
     );
     this.dependencies.integrations?.onAssistantResponse?.(fullResponse);
     this.emitTurnFinishedDiagnostics(

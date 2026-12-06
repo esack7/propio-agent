@@ -127,7 +127,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",
-    "@propio-ai/providers": "0.9.0",
+    "@propio-ai/providers": "0.10.0",
     "chalk": "5.6.2",
     "cli-highlight": "^2.1.11",
     "jose": "6.2.12",
