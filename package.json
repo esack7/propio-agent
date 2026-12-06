@@ -112,7 +112,8 @@
     "pack:cli": "npm pack --workspace @propio-ai/agent",
     "verify:primitive-packages": "node scripts/verify-primitive-packages.mjs",
     "release:preview": "node scripts/release-workspace.mjs",
-    "release:publish": "node scripts/publish-workspace.mjs"
+    "release:publish": "node scripts/publish-workspace.mjs",
+    "verify:session-efficiency-packages": "node scripts/verify-session-efficiency-packages.mjs"
   },
   "devDependencies": {
     "@jest/globals": "30.4.1",

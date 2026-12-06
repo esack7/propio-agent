@@ -469,6 +469,16 @@ function validateToolInvocations(
   });
 }
 
+function validateUsageCounts(usage: unknown, label: string): void {
+  if (usage === undefined) return;
+  assertObject(usage, `${label}.usage`);
+  for (const amount of Object.values(usage)) {
+    if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
+      throw new SessionParseError(`${label} has invalid token count`);
+    }
+  }
+}
+
 function validateRequestUsage(value: unknown, label: string): void {
   assertArray(value, label);
   for (const [index, record] of (value as unknown[]).entries()) {
@@ -490,17 +500,7 @@ function validateRequestUsage(value: unknown, label: string): void {
       if (observation.trace.requestId !== record.requestId) {
         throw new SessionParseError(`${at} has mismatched request identity`);
       }
-      if (observation.usage !== undefined) {
-        assertObject(observation.usage, `${at}.usage`);
-        for (const amount of Object.values(observation.usage)) {
-          if (
-            typeof amount !== "number" ||
-            !Number.isFinite(amount) ||
-            amount < 0
-          )
-            throw new SessionParseError(`${at} has invalid token count`);
-        }
-      }
+      validateUsageCounts(observation.usage, at);
     }
   }
 }

@@ -214,8 +214,8 @@ function cloneInvocation(inv: MutableToolInvocation): ToolInvocationRecord {
   };
 }
 
-function cloneEntry(entry: MutableTurnEntry): TurnEntry {
-  const base = {
+function cloneEntryBase(entry: MutableTurnEntry | TurnEntry) {
+  return {
     kind: entry.kind,
     requestUsage:
       entry.kind === "assistant" && entry.requestUsage
@@ -225,6 +225,10 @@ function cloneEntry(entry: MutableTurnEntry): TurnEntry {
     estimatedTokens: entry.estimatedTokens,
     message: cloneMessage(entry.message),
   };
+}
+
+function cloneEntry(entry: MutableTurnEntry): TurnEntry {
+  const base = cloneEntryBase(entry);
   if (entry.kind === "tool" && entry.toolInvocations) {
     return {
       ...base,
@@ -273,16 +277,7 @@ function toMutableInvocation(inv: ToolInvocationRecord): MutableToolInvocation {
 }
 
 function toMutableEntry(entry: TurnEntry): MutableTurnEntry {
-  const base: MutableTurnEntry = {
-    kind: entry.kind,
-    requestUsage:
-      entry.kind === "assistant" && entry.requestUsage
-        ? structuredClone(entry.requestUsage)
-        : undefined,
-    createdAt: entry.createdAt,
-    estimatedTokens: entry.estimatedTokens,
-    message: cloneMessage(entry.message),
-  };
+  const base: MutableTurnEntry = cloneEntryBase(entry);
   if (entry.kind === "tool") {
     base.toolInvocations = entry.toolInvocations.map(toMutableInvocation);
   }

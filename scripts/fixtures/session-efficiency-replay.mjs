@@ -67,65 +67,131 @@ if (process.env.PROPIO_REPLAY_TRANSPORT) {
       JSON.stringify(requests),
     );
     assert(requests.length <= 2, "unexpected inference request");
-    const first = !process.env.PROPIO_REPLAY_RESUMED && requests.length === 1;
-    const output = first ? replay : [];
-    const events = output.map((item, output_index) => ({
-      type: "response.output_item.done",
-      output_index,
-      item,
-    }));
-    if (!first)
-      events.push({ type: "response.output_text.delta", delta: "Done." });
-    events.push({
-      type: "response.completed",
-      response: {
-        id: "response-fixture",
-        status: "completed",
-        output,
-        usage: {
-          input_tokens: 100,
-          output_tokens: 20,
-          input_tokens_details: { cached_tokens: 0 },
-        },
-      },
-    });
-    return new Response(
-      events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
-      { headers: { "Content-Type": "text/event-stream" } },
-    );
+    return scriptedResponse(requests.length);
   };
+}
+
+function scriptedResponse(requestCount) {
+  const first = !process.env.PROPIO_REPLAY_RESUMED && requestCount === 1;
+  const output = first ? replay : [];
+  const events = output.map((item, output_index) => ({
+    type: "response.output_item.done",
+    output_index,
+    item,
+  }));
+  if (!first)
+    events.push({ type: "response.output_text.delta", delta: "Done." });
+  events.push({
+    type: "response.completed",
+    response: {
+      id: "response-fixture",
+      status: "completed",
+      output,
+      usage: {
+        input_tokens: 100,
+        output_tokens: 20,
+        input_tokens_details: { cached_tokens: 0 },
+      },
+    },
+  });
+  return new Response(
+    events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "Content-Type": "text/event-stream" } },
+  );
+}
+
+function prepareWorkspace(root, route) {
+  const workspace = path.join(root, "workspace");
+  const home = path.join(root, "home");
+  mkdirSync(workspace);
+  mkdirSync(path.join(home, ".propio"), { recursive: true });
+  for (const tag of ["a", "b"])
+    writeFileSync(path.join(workspace, `${tag}.txt`), `fixture-${tag}`);
+  writeFileSync(
+    path.join(home, ".propio/providers.json"),
+    JSON.stringify({
+      default: "fixture",
+      providers: [
+        {
+          name: "fixture",
+          type: route,
+          apiKey: "synthetic-only",
+          models: [
+            {
+              name: "fixture",
+              key: route === "openai" ? "gpt-6.1-sol" : "muse-spark-1.1",
+              contextWindowTokens: 128000,
+            },
+          ],
+          defaultModel: route === "openai" ? "gpt-6.1-sol" : "muse-spark-1.1",
+        },
+      ],
+    }),
+  );
+  return { workspace, home };
+}
+
+function checkCanonical(part) {
+  assert.notEqual(
+    part,
+    calls[0].arguments,
+    "canonical argument bytes duplicated in replay",
+  );
+  if (part && typeof part === "object")
+    Object.values(part).forEach(checkCanonical);
+}
+
+function visitReplay(value) {
+  if (!value || typeof value !== "object") return;
+  checkReplayEnvelope(value.reasoningContent);
+  Object.values(value).forEach(visitReplay);
+}
+
+function checkReplayEnvelope(content) {
+  if (typeof content !== "string") return;
+  if (content.includes("propio.responses-replay"))
+    checkCanonical(JSON.parse(content));
+}
+
+function checkSavedReplay(home, compact) {
+  const files = readdirSync(path.join(home, ".propio/sessions"), {
+    recursive: true,
+  });
+  const snapshots = files.filter(
+    (file) =>
+      (file.endsWith(".json") ||
+        (path.basename(file).startsWith("recovery-") &&
+          file.endsWith(".jsonl"))) &&
+      !file.includes("writers"),
+  );
+  const saved = snapshots
+    .flatMap((file) => {
+      const text = readFileSync(
+        path.join(home, ".propio/sessions", file),
+        "utf8",
+      );
+      return file.endsWith(".jsonl") ? text.trim().split("\n") : [text];
+    })
+    .filter((text) => text.includes("reasoningContent"));
+  assert(saved.length > 0, "saved session replay state missing");
+  for (const text of saved) {
+    if (compact) {
+      assert(text.includes("propio.responses-replay"), "compact replay absent");
+      // Canonical call arguments must live only in toolCalls. The second call
+      // deliberately needs its original noncanonical bytes in replay metadata.
+      visitReplay(JSON.parse(text));
+    } else
+      assert(
+        !text.includes("propio.responses-replay"),
+        "legacy fixture unexpectedly compact",
+      );
+  }
 }
 
 export function runCliReplay(cli, compact = true, route = "meta") {
   const root = mkdtempSync(path.join(tmpdir(), "session-replay-"));
   try {
-    const workspace = path.join(root, "workspace");
-    const home = path.join(root, "home");
-    mkdirSync(workspace);
-    mkdirSync(path.join(home, ".propio"), { recursive: true });
-    for (const tag of ["a", "b"])
-      writeFileSync(path.join(workspace, `${tag}.txt`), `fixture-${tag}`);
-    writeFileSync(
-      path.join(home, ".propio/providers.json"),
-      JSON.stringify({
-        default: "fixture",
-        providers: [
-          {
-            name: "fixture",
-            type: route,
-            apiKey: "synthetic-only",
-            models: [
-              {
-                name: "fixture",
-                key: route === "openai" ? "gpt-6.1-sol" : "muse-spark-1.1",
-                contextWindowTokens: 128000,
-              },
-            ],
-            defaultModel: route === "openai" ? "gpt-6.1-sol" : "muse-spark-1.1",
-          },
-        ],
-      }),
-    );
+    const { workspace, home } = prepareWorkspace(root, route);
     const requests = [];
     for (const resumed of [false, true]) {
       const capture = path.join(root, `requests-${resumed}.json`);
@@ -186,62 +252,7 @@ export function runCliReplay(cli, compact = true, route = "meta") {
           1,
         );
     }
-    const files = readdirSync(path.join(home, ".propio/sessions"), {
-      recursive: true,
-    });
-    const snapshots = files.filter(
-      (file) =>
-        (file.endsWith(".json") ||
-          (path.basename(file).startsWith("recovery-") &&
-            file.endsWith(".jsonl"))) &&
-        !file.includes("writers"),
-    );
-    const saved = snapshots
-      .flatMap((file) => {
-        const text = readFileSync(
-          path.join(home, ".propio/sessions", file),
-          "utf8",
-        );
-        return file.endsWith(".jsonl") ? text.trim().split("\n") : [text];
-      })
-      .filter((text) => text.includes("reasoningContent"));
-    assert(saved.length > 0, "saved session replay state missing");
-    for (const text of saved) {
-      if (compact) {
-        assert(
-          text.includes("propio.responses-replay"),
-          "compact replay absent",
-        );
-        // Canonical call arguments must live only in toolCalls. The second call
-        // deliberately needs its original noncanonical bytes in replay metadata.
-        const doc = JSON.parse(text);
-        const visit = (value) => {
-          if (!value || typeof value !== "object") return;
-          if (
-            typeof value.reasoningContent === "string" &&
-            value.reasoningContent.includes("propio.responses-replay")
-          ) {
-            const envelope = JSON.parse(value.reasoningContent);
-            const checkCanonical = (part) => {
-              assert.notEqual(
-                part,
-                calls[0].arguments,
-                "canonical argument bytes duplicated in replay",
-              );
-              if (part && typeof part === "object")
-                Object.values(part).forEach(checkCanonical);
-            };
-            checkCanonical(envelope);
-          }
-          Object.values(value).forEach(visit);
-        };
-        visit(doc);
-      } else
-        assert(
-          !text.includes("propio.responses-replay"),
-          "legacy fixture unexpectedly compact",
-        );
-    }
+    checkSavedReplay(home, compact);
     return {
       compact,
       modelRequests: 3,
