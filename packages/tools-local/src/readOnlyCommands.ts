@@ -258,6 +258,42 @@ function findInvocation(
   };
 }
 
+function safeSqliteDatabase(database: string): boolean {
+  // Even a read-only SQLite connection can create WAL shared-memory files.
+  // Refuse all journal sidecars, including dangling links, without opening them.
+  for (const suffix of ["-wal", "-shm", "-journal"]) {
+    try {
+      fs.lstatSync(database + suffix);
+      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  return validSqliteHeader(database);
+}
+
+function validSqliteHeader(database: string): boolean {
+  const fd = fs.openSync(
+    database,
+    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
+  );
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > 1024 * 1024) return false;
+    const header = Buffer.alloc(100);
+    if (fs.readSync(fd, header, 0, header.length, 0) !== header.length) return false;
+    if (
+      header.subarray(0, 16).toString("binary") !== "SQLite format 3\0" ||
+      header[18] !== 1 ||
+      header[19] !== 1
+    )
+      return false;
+  } finally {
+    fs.closeSync(fd);
+  }
+  return true;
+}
+
 function sqliteInvocation(
   args: string[],
   cwd: string,
@@ -273,34 +309,7 @@ function sqliteInvocation(
   const database = path.resolve(cwd, args[0]!);
   const paths = inspectPaths([database], cwd, root, false);
   if (!fs.lstatSync(database).isFile()) return;
-  // Even a read-only SQLite connection can create WAL shared-memory files.
-  // Refuse all journal sidecars, including dangling links, without opening them.
-  for (const suffix of ["-wal", "-shm", "-journal"]) {
-    try {
-      fs.lstatSync(database + suffix);
-      return;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-  }
-  const fd = fs.openSync(
-    database,
-    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
-  );
-  try {
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile() || stat.size > 1024 * 1024) return;
-    const header = Buffer.alloc(100);
-    if (fs.readSync(fd, header, 0, header.length, 0) !== header.length) return;
-    if (
-      header.subarray(0, 16).toString("binary") !== "SQLite format 3\0" ||
-      header[18] !== 1 ||
-      header[19] !== 1
-    )
-      return;
-  } finally {
-    fs.closeSync(fd);
-  }
+  if (!safeSqliteDatabase(database)) return;
   const script = `import { DatabaseSync } from 'node:sqlite'; const db = new DatabaseSync(process.argv[1], { readOnly: true, allowExtension: false }); db.exec('PRAGMA trusted_schema=OFF'); console.log(JSON.stringify(db.prepare(process.argv[2]).all())); db.close();`;
   return {
     executable: process.execPath,
