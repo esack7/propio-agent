@@ -1141,11 +1141,17 @@ export class ConversationManager {
     return plan;
   }
 
-  /** Freeze rendered environment bytes for the active turn, including recovery. */
-  retainRuntimeEnvironment(render: () => string): string {
+  /** Retain environment bytes until the caller invalidates the snapshot. */
+  retainRuntimeEnvironment(
+    render: () => string,
+    shouldRefresh?: (retained: string) => boolean,
+  ): string {
     const turn = this.currentTurn();
     if (!turn || turn.completedAt) return render();
-    if (turn.promptRuntimeEnvironment === undefined) {
+    if (
+      turn.promptRuntimeEnvironment === undefined ||
+      shouldRefresh?.(turn.promptRuntimeEnvironment)
+    ) {
       turn.promptRuntimeEnvironment = render();
       this.emitRecoveryChange({
         kind: "prompt_projection",

@@ -2598,6 +2598,20 @@ export class Agent {
       },
       this.systemPromptRegistry,
     );
+    const runtimeEnvironment = [
+      compiled.sections.find((section) => section.id === "runtimeEnvironment")
+        ?.content,
+      runtimeContextOverflowBlock,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    // Tool schemas can change during a turn (skills and deferred MCP selection).
+    // Their descriptive list must change at the same request boundary.
+    const toolLines = (environment: string) =>
+      environment
+        .split("\n")
+        .filter((line) => line.startsWith("- Enabled tools:"))
+        .join("\n");
     return {
       core: joinSections({
         ...compiled,
@@ -2608,15 +2622,9 @@ export class Agent {
         ),
       }),
       runtimeContextOverflowBlock: [
-        this.contextManager.retainRuntimeEnvironment(() =>
-          [
-            compiled.sections.find(
-              (section) => section.id === "runtimeEnvironment",
-            )?.content,
-            runtimeContextOverflowBlock,
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
+        this.contextManager.retainRuntimeEnvironment(
+          () => runtimeEnvironment,
+          (retained) => toolLines(retained) !== toolLines(runtimeEnvironment),
         ),
         ...compiled.sections
           .filter((section) => section.id === "scratchpadDirectory")
