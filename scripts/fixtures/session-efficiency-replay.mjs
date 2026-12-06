@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   mkdtempSync,
   mkdirSync,
@@ -272,6 +273,17 @@ function seedLegacyReplay(home, route) {
       ? lines.map((line) => JSON.parse(line))
       : [JSON.parse(lines.join("\n"))];
     values.forEach(replace);
+    if (path.basename(file).startsWith("recovery-") && file.endsWith(".jsonl")) {
+      // Recovery validates each record before applying it. Keep the seeded
+      // legacy payload coherent so this exercises upgrade replay, not torn-log
+      // recovery that intentionally stops before the modified entry.
+      for (const value of values) {
+        const { sha256: _previous, ...body } = value;
+        value.sha256 = createHash("sha256")
+          .update(JSON.stringify(body))
+          .digest("hex");
+      }
+    }
     writeFileSync(
       filename,
       values.map((value) => JSON.stringify(value)).join("\n") + "\n",

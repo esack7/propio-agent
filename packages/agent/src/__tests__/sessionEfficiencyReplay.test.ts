@@ -45,7 +45,7 @@ it.each([
 it("preserves ordinary chat tool history across session serialization", async () => {
   const { ConversationManager, serializeContext, parseContext } =
     await import("@propio-ai/context");
-  const { OpenRouterProvider } = await import("@propio-ai/providers");
+  const { createProvider } = await import("@propio-ai/providers");
   const context = new ConversationManager();
   context.beginUserTurn("Read the file");
   context.commitAssistantResponse("Checking.", [
@@ -89,9 +89,11 @@ it("preserves ordinary chat tool history across session serialization", async ()
     );
   };
   try {
-    const provider = new OpenRouterProvider({
-      model: "fixture",
-      contextWindowTokens: 128000,
+    const provider = createProvider({
+      name: "fixture",
+      type: "openrouter",
+      defaultModel: "fixture",
+      models: [{ name: "fixture", key: "fixture", contextWindowTokens: 128000 }],
       apiKey: "synthetic",
     });
     for (const history of [original, messages]) {
