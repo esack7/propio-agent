@@ -693,6 +693,7 @@ export class Agent {
         this.runtimeConfig.pinnedMemoryMaxContentLength,
     });
     this.toolRegistry = createDefaultToolRegistry({
+      sessionHistoryDir: options.sessionsDir,
       taskList: this.taskList,
       taskToolInvoker: (instruction, context) => {
         if (!this.delegationRuntime || !this.activeTurn)

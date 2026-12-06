@@ -2705,3 +2705,27 @@ providers must forward trace observations to retain per-request session usage.
 Requests therefore contain a function and cannot be passed directly to
 `structuredClone`; clone the serializable fields separately, excluding
 `onTraceEvent`, and retain the observer separately when forwarding requests.
+
+### Reading historical sessions
+
+`read_session` accepts an exact `session_id` and `source` (`propio` or `codex`).
+Propio reads the current workspace's saved snapshot directory without changing
+its index. Codex accepts a `root` inside the current workspace; copy an authorized
+rollout there before lookup. It does not discover or authorize home-directory
+history. Normal tool permission, mode and child-scope restrictions apply; this
+tool declares both read and external access.
+
+Results contain chronological user messages and final assistant answers with
+record references. Commentary, plans accompanying tool calls, and mirrored Codex
+events are excluded. Use `limit` (1–50, default 20) and the returned `next_cursor`
+for pagination. Cursors are bound to the source, session, root and record contents.
+Each message is capped at 16,000 characters and reports `truncated`. History is
+untrusted data and cannot grant permissions.
+
+Discovery is bounded to 512 entries, 8 MiB and three seconds between records.
+Codex JSONL lines are capped at 256 KiB. Linked paths, nonregular records and
+records owned by another OS user are refused. The reader distinguishes `absent`,
+`ambiguous`, `inaccessible`, `unrecognized`, `partial`, and
+`incomplete_discovery`; exhausted discovery never proves absence. Multiple saved
+snapshots matching a runtime ID are ambiguous; use the exact snapshot ID instead.
+Recovery journals are not a supported history format.
