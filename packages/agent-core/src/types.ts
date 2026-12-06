@@ -91,6 +91,7 @@ export interface AgentToolExecutor {
   canRunTogether?(
     name: string,
     args: Readonly<Record<string, unknown>>,
+    toolCallId?: string,
   ): boolean;
   getToolMetadata?(
     name: string,

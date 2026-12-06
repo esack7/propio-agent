@@ -276,8 +276,8 @@ it("routes provider bash calls through call eligibility with a four-read limit a
         outputTokenRecoveryLimit: 1,
       },
       tools: {
-        canRunTogether: (name, callArgs) =>
-          permissions.canRunTogether(name, callArgs),
+        canRunTogether: (name, callArgs, id) =>
+          permissions.canRunTogether(name, callArgs, id),
         getToolMetadata: () => metadata,
         getEnabledSchemas: () => [
           {
@@ -332,3 +332,113 @@ it("routes provider bash calls through call eligibility with a four-read limit a
     expect(results[2]!.content).toContain('"exitCode":2');
   });
 });
+
+it.each([false, true])(
+  "never falls back when operands change before authorization (runtime=%s)",
+  async (throughRuntime) => {
+    await withReadFixture(async (permissions, args, store) => {
+      await store.update("local", (settings) => ({
+        ...settings,
+        allow: ["bash"],
+      }));
+      await permissions.refresh();
+      const outside = args.cwd + "-outside.txt";
+      fs.writeFileSync(outside, "private sibling");
+      let raw = 0;
+      const execute = permissions.shellExecutor(async (options) => {
+        if (!options.invocation) raw++;
+        return { stdout: "unexpected", stderr: "", exitCode: 0 };
+      });
+      const admit = (
+        name: string,
+        callArgs: Readonly<Record<string, unknown>>,
+        id?: string,
+      ) => {
+        const eligible = permissions.canRunTogether(name, callArgs, id);
+        expect(eligible).toBe(true);
+        fs.unlinkSync(path.join(args.cwd, "a.txt"));
+        fs.symlinkSync(outside, path.join(args.cwd, "a.txt"));
+        return eligible;
+      };
+      try {
+        if (!throughRuntime) {
+          admit("bash", args);
+          expect(
+            (
+              await permissions.authorize({
+                name: "bash",
+                args,
+                metadata,
+                toolCallId: "admitted-read",
+              })
+            ).allowed,
+          ).toBe(true);
+          expect(
+            await execute({ ...args, toolCallId: "admitted-read" }),
+          ).toMatchObject({
+            launchFailed: true,
+            exitCode: -1,
+          });
+        } else {
+          let requests = 0;
+          const runtime = new AgentRuntime({
+            model: "fixture",
+            context: new ConversationManager(),
+            systemPrompt: "Read evidence",
+            provider: {
+              name: "fixture",
+              getCapabilities: () => ({ contextWindowTokens: 32000 }),
+              async *streamChat(request) {
+                if (requests++ === 0)
+                  yield {
+                    type: "tool_calls",
+                    toolCalls: [
+                      {
+                        id: "admitted-read",
+                        function: { name: "bash", arguments: args },
+                      },
+                    ],
+                  };
+                else {
+                  expect(
+                    request.messages.flatMap(
+                      (message) => message.toolResults ?? [],
+                    ),
+                  ).toEqual([
+                    expect.objectContaining({
+                      toolCallId: "admitted-read",
+                      content: expect.stringContaining("execution refused"),
+                    }),
+                  ]);
+                  yield { type: "assistant_text", delta: "done" };
+                }
+              },
+            },
+            tools: {
+              canRunTogether: admit,
+              getToolMetadata: () => metadata,
+              getEnabledSchemas: () => [],
+              async executeWithStatus(_name, callArgs, context) {
+                const result = await execute({
+                  command: String(callArgs.command),
+                  cwd: args.cwd,
+                  toolCallId: context?.toolCallId,
+                  abortSignal: context?.signal,
+                });
+                return { status: "success", content: JSON.stringify(result) };
+              },
+            },
+            integrations: {
+              authorizeTool: (input) =>
+                permissions.authorize({ ...input, metadata }),
+            },
+          });
+          await runtime.streamChat({ text: "read" }, () => {});
+        }
+        expect(raw).toBe(0);
+      } finally {
+        fs.rmSync(outside, { force: true });
+      }
+    });
+  },
+);

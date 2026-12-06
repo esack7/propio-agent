@@ -1730,6 +1730,7 @@ export class AgentRuntime {
       this.dependencies.tools.canRunTogether?.(
         toolCall.function.name,
         toolCall.function.arguments,
+        toolCall.id,
       )
     )
       return true;

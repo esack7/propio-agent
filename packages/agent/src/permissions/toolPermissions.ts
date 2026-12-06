@@ -377,16 +377,26 @@ export class ToolPermissions {
   async authorize(
     input: ToolAuthorizationInput,
   ): Promise<AgentToolPolicyDecision> {
+    const admissionKey = input.toolCallId;
+    const legacyKey =
+      input.name === "bash" ? this.readKey(input.args) : undefined;
+    const admittedPlan =
+      (admissionKey && this.admittedReads.get(admissionKey)) ||
+      (legacyKey && this.admittedReads.get(legacyKey));
+    if (admissionKey) this.admittedReads.delete(admissionKey);
+    if (legacyKey) this.admittedReads.delete(legacyKey);
     const decision = await this.decideAndNotify(input);
-    if (decision.allowed && this.readApproval(input)) {
+    if (decision.allowed && (admittedPlan || this.readApproval(input))) {
       const key = input.toolCallId ?? this.readKey(input.args);
       const plans = this.approvedReads.get(key) ?? [];
       // Keep cancelled entries until consumed so execution cannot fall back to
       // the shell, including for legacy callers without a tool-call ID.
       plans.push({
-        plan: JSON.stringify(
-          classifyReadCommands(input.args, this.toolWorkspaceRoot),
-        ),
+        plan:
+          admittedPlan ||
+          JSON.stringify(
+            classifyReadCommands(input.args, this.toolWorkspaceRoot),
+          ),
         signal: input.signal,
       });
       this.approvedReads.set(key, plans);
@@ -454,6 +464,8 @@ export class ToolPermissions {
     );
   }
 
+  private readonly admittedReads = new Map<string, string>();
+
   private readonly approvedReads = new Map<
     string,
     { plan: string; signal?: AbortSignal }[]
@@ -505,7 +517,15 @@ export class ToolPermissions {
         this.toolWorkspaceRoot,
       );
       if (
-        !this.canRunTogether("bash", executionArgs) ||
+        !this.readApproval({
+          name: "bash",
+          args: executionArgs,
+          metadata: {
+            capabilities: ["process"],
+            readOnly: false,
+            concurrencySafe: false,
+          },
+        }) ||
         !commands ||
         JSON.stringify(commands) !== approved
       ) {
@@ -533,7 +553,15 @@ export class ToolPermissions {
     if (
       !approved &&
       options.toolCallId &&
-      this.canRunTogether("bash", executionArgs)
+      this.readApproval({
+        name: "bash",
+        args: executionArgs,
+        metadata: {
+          capabilities: ["process"],
+          readOnly: false,
+          concurrencySafe: false,
+        },
+      })
     ) {
       throw new Error("Missing audited read authorization");
     }
@@ -634,16 +662,19 @@ export class ToolPermissions {
   canRunTogether(
     name: string,
     args: Readonly<Record<string, unknown>>,
+    toolCallId?: string,
   ): boolean {
-    return this.readApproval({
-      name,
-      args,
-      metadata: {
-        capabilities: ["process"],
-        readOnly: false,
-        concurrencySafe: false,
-      },
-    });
+    if (!this.options.allowReadOnlyCommandsWithoutPrompt || name !== "bash")
+      return false;
+    const commands = classifyReadCommands(args, this.toolWorkspaceRoot);
+    if (!commands) return false;
+    // Preserve the scheduler's audited intent even if operands change before
+    // authorization. Such a call must never become a generic shell execution.
+    this.admittedReads.set(
+      toolCallId ?? this.readKey(args),
+      JSON.stringify(commands),
+    );
+    return true;
   }
 
   private readApproval(input: ToolAuthorizationInput): boolean {
