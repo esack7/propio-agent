@@ -16,6 +16,8 @@ export const READ_ENV = {
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_OPTIONAL_LOCKS: "0",
   GIT_TERMINAL_PROMPT: "0",
+  GIT_NO_LAZY_FETCH: "1",
+  GIT_ALLOW_PROTOCOL: "",
   GIT_PAGER: "cat",
 };
 
@@ -92,6 +94,11 @@ function executable(name: string): string {
 function safeGitRepository(root: string): boolean {
   const gitDir = path.join(root, ".git");
   if (!fs.lstatSync(gitDir).isDirectory()) return false;
+  // Validate the entire metadata tree before reading config (including links,
+  // special files and size limits). Config itself must be a regular file.
+  inspectPaths([gitDir], root, root, true);
+  const configPath = path.join(gitDir, "config");
+  if (!fs.lstatSync(configPath).isFile()) return false;
   for (const special of [
     "commondir",
     "objects/info/alternates",
@@ -100,10 +107,10 @@ function safeGitRepository(root: string): boolean {
   ]) {
     if (fs.existsSync(path.join(gitDir, special))) return false;
   }
-  const config = fs.readFileSync(path.join(gitDir, "config"), "utf8");
+  const config = fs.readFileSync(configPath, "utf8");
   // Fail closed on configurations capable of loading other config or helpers.
   if (
-    /include|fsmonitor|hooksPath|filter|diff|pager|sshCommand|worktree|bare\s*=\s*true/i.test(
+    /include|fsmonitor|hooksPath|filter|diff|pager|sshCommand|worktree|partialClone|promisor|remote|protocol|url|bare\s*=\s*true/i.test(
       config,
     )
   )

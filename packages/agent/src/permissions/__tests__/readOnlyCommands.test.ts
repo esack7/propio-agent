@@ -298,3 +298,81 @@ it("enforces search-family path rules on actual file operands", async () => {
   expect((await h.run("rg -F literal a.txt")).status).toBe("tool_disabled");
   expect(h.counts()).toEqual({ prompts: 0, executions: 0 });
 });
+
+it("falls back to approval for a promisor repository without launching its helper", async () => {
+  execFileSync("git", ["init", root]);
+  execFileSync("git", ["-C", root, "add", "a.txt"]);
+  execFileSync("git", [
+    "-C",
+    root,
+    "-c",
+    "user.name=Fixture",
+    "-c",
+    "user.email=fixture@example.invalid",
+    "commit",
+    "-m",
+    "fixture",
+  ]);
+  const tree = execFileSync("git", ["-C", root, "rev-parse", "HEAD^{tree}"], {
+    encoding: "utf8",
+  }).trim();
+  fs.unlinkSync(
+    path.join(root, ".git", "objects", tree.slice(0, 2), tree.slice(2)),
+  );
+  const marker = path.join(root, "helper-ran");
+  fs.appendFileSync(
+    path.join(root, ".git/config"),
+    `
+[core]
+repositoryformatversion = 1
+[extensions]
+partialClone = origin
+[remote "origin"]
+promisor = true
+url = ext::/usr/bin/touch ${marker}
+[protocol "ext"]
+allow = always
+`,
+  );
+  const index = fs.readFileSync(path.join(root, ".git/index"));
+  const file = fs.readFileSync(path.join(root, "a.txt"));
+  expect(
+    classifyReadCommands({ command: "git status --short" }, root),
+  ).toBeUndefined();
+  const h = harness();
+  expect((await h.run("git status --short")).status).toBe("tool_disabled");
+  expect(h.counts()).toEqual({ prompts: 1, executions: 0 });
+  expect(fs.existsSync(marker)).toBe(false);
+  expect(fs.readFileSync(path.join(root, ".git/index"))).toEqual(index);
+  expect(fs.readFileSync(path.join(root, "a.txt"))).toEqual(file);
+});
+
+it.each(["symlink", "oversize", "directory"])(
+  "rejects %s Git config before reading its contents",
+  async (kind) => {
+    execFileSync("git", ["init", root]);
+    const config = path.join(root, ".git/config");
+    fs.unlinkSync(config);
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "git-config-"));
+    try {
+      if (kind === "symlink") {
+        // A linked FIFO must be rejected without opening it, even for a read.
+        const pipe = path.join(outside, "config");
+        execFileSync("mkfifo", [pipe]);
+        fs.symlinkSync(pipe, config);
+      } else if (kind === "oversize") {
+        fs.writeFileSync(config, Buffer.alloc(1024 * 1024 + 1));
+      } else {
+        fs.mkdirSync(config);
+      }
+      expect(
+        classifyReadCommands({ command: "git status" }, root),
+      ).toBeUndefined();
+      const h = harness();
+      await h.run("git status");
+      expect(h.counts()).toEqual({ prompts: 1, executions: 0 });
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  },
+);
