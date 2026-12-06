@@ -188,6 +188,25 @@ function checkSavedReplay(home, compact) {
   }
 }
 
+function checkContinuation(request, route) {
+  const expectedReplay =
+    route === "meta"
+      ? replay
+      : replay.filter((item) => item.type !== "message");
+  const actual = request.input.filter((item) =>
+    expectedReplay.some((expected) => expected.id === item.id),
+  );
+  assert.deepEqual(actual, expectedReplay);
+  for (const call of calls)
+    assert.equal(
+      request.input.filter(
+        (item) =>
+          item.type === "function_call_output" && item.call_id === call.call_id,
+      ).length,
+      1,
+    );
+}
+
 export function runCliReplay(cli, compact = true, route = "meta") {
   const root = mkdtempSync(path.join(tmpdir(), "session-replay-"));
   try {
@@ -229,29 +248,8 @@ export function runCliReplay(cli, compact = true, route = "meta") {
     }
     assert.equal(requests[0].length, 2);
     assert.equal(requests[1].length, 1);
-    for (const request of [requests[0][1], requests[1][0]]) {
-      const actual = request.input.filter((item) =>
-        (route === "meta"
-          ? replay
-          : replay.filter((item) => item.type !== "message")
-        ).some((expected) => expected.id === item.id),
-      );
-      assert.deepEqual(
-        actual,
-        route === "meta"
-          ? replay
-          : replay.filter((item) => item.type !== "message"),
-      );
-      for (const call of calls)
-        assert.equal(
-          request.input.filter(
-            (item) =>
-              item.type === "function_call_output" &&
-              item.call_id === call.call_id,
-          ).length,
-          1,
-        );
-    }
+    for (const request of [requests[0][1], requests[1][0]])
+      checkContinuation(request, route);
     checkSavedReplay(home, compact);
     return {
       compact,
