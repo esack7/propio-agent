@@ -177,6 +177,115 @@ it.each([false, true])(
   },
 );
 
+it("keeps interrupted-stream usage in the trace without leaking it into the next turn", async () => {
+  const temporary = mkdtempSync(path.join(tmpdir(), "usage-interrupted-"));
+  const filename = path.join(temporary, "trace.jsonl");
+  const journal = new JsonlTraceJournal(filename);
+  const trace = new RunTraceRecorder(
+    { sessionId: "session", runId: "run" },
+    journal,
+  );
+  try {
+    const context = new ConversationManager();
+    let requestNumber = 0;
+    const provider: LLMProvider = {
+      name: "fixture",
+      getCapabilities: () => ({ contextWindowTokens: 128000 }),
+      async *streamChat(request) {
+        const interrupted = requestNumber++ === 0;
+        request.onTraceEvent?.({
+          version: 1,
+          eventId: `usage-${requestNumber}`,
+          observedAt: new Date().toISOString(),
+          provider: "fixture",
+          requestedModel: "fixture",
+          trace: request.trace!,
+          type: "provider_usage_reported",
+          availability: interrupted ? "partial" : "reported",
+          reportKind: "cumulative",
+          usage: interrupted
+            ? { inputTokens: 7, outputTokens: 1 }
+            : { inputTokens: 100, cacheReadInputTokens: 0, outputTokens: 20 },
+        });
+        yield {
+          type: "assistant_text" as const,
+          delta: interrupted ? "partial" : "done",
+        };
+        request.signal?.throwIfAborted();
+      },
+    };
+    const runtime = new AgentRuntime({
+      trace,
+      provider: withProviderTracing(provider),
+      model: "fixture",
+      context,
+      tools: new ToolRegistry(),
+      systemPrompt: "fixture",
+      policy: {
+        maxIterations: 4,
+        useNoProgressDetector: false,
+        streamIdleTimeoutMs: 10000,
+        outputTokenRecoveryLimit: 2,
+      },
+    });
+    const controller = new AbortController();
+    const partial: string[] = [];
+    await expect(
+      runtime.streamChat(
+        { text: "interrupt this turn" },
+        (token) => {
+          partial.push(token);
+          controller.abort(new Error("fixture interruption"));
+        },
+        { abortSignal: controller.signal },
+      ),
+    ).rejects.toThrow("Request cancelled");
+    // Let the interrupted async iterator close and emit its terminal trace event.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(partial).toEqual(["partial"]);
+    expect(context.getConversationState().turns).toHaveLength(0);
+
+    await runtime.streamChat({ text: "start a fresh turn" }, () => {});
+    const saved = parseContext(
+      serializeContext(context.getConversationState()),
+    );
+    const records = saved.turns.flatMap((turn) =>
+      turn.entries.flatMap((entry) =>
+        entry.kind === "assistant" ? (entry.requestUsage ?? []) : [],
+      ),
+    );
+    journal.close();
+    const events = readTraceJournal(filename).events;
+    const failed = events.filter(
+      (event) => event.type === "provider_request_failed",
+    );
+    const completed = events.filter(
+      (event) => event.type === "provider_request_completed",
+    );
+    expect(failed).toHaveLength(1);
+    expect(completed).toHaveLength(1);
+    expect(records.map((record) => record.requestId)).toEqual([
+      completed[0]!.identity.requestId,
+    ]);
+    expect(records[0]!.observations.map((event) => event.usage)).toEqual([
+      { inputTokens: 100, cacheReadInputTokens: 0, outputTokens: 20 },
+    ]);
+    expect(
+      events.find(
+        (event) =>
+          event.type === "provider_usage_reported" &&
+          event.identity.requestId === failed[0]!.identity.requestId,
+      )?.payload,
+    ).toMatchObject({
+      availability: "partial",
+      usage: { inputTokens: 7, outputTokens: 1 },
+    });
+  } finally {
+    journal.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
 it("reads older sessions with absent usage and retains partial observations", () => {
   const context = new ConversationManager();
   context.beginUserTurn("old");
