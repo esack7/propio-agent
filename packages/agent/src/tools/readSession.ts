@@ -304,7 +304,7 @@ function propio(file: string, id: string): Candidate | undefined {
       reference: `${path.basename(file)}:turn:${index}:user`,
     });
     const entries = Array.isArray(turn.entries) ? turn.entries : [];
-    const last = record(entries.at(-1));
+    const last = record(entries[entries.length - 1]);
     const message = record(last.message);
     if (turn.completedAt && last.kind === "assistant" && !message.toolCalls)
       messages.push({
