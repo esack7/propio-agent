@@ -240,7 +240,8 @@ async function discover(
 ) {
   const candidates: Candidate[] = [];
   const warnings: string[] = [];
-  const queue = [root];
+  const selected = source === "propio" ? indexedSnapshots(root, id) : undefined;
+  const queue = selected ?? [root];
   let visited = 0;
   let bytes = 0;
   let incomplete = false;
@@ -259,12 +260,21 @@ async function discover(
     }
     if (!supportedFilename(file, source)) continue;
     if (!stat.isFile()) throw new Error("inaccessible");
-    bytes += stat.size;
-    if (bytes > MAX_BYTES) {
+    if (bytes >= MAX_BYTES) {
       incomplete = true;
       break;
     }
-    await collectCandidate(file, root, source, id, candidates, warnings);
+    const consumed = await collectCandidate(
+      file,
+      root,
+      source,
+      id,
+      candidates,
+      warnings,
+      MAX_BYTES - bytes,
+    );
+    bytes += consumed;
+    if (bytes >= MAX_BYTES) incomplete = true;
   }
   return { candidates, warnings, incomplete };
 }
@@ -275,10 +285,17 @@ async function collectCandidate(
   id: string,
   candidates: Candidate[],
   warnings: string[],
-): Promise<void> {
+  budget: number,
+): Promise<number> {
+  let consumed = 0;
   try {
     const candidate =
-      source === "codex" ? await codex(file, id) : propio(file, id);
+      source === "codex"
+        ? await codex(file, id, budget, (bytes) => {
+            consumed = bytes;
+          })
+        : propio(file, id);
+    if (source === "propio") consumed = fs.statSync(file).size;
     if (candidate) {
       candidates.push(candidate);
       warnings.push(...(candidate.warnings ?? []));
@@ -287,6 +304,35 @@ async function collectCandidate(
     warnings.push(
       `Unsupported or corrupt record: ${path.relative(root, file).slice(0, 200)}`,
     );
+  }
+  return consumed;
+}
+
+// The index resolves runtime IDs without opening unrelated conversation bodies.
+function indexedSnapshots(root: string, id: string): string[] | undefined {
+  const direct = path.join(root, `${id}.json`);
+  if (fs.existsSync(direct)) return [direct];
+  const index = path.join(root, "index.json");
+  if (!fs.existsSync(index)) return undefined;
+  validateDiscoveredFile(root, index);
+  try {
+    const entries = record(JSON.parse(readRecord(index))).entries;
+    if (!Array.isArray(entries)) return undefined;
+    const files: string[] = [];
+    for (const value of entries) {
+      const entry = record(value);
+      if (
+        typeof entry.snapshotFile !== "string" ||
+        path.basename(entry.snapshotFile) !== entry.snapshotFile ||
+        !entry.snapshotFile.endsWith(".json")
+      )
+        return undefined;
+      if (entry.runtimeSessionId === id)
+        files.push(path.join(root, entry.snapshotFile));
+    }
+    return [...new Set(files)];
+  } catch {
+    return undefined;
   }
 }
 function supportedFilename(file: string, source: "codex" | "propio") {
@@ -353,12 +399,18 @@ function textContent(value: unknown): string {
         .join("\n")
     : "";
 }
-async function codex(file: string, id: string): Promise<Candidate | undefined> {
-  const fd = openRecord(file);
+async function codex(
+  file: string,
+  id: string,
+  budget: number,
+  consumed: (bytes: number) => void,
+): Promise<Candidate | undefined> {
+  const fd = openRecord(file, false);
   const stream = fs.createReadStream(file, {
     fd,
     encoding: "utf8",
-    end: MAX_BYTES,
+    end: budget - 1,
+    highWaterMark: 4096,
   });
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
   const messages: Message[] = [];
@@ -374,11 +426,13 @@ async function codex(file: string, id: string): Promise<Candidate | undefined> {
       if (item.type === "session_meta") {
         if (line !== 1) throw new Error("unsupported metadata");
         matches = payload.id === id;
+        if (!matches) break;
       }
       const message = codexMessage(item, file, line);
       if (message) messages.push(message);
     }
   } finally {
+    consumed(stream.bytesRead);
     lines.close();
     stream.destroy();
   }
@@ -470,7 +524,7 @@ function assertUnlinkedAncestors(filename: string): void {
     current = path.dirname(current);
   }
 }
-function openRecord(filename: string): number {
+function openRecord(filename: string, boundSize = true): number {
   const fd = fs.openSync(
     filename,
     fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
@@ -478,7 +532,7 @@ function openRecord(filename: string): number {
   const stat = fs.fstatSync(fd);
   if (
     !stat.isFile() ||
-    stat.size > MAX_BYTES ||
+    (boundSize && stat.size > MAX_BYTES) ||
     (process.getuid && stat.uid !== process.getuid())
   ) {
     fs.closeSync(fd);

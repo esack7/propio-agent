@@ -73,6 +73,24 @@ describe("exact bounded session history", () => {
       (await read({ session_id: "other", cursor: first.next_cursor })).error,
     ).toBe("invalid_cursor");
   });
+  test("unrelated large Codex rollouts spend only their metadata read budget", async () => {
+    for (let index = 0; index < 3; index++) {
+      fs.writeFileSync(
+        path.join(root, `unrelated-${index}.jsonl`),
+        JSON.stringify({
+          type: "session_meta",
+          payload: { id: `other-${index}` },
+        }) +
+          "\n" +
+          "x".repeat(9 * 1024 * 1024),
+      );
+    }
+    rollout();
+    const result = await read();
+    expect(result.status).toBe("success");
+    expect(result.messages).toHaveLength(3);
+    expect(result.warnings).toEqual([]);
+  });
   test("filters Codex-injected user context without deduplicating real turns", async () => {
     rollout();
     const filename = path.join(root, "rollout.jsonl");
@@ -337,6 +355,15 @@ describe("exact bounded session history", () => {
       contextWindowTokens: 128000,
     });
     const saved = writeSnapshot(sessions, encoded);
+    // Real stores retain snapshots and auxiliary files indefinitely. Neither
+    // their aggregate size nor their entry count should impede indexed lookup.
+    for (let index = 0; index < 520; index++) {
+      fs.writeFileSync(path.join(sessions, `unrelated-${index}.json`), "{}");
+    }
+    fs.writeFileSync(
+      path.join(sessions, "unrelated-large.json"),
+      "x".repeat(9 * 1024 * 1024),
+    );
     const tool = createReadSessionTool(root, sessions);
     const lookup = async (id: string) =>
       JSON.parse(await tool.execute({ source: "propio", session_id: id }));
