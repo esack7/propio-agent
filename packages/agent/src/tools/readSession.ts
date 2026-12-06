@@ -254,32 +254,60 @@ async function discover(
       break;
     }
     const file = queue.shift()!;
-    // Unrelated links and foreign-owned entries are outside discovery scope.
-    // History-shaped records still fail closed in validateDiscoveredFile.
-    if (outsideDiscoveryScope(root, file, source)) continue;
-    const stat = validateDiscoveredFile(root, file);
-    if (stat.isDirectory()) {
-      if (discoverDirectory(source, file, root, queue, visited))
-        incomplete = true;
-      continue;
-    }
-    if (!isHistoryRecord(file, source, stat)) continue;
-    const consumed = await collectCandidate(
-      file,
+    const entry = await discoverEntry(file, {
       root,
       source,
       id,
+      queue,
+      visited,
       candidates,
       warnings,
-      MAX_BYTES - bytes,
-    );
-    bytes += consumed;
+      budget: MAX_BYTES - bytes,
+    });
+    incomplete ||= entry.incomplete;
+    bytes += entry.bytes;
     if (bytes >= MAX_BYTES) {
       incomplete = true;
       break;
     }
   }
   return { candidates, warnings, incomplete };
+}
+interface DiscoveryEntryContext {
+  root: string;
+  source: "codex" | "propio";
+  id: string;
+  queue: string[];
+  visited: number;
+  candidates: Candidate[];
+  warnings: string[];
+  budget: number;
+}
+async function discoverEntry(file: string, context: DiscoveryEntryContext) {
+  const { root, source, id, queue, visited, candidates, warnings, budget } =
+    context;
+  // Unrelated links and foreign-owned entries are outside discovery scope.
+  // History-shaped records still fail closed in validateDiscoveredFile.
+  if (outsideDiscoveryScope(root, file, source))
+    return { bytes: 0, incomplete: false };
+  const stat = validateDiscoveredFile(root, file);
+  if (stat.isDirectory())
+    return {
+      bytes: 0,
+      incomplete: discoverDirectory(source, file, root, queue, visited),
+    };
+  if (!isHistoryRecord(file, source, stat))
+    return { bytes: 0, incomplete: false };
+  const bytes = await collectCandidate(
+    file,
+    root,
+    source,
+    id,
+    candidates,
+    warnings,
+    budget,
+  );
+  return { bytes, incomplete: false };
 }
 function outsideDiscoveryScope(
   root: string,
