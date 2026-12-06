@@ -85,6 +85,7 @@ function validateRuntimeField(
       "mcpSchemaBudgetBytes",
       "rewind",
       "traceCaptureLevel",
+      "allowReadOnlyCommandsWithoutPrompt",
       "allowGlobalInstallsWithoutPrompt",
     ].includes(key)
   )

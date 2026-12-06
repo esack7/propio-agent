@@ -675,6 +675,8 @@ export class Agent {
       onChange: () =>
         this.recordConfigurationChange("permissions_changed", "approval"),
       homeDir: this.skillContext.homeDir,
+      allowReadOnlyCommandsWithoutPrompt:
+        this.runtimeConfig.allowReadOnlyCommandsWithoutPrompt,
       allowGlobalInstallsWithoutPrompt:
         this.runtimeConfig.allowGlobalInstallsWithoutPrompt,
     });
@@ -726,7 +728,7 @@ export class Agent {
         },
       },
       workspaceRoot: options.configurationSnapshot?.workspace ?? process.cwd(),
-      shellExecutor: executeHostShell,
+      shellExecutor: this.toolPermissions.shellExecutor(executeHostShell),
       backgroundJobs: () => this.backgroundJobs,
       outputInlineLimit: this.runtimeConfig.toolOutputInlineLimit,
       shell: {

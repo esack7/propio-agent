@@ -13,6 +13,12 @@ export const MAXBUFFER_TRUNCATION_MESSAGE =
 
 export interface RunShellCommandOptions {
   command: string;
+  /** Audited argv invocation; bypasses the shell and ambient environment. */
+  invocation?: {
+    executable: string;
+    argv: string[];
+    env: Record<string, string>;
+  };
   trackProcessGroup?: typeof trackShellProcessGroup;
   cwd: string;
   env?: Record<string, string>;
@@ -34,6 +40,12 @@ export interface RunShellCommandResult {
   launchFailed?: boolean;
   terminationSignal?: string;
   durationMs: number;
+  effectiveTimeoutMs?: number;
+  readSegments?: {
+    command: string;
+    exitCode: number;
+    searchOutcome?: "matches" | "no_matches" | "error" | "unavailable";
+  }[];
 }
 
 interface ExecShellError {
@@ -88,7 +100,7 @@ function formatExecErrorStderr(error: {
   }
 
   if (typeof error.message === "string" && error.message.length > 0) {
-    return error.message;
+    return error.message.slice(0, 4096);
   }
 
   if (typeof error.code === "string" && error.code.length > 0) {
@@ -141,6 +153,9 @@ function execErrorToResult(
       stderr,
       exitCode,
       durationMs,
+      ...(["ENOENT", "EACCES", "ENOEXEC"].includes(String(execError.code))
+        ? { launchFailed: true }
+        : {}),
       ...(execError.killed === true && !maxBufferExceeded
         ? { timedOut: true }
         : {}),
@@ -204,7 +219,7 @@ function resolveShellRuntimeOptions(options: RunShellCommandOptions) {
   return {
     startedAt: performance.now(),
     cwd: options.cwd,
-    env: mergeEnv(options.env),
+    env: options.invocation?.env ?? mergeEnv(options.env),
     maxBuffer: options.maxBuffer ?? 50 * 1024 * 2,
     timeoutMs: options.timeoutMs,
   };
@@ -219,8 +234,8 @@ async function runWithExecFile(
 
   try {
     const { stdout, stderr } = await execFileAsync(
-      "/bin/sh",
-      ["-c", options.command],
+      options.invocation?.executable ?? "/bin/sh",
+      options.invocation?.argv ?? ["-c", options.command],
       {
         cwd,
         env,
@@ -269,6 +284,26 @@ function createOutputCollector(maxBytes: number, exceeded: () => void) {
   };
 }
 
+function spawnFailureDiagnostic(
+  command: string,
+  code: number | null,
+  interrupted: boolean,
+): string {
+  return code && !interrupted ? `Command failed: /bin/sh -c ${command}\n` : "";
+}
+
+function spawnCommand(
+  options: RunShellCommandOptions,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+) {
+  return spawn(
+    options.invocation?.executable ?? "/bin/sh",
+    options.invocation?.argv ?? ["-c", options.command],
+    { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true },
+  );
+}
+
 async function runWithSpawn(
   options: RunShellCommandOptions,
 ): Promise<RunShellCommandResult> {
@@ -277,13 +312,8 @@ async function runWithSpawn(
   const signal = options.abortSignal;
 
   return await new Promise<RunShellCommandResult>((resolve) => {
-    const child = spawn("/bin/sh", ["-c", options.command], {
-      cwd,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-      // Own process group, so termination reaches what the shell started.
-      detached: true,
-    });
+    // Own process group, so termination reaches what the shell started.
+    const child = spawnCommand(options, cwd, env);
 
     let settled = false;
     let timedOut = false;
@@ -376,7 +406,8 @@ async function runWithSpawn(
         resultWithMaxBufferFlag(
           {
             stdout: stdoutOutput.finish(),
-            stderr: stderrOutput.finish() || String(error.message),
+            stderr:
+              stderrOutput.finish() || String(error.message).slice(0, 4096),
             exitCode: -1,
             aborted,
             launchFailed: true,
@@ -397,9 +428,11 @@ async function runWithSpawn(
           stdout,
           stderr:
             stderr ||
-            (code && !aborted && !timedOut && !maxBufferExceeded
-              ? `Command failed: /bin/sh -c ${options.command}\n`
-              : ""),
+            spawnFailureDiagnostic(
+              options.command,
+              code,
+              aborted || timedOut || maxBufferExceeded,
+            ),
           code,
           aborted,
           signalAborted: signal?.aborted ?? false,
