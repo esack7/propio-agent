@@ -361,6 +361,27 @@ function applyTurnChange(
     case "guidance_added":
       addGuidanceEntry(snapshot, change);
       return true;
+    case "prompt_projection": {
+      const turn = lastTurn(snapshot, change.turnId);
+      turn.promptRetryLevel = change.retryLevel;
+      turn.promptHistoryTurnIds = change.historyTurnIds;
+      const projections = new Map(
+        asArray(change.projections).map((value) => {
+          const projection = asObject(value);
+          return [projection.toolCallId, projection];
+        }),
+      );
+      for (const entry of asArray(turn.entries)) {
+        const invocations = asObject(entry).toolInvocations;
+        if (!invocations) continue;
+        for (const value of asArray(invocations)) {
+          const invocation = asObject(value);
+          const projection = projections.get(invocation.toolCallId);
+          if (projection) Object.assign(invocation, projection);
+        }
+      }
+      return true;
+    }
     case "tool_results_added":
       applyToolResults(snapshot, change);
       return true;

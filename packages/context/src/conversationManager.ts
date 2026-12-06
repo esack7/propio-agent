@@ -59,6 +59,18 @@ export interface BuildPromptPlanOptions {
 
 /** Changes since a recovery baseline; records contain only newly changed data. */
 export type ConversationRecoveryChange =
+  | {
+      kind: "prompt_projection";
+      retryLevel?: number;
+      historyTurnIds?: string[];
+      turnId: string;
+      projections: Array<
+        Pick<
+          ToolInvocationRecord,
+          "toolCallId" | "promptInlineCap" | "promptReduction"
+        >
+      >;
+    }
   | { kind: "turn_added"; turn: TurnRecord }
   | { kind: "turn_removed"; turnId: string; artifactIds: string[] }
   | {
@@ -117,6 +129,12 @@ interface MutableToolInvocation {
   toolName: string;
   status: "success" | "error";
   resultSummary: string;
+  /** Selected active-turn projection cap; zero retains only the stored summary. */
+  promptInlineCap?: number;
+  promptReduction?: {
+    reason: "context_pressure" | "overflow_retry";
+    boundary: number;
+  };
   artifactId: string;
   mediaType: string;
   contentSizeChars: number;
@@ -151,6 +169,8 @@ interface MutableTurnEntry {
 }
 
 interface MutableTurnRecord {
+  promptRetryLevel?: number;
+  promptHistoryTurnIds?: string[];
   id: string;
   startedAt: string;
   completedAt?: string;
@@ -194,7 +214,12 @@ function cloneMessage(msg: ChatMessage): ChatMessage {
 }
 
 function cloneInvocation(inv: MutableToolInvocation): ToolInvocationRecord {
-  return { ...inv };
+  return {
+    ...inv,
+    promptReduction: inv.promptReduction
+      ? { ...inv.promptReduction }
+      : undefined,
+  };
 }
 
 function cloneEntry(entry: MutableTurnEntry): TurnEntry {
@@ -217,6 +242,10 @@ function cloneEntry(entry: MutableTurnEntry): TurnEntry {
 function cloneTurn(turn: MutableTurnRecord): TurnRecord {
   return {
     id: turn.id,
+    promptRetryLevel: turn.promptRetryLevel,
+    promptHistoryTurnIds: turn.promptHistoryTurnIds
+      ? [...turn.promptHistoryTurnIds]
+      : undefined,
     startedAt: turn.startedAt,
     completedAt: turn.completedAt,
     importance: turn.importance,
@@ -245,7 +274,12 @@ function cloneArtifact(artifact: MutableArtifact): ArtifactRecord {
 // ---------------------------------------------------------------------------
 
 function toMutableInvocation(inv: ToolInvocationRecord): MutableToolInvocation {
-  return { ...inv };
+  return {
+    ...inv,
+    promptReduction: inv.promptReduction
+      ? { ...inv.promptReduction }
+      : undefined,
+  };
 }
 
 function toMutableEntry(entry: TurnEntry): MutableTurnEntry {
@@ -264,6 +298,10 @@ function toMutableEntry(entry: TurnEntry): MutableTurnEntry {
 function toMutableTurnRecord(turn: TurnRecord): MutableTurnRecord {
   return {
     id: turn.id,
+    promptRetryLevel: turn.promptRetryLevel,
+    promptHistoryTurnIds: turn.promptHistoryTurnIds
+      ? [...turn.promptHistoryTurnIds]
+      : undefined,
     startedAt: turn.startedAt,
     completedAt: turn.completedAt,
     importance: turn.importance,
@@ -619,6 +657,12 @@ export class ConversationManager {
         toolName: result.toolName,
         status: result.status,
         resultSummary: summary,
+        promptInlineCap: turn?.entries
+          .flatMap((entry) => entry.toolInvocations ?? [])
+          .find((inv) => inv.toolCallId === result.toolCallId)?.promptInlineCap,
+        promptReduction: turn?.entries
+          .flatMap((entry) => entry.toolInvocations ?? [])
+          .find((inv) => inv.toolCallId === result.toolCallId)?.promptReduction,
         artifactId,
         mediaType,
         contentSizeChars: size,
@@ -1087,7 +1131,41 @@ export class ConversationManager {
       resolved,
     );
 
-    return this.promptBuilder.buildPlan(request);
+    const turn = this.currentTurn();
+    const previousRetryLevel = turn?.promptRetryLevel;
+    const previousHistory = JSON.stringify(turn?.promptHistoryTurnIds);
+    const before = JSON.stringify(this.promptProjections(turn));
+    const plan = this.promptBuilder.buildPlan(request);
+    const projections = this.promptProjections(turn);
+    if (
+      turn &&
+      (previousRetryLevel !== turn.promptRetryLevel ||
+        previousHistory !== JSON.stringify(turn.promptHistoryTurnIds) ||
+        before !== JSON.stringify(projections))
+    ) {
+      this.emitRecoveryChange({
+        kind: "prompt_projection",
+        retryLevel: turn.promptRetryLevel,
+        historyTurnIds: turn.promptHistoryTurnIds
+          ? [...turn.promptHistoryTurnIds]
+          : undefined,
+        turnId: turn.id,
+        projections,
+      });
+    }
+    return plan;
+  }
+
+  private promptProjections(turn: MutableTurnRecord | undefined) {
+    return (turn?.entries ?? []).flatMap((entry) =>
+      (entry.toolInvocations ?? []).map((inv) => ({
+        toolCallId: inv.toolCallId,
+        promptInlineCap: inv.promptInlineCap,
+        promptReduction: inv.promptReduction
+          ? { ...inv.promptReduction }
+          : undefined,
+      })),
+    );
   }
 
   private normalizePromptPlanOptions(

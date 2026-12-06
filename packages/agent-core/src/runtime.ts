@@ -630,7 +630,11 @@ export class AgentRuntime {
     iteration?: number,
     allowedTools?: ReadonlySet<string>,
   ): PromptPlan {
-    const contextWindowTokens = this.resolveContextWindowTokens();
+    const schemaTokens = Math.ceil(
+      JSON.stringify(this.getMergedToolSchemas(allowedTools)).length / 4,
+    );
+    const contextWindowTokens =
+      this.resolveContextWindowTokens() - schemaTokens;
     const plan =
       this.dependencies.integrations?.buildPlan?.(
         extraUserInstruction,
@@ -649,9 +653,12 @@ export class AgentRuntime {
         },
       );
     this.stableSystemMessageIndex = plan.stableSystemMessageIndex;
+    this.reservedPlanOutputTokens = plan.reservedOutputTokens;
     return plan;
   }
   private stableSystemMessageIndex?: number;
+  private reservedPlanOutputTokens = 2048;
+  private readonly generatedPromptCacheKey = randomUUID();
   async streamChat(
     submission: PromptSubmission,
     onToken: (token: string) => void,
@@ -889,22 +896,61 @@ export class AgentRuntime {
     };
   }
 
+  private prepareProviderRequest(request: ChatRequest): ChatRequest {
+    const schemaTokens = Math.ceil(
+      JSON.stringify(request.tools ?? []).length / 4,
+    );
+    const inputTokens =
+      measureMessages(request.messages).estimatedTokens + schemaTokens;
+    if (
+      inputTokens + this.reservedPlanOutputTokens >
+      this.resolveContextWindowTokens()
+    ) {
+      throw new ProviderContextLengthError(
+        "Rendered request exceeds the input budget after reserving output tokens.",
+      );
+    }
+    const caching = this.provider.getCapabilities(this.model).features
+      ?.promptCaching;
+    const checkpoint = this.stableSystemMessageIndex;
+    const routed = this.withSessionCacheKey(request);
+    return {
+      ...routed,
+      ...(checkpoint !== undefined &&
+      caching?.support === "supported" &&
+      caching.controls.includes("cacheCheckpoint")
+        ? { cacheCheckpoint: { systemMessageIndex: checkpoint } }
+        : {}),
+    };
+  }
+
+  private withSessionCacheKey(request: ChatRequest): ChatRequest {
+    const caching = this.provider.getCapabilities(this.model).features
+      ?.promptCaching;
+    const providerName = this.provider.name.toLowerCase();
+    if (
+      request.providerOptions ||
+      (providerName !== "openai" && providerName !== "meta") ||
+      caching?.support !== "supported" ||
+      !caching.controls.includes("promptCacheKey")
+    )
+      return request;
+    return {
+      ...request,
+      providerOptions: {
+        provider: providerName,
+        promptCacheKey:
+          this.dependencies.promptCacheKey ?? this.generatedPromptCacheKey,
+      },
+    };
+  }
+
   private streamProviderWithCapture(
     request: ChatRequest,
     purpose: ProviderRequestPurpose,
   ): AsyncIterable<ChatStreamEvent> {
-    const caching = this.provider.getCapabilities(this.model).features
-      ?.promptCaching;
-    const checkpoint = this.stableSystemMessageIndex;
     const traced = this.tracedProviderRequest(
-      {
-        ...request,
-        ...(checkpoint !== undefined &&
-        caching?.support === "supported" &&
-        caching.controls.includes("cacheCheckpoint")
-          ? { cacheCheckpoint: { systemMessageIndex: checkpoint } }
-          : {}),
-      },
+      this.prepareProviderRequest(request),
       purpose,
     );
     const source = this.provider.streamChat(traced);
@@ -1261,6 +1307,7 @@ export class AgentRuntime {
           includedTurnIds: plan.includedTurnIds,
           omittedTurnIds: plan.omittedTurnIds,
           includedArtifactIds: plan.includedArtifactIds,
+          projectionChanges: plan.projectionChanges,
           usedRollingSummary: plan.usedRollingSummary,
           captureLevel: "standard",
           promptFingerprint: traceDetails.promptFingerprint,

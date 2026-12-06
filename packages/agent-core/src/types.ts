@@ -199,6 +199,8 @@ export interface AgentContextStore {
 }
 
 export interface AgentRuntimeOptions {
+  /** Opaque conversation-scoped routing key; restore it with the conversation. */
+  readonly promptCacheKey?: string;
   readonly provider: LLMProvider;
   readonly model: string;
   readonly context: AgentContextStore;

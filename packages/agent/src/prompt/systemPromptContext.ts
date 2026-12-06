@@ -20,6 +20,7 @@ export interface SystemPromptContext {
 
 export interface BuildSystemPromptContextOptions {
   cwd?: string;
+  turnStartedAt?: string;
   enabledToolNames?: readonly string[];
   scratchpadDir?: string;
 }
@@ -37,8 +38,8 @@ function formatOs(): string {
   return `${os.type()} ${os.release()} (${process.platform} ${os.arch()})`;
 }
 
-function formatDateTime(): string {
-  const now = new Date();
+function formatDateTime(startedAt?: string): string {
+  const now = startedAt ? new Date(startedAt) : new Date();
   const offsetMin = -now.getTimezoneOffset();
   const sign = offsetMin >= 0 ? "+" : "-";
   const abs = Math.abs(offsetMin);
@@ -133,7 +134,7 @@ export function buildSystemPromptContext(
   return {
     os: formatOs(),
     cwd,
-    dateTime: formatDateTime(),
+    dateTime: formatDateTime(options.turnStartedAt),
     nodeVersion: process.version,
     shell: process.env.SHELL || "(unknown)",
     gitBranch: git.gitBranch,
@@ -150,7 +151,7 @@ export function buildEmptySystemPromptContext(
   return {
     os: formatOs(),
     cwd: options.cwd ?? process.cwd(),
-    dateTime: formatDateTime(),
+    dateTime: formatDateTime(options.turnStartedAt),
     nodeVersion: process.version,
     shell: process.env.SHELL || "(unknown)",
     enabledToolNames: options.enabledToolNames ?? [],

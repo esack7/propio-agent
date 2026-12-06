@@ -2574,7 +2574,13 @@ export class Agent {
     core: string;
     runtimeContextOverflowBlock?: string;
   } {
+    const turns = this.contextManager.getConversationState().turns;
+    const activeTurn = turns[turns.length - 1];
     const ctx = buildSystemPromptContext({
+      turnStartedAt:
+        activeTurn && !activeTurn.completedAt
+          ? activeTurn.startedAt
+          : undefined,
       cwd: this.skillContext.cwd,
       enabledToolNames: this.collectEnabledToolNames(allowedTools),
       scratchpadDir: this.turnScratchpadDir,
@@ -3046,7 +3052,11 @@ export class Agent {
     iteration?: number,
     allowedTools?: ReadonlySet<string>,
   ): PromptPlan {
-    const contextWindowTokens = this.resolveContextWindowTokens();
+    const schemaTokens = Math.ceil(
+      JSON.stringify(this.getMergedToolSchemas(allowedTools)).length / 4,
+    );
+    const contextWindowTokens =
+      this.resolveContextWindowTokens() - schemaTokens;
     const policy: PromptBudgetPolicy = {
       ...DEFAULT_BUDGET_POLICY,
       maxRecentTurns: this.runtimeConfig.maxRecentTurns,
@@ -3388,6 +3398,7 @@ export class Agent {
       provider: this.provider,
       model: this.model,
       context: this.contextManager,
+      promptCacheKey: createHash("sha256").update(this.sessionId).digest("hex"),
       systemPrompt: this.baseRules,
       policy: {
         maxIterations: this.runtimeConfig.maxIterations,

@@ -146,7 +146,7 @@ export interface RollingSummaryRecord {
  *   0 = initial build (full budget)
  *   1 = fewer historical turns
  *   2 = tighter artifact/raw-content caps
- *   3 = minimal prompt (system + current user + unresolved tool chain)
+ *   3 = minimal prompt (system + complete active turn)
  */
 export interface PromptPlan {
   /** Last reusable instruction block, indexed among system messages. */
@@ -157,13 +157,18 @@ export interface PromptPlan {
   readonly includedTurnIds: ReadonlyArray<string>;
   /**
    * Artifact IDs whose raw content was rehydrated (inlined) into the
-   * provider payload. Resolved/completed tool entries that contribute
+   * provider payload. Completed-turn tool entries that contribute
    * only summarized content do NOT appear here.
    */
   readonly includedArtifactIds: ReadonlyArray<string>;
   readonly omittedTurnIds: ReadonlyArray<string>;
   readonly usedRollingSummary: boolean;
   readonly retryLevel: number;
+  readonly projectionChanges?: ReadonlyArray<{
+    toolCallId: string;
+    reason: "context_pressure" | "overflow_retry";
+    boundary: number;
+  }>;
 }
 
 /**
@@ -176,6 +181,12 @@ export interface ToolInvocationRecord {
   readonly toolName: string;
   readonly status: "success" | "error";
   readonly resultSummary: string;
+  /** Selected active-turn projection cap; zero retains only the stored summary. */
+  promptInlineCap?: number;
+  promptReduction?: {
+    reason: "context_pressure" | "overflow_retry";
+    boundary: number;
+  };
   readonly artifactId: string;
   readonly mediaType: string;
   readonly contentSizeChars: number;
@@ -280,6 +291,9 @@ export type TurnEntry =
  * all assistant/tool iterations that follow before the next user message.
  */
 export interface TurnRecord {
+  /** Highest overflow projection selected during this unfinished turn. */
+  promptRetryLevel?: number;
+  promptHistoryTurnIds?: string[];
   readonly id: string;
   readonly startedAt: string;
   readonly completedAt?: string;
