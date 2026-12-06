@@ -94,17 +94,20 @@ function validateRuntimeField(
     fail(source, field, "use user settings or explicit run controls");
   const defaultValue = DEFAULTS[key as keyof RuntimeConfig];
   if (key === "codexSessionRoots") {
-    if (
-      !Array.isArray(entry) ||
-      entry.some((root) => typeof root !== "string" || !path.isAbsolute(root))
-    )
-      fail(source, field, "expected absolute root paths");
+    validateSessionRoots(entry, source, field);
   } else if (key === "traceCaptureLevel") {
     if (entry !== "standard" && entry !== "full")
       fail(source, field, "must be standard or full");
   } else if (typeof defaultValue === "boolean") {
     if (typeof entry !== "boolean") fail(source, field, "expected boolean");
   } else validateRuntimeNumber(key, entry, source);
+}
+function validateSessionRoots(entry: unknown, source: string, field: string) {
+  if (
+    !Array.isArray(entry) ||
+    entry.some((root) => typeof root !== "string" || !path.isAbsolute(root))
+  )
+    fail(source, field, "expected absolute root paths");
 }
 function validateRuntimeNumber(key: string, entry: unknown, source: string) {
   const minimum = positive.has(key) ? 1 : 0;
@@ -261,6 +264,23 @@ function envName(key: string): string {
     "PROPIO_" + key.replace(/[A-Z]/g, (letter) => "_" + letter).toUpperCase()
   );
 }
+function parseEnvironmentValue(
+  key: keyof RuntimeConfig,
+  text: string,
+  name: string,
+): string | number | boolean {
+  if (typeof DEFAULTS[key] === "number") {
+    if (!/^[0-9]+$/.test(text))
+      fail(name, `/runtime/${key}`, "expected integer environment input");
+    return Number(text);
+  }
+  if (typeof DEFAULTS[key] === "boolean") {
+    if (!["true", "false", "1", "0"].includes(text))
+      fail(name, `/runtime/${key}`, "expected boolean environment input");
+    return text === "true" || text === "1";
+  }
+  return text;
+}
 function environmentValues(
   environment: ConfigurationInputs["environment"],
 ): Partial<RuntimeConfig> {
@@ -270,15 +290,7 @@ function environmentValues(
     const name = envName(key);
     const text = environment?.[name];
     if (text === undefined) continue;
-    if (typeof DEFAULTS[key] === "number") {
-      if (!/^[0-9]+$/.test(text))
-        fail(name, `/runtime/${key}`, "expected integer environment input");
-      values[key] = Number(text);
-    } else if (typeof DEFAULTS[key] === "boolean") {
-      if (!["true", "false", "1", "0"].includes(text))
-        fail(name, `/runtime/${key}`, "expected boolean environment input");
-      values[key] = text === "true" || text === "1";
-    } else values[key] = text;
+    values[key] = parseEnvironmentValue(key, text, name);
     runtime({ [key]: values[key] }, name);
   }
   runtime(
