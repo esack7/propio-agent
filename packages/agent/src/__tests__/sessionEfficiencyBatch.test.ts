@@ -7,9 +7,9 @@ import * as path from "node:path";
 import { ToolPermissions } from "../permissions/toolPermissions.js";
 import { InMemoryPermissionStore } from "../policy/index.js";
 
-it.each([[], ["bash"]])(
+it.each([{ allow: [] }, { allow: ["bash"] }])(
   "binds identical reads to distinct audited authorizations (allow=%j)",
-  async (allow) => {
+  async ({ allow }) => {
     const root = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "batch-")),
     );

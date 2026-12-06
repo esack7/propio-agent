@@ -496,7 +496,7 @@ export class ToolPermissions {
       if (policy.outcome !== "allow") {
         return {
           stdout: "",
-          stderr: "Read permission changed before execution",
+          stderr: "Read permission changed before execution; execution refused",
           exitCode: -1,
           launchFailed: true,
           durationMs: 0,
