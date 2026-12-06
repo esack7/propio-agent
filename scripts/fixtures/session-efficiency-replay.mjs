@@ -190,15 +190,18 @@ function checkSavedReplay(home, compact) {
   }
 }
 
+function expectedReplay(route) {
+  return route === "meta"
+    ? replay
+    : replay.filter((item) => item.type !== "message");
+}
+
 function checkContinuation(request, route) {
-  const expectedReplay =
-    route === "meta"
-      ? replay
-      : replay.filter((item) => item.type !== "message");
+  const orderedReplay = expectedReplay(route);
   const actual = request.input.filter((item) =>
-    expectedReplay.some((expected) => expected.id === item.id),
+    orderedReplay.some((expected) => expected.id === item.id),
   );
-  assert.deepEqual(actual, expectedReplay);
+  assert.deepEqual(actual, orderedReplay);
   for (const call of calls)
     assert.equal(
       request.input.filter(
@@ -247,51 +250,66 @@ function runReplayProcess(options) {
   assert.equal(result.status, 0, result.stderr || result.stdout);
 }
 
-// Seed the historical provider representation in every persisted checkpoint,
-// including recovery journals that can supersede the ordinary snapshot.
+function replaceReplay(value, legacy) {
+  if (!value || typeof value !== "object") return;
+  replaceReplayContent(value, legacy);
+  Object.values(value).forEach((child) => replaceReplay(child, legacy));
+}
+
+function replaceReplayContent(value, legacy) {
+  if (typeof value.reasoningContent !== "string") return;
+  if (value.reasoningContent.includes("propio.responses-replay"))
+    value.reasoningContent = JSON.stringify(legacy);
+}
+
+function refreshRecoveryHashes(values) {
+  // Recovery validates each record before applying it. Keep seeded payloads
+  // coherent so this exercises upgrade replay rather than torn-log recovery.
+  for (const value of values) {
+    const { sha256: _previous, ...body } = value;
+    value.sha256 = createHash("sha256")
+      .update(JSON.stringify(body))
+      .digest("hex");
+  }
+}
+
+function seedLegacyFile(root, file, legacy) {
+  const filename = path.join(root, file);
+  const text = readFileSync(filename, "utf8").trim();
+  // Ordinary snapshots are pretty printed; journals contain one JSON per line.
+  const values = file.endsWith(".jsonl")
+    ? text.split("\n").map((line) => JSON.parse(line))
+    : [JSON.parse(text)];
+  values.forEach((value) => replaceReplay(value, legacy));
+  if (path.basename(file).startsWith("recovery-") && file.endsWith(".jsonl"))
+    refreshRecoveryHashes(values);
+  writeFileSync(
+    filename,
+    values.map((value) => JSON.stringify(value)).join("\n") + "\n",
+  );
+}
+
+// Seed every persisted checkpoint, including recovery journals that can
+// supersede the ordinary snapshot.
 function seedLegacyReplay(home, route) {
   const root = path.join(home, ".propio/sessions");
-  const legacy =
-    route === "meta"
-      ? replay
-      : replay.filter((item) => item.type !== "message");
-  function replace(value) {
-    if (!value || typeof value !== "object") return;
-    if (
-      typeof value.reasoningContent === "string" &&
-      value.reasoningContent.includes("propio.responses-replay")
-    )
-      value.reasoningContent = JSON.stringify(legacy);
-    Object.values(value).forEach(replace);
-  }
+  const legacy = expectedReplay(route);
   for (const file of readdirSync(root, { recursive: true })) {
-    if (!file.endsWith(".json") && !file.endsWith(".jsonl")) continue;
-    const filename = path.join(root, file);
-    const lines = readFileSync(filename, "utf8").trim().split("\n");
-    // Ordinary snapshots are pretty printed; journals contain one JSON per line.
-    const values = file.endsWith(".jsonl")
-      ? lines.map((line) => JSON.parse(line))
-      : [JSON.parse(lines.join("\n"))];
-    values.forEach(replace);
-    if (
-      path.basename(file).startsWith("recovery-") &&
-      file.endsWith(".jsonl")
-    ) {
-      // Recovery validates each record before applying it. Keep the seeded
-      // legacy payload coherent so this exercises upgrade replay, not torn-log
-      // recovery that intentionally stops before the modified entry.
-      for (const value of values) {
-        const { sha256: _previous, ...body } = value;
-        value.sha256 = createHash("sha256")
-          .update(JSON.stringify(body))
-          .digest("hex");
-      }
-    }
-    writeFileSync(
-      filename,
-      values.map((value) => JSON.stringify(value)).join("\n") + "\n",
-    );
+    if (file.endsWith(".json") || file.endsWith(".jsonl"))
+      seedLegacyFile(root, file, legacy);
   }
+}
+
+function captureReplayRequests(cli, root, route, upgrade) {
+  const { workspace, home } = prepareWorkspace(root, route);
+  const requests = [];
+  for (const resumed of [false, true]) {
+    if (resumed && upgrade) seedLegacyReplay(home, route);
+    const capture = path.join(root, `requests-${resumed}.json`);
+    runReplayProcess({ cli, workspace, home, capture, route, resumed });
+    requests.push(JSON.parse(readFileSync(capture, "utf8")));
+  }
+  return { requests, home };
 }
 
 export function runCliReplay(
@@ -302,14 +320,7 @@ export function runCliReplay(
 ) {
   const root = mkdtempSync(path.join(tmpdir(), "session-replay-"));
   try {
-    const { workspace, home } = prepareWorkspace(root, route);
-    const requests = [];
-    for (const resumed of [false, true]) {
-      if (resumed && upgrade) seedLegacyReplay(home, route);
-      const capture = path.join(root, `requests-${resumed}.json`);
-      runReplayProcess({ cli, workspace, home, capture, route, resumed });
-      requests.push(JSON.parse(readFileSync(capture, "utf8")));
-    }
+    const { requests, home } = captureReplayRequests(cli, root, route, upgrade);
     assert.equal(requests[0].length, 2);
     assert.equal(requests[1].length, 1);
     for (const request of [requests[0][1], requests[1][0]])
