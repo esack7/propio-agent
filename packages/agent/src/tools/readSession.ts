@@ -115,7 +115,14 @@ function prepareLookup(
   assertUnlinkedAncestors(root);
   const binding = `${source}:${root}:${id}`;
   const cursor = decodeCursor(args.cursor, binding);
-  return { source, id, limit, root, binding, cursor };
+  return {
+    source: source as "codex" | "propio",
+    id,
+    limit,
+    root,
+    binding,
+    cursor,
+  };
 }
 function renderLookup(
   discovery: Awaited<ReturnType<typeof discover>>,
