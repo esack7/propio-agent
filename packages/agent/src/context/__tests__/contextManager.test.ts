@@ -1305,7 +1305,7 @@ describe("ContextManager", () => {
       expect(turn2Content).toBe(longResult2);
     });
 
-    it("should only rehydrate trailing unresolved tool results in a multi-iteration loop", () => {
+    it("should retain every active-turn result in a multi-iteration loop", () => {
       const iterationOneResult = "a".repeat(5000);
       const iterationTwoResult = "b".repeat(5000);
 
@@ -1328,17 +1328,16 @@ describe("ContextManager", () => {
       const toolMsgs = findToolMsgsInPlan();
       expect(toolMsgs).toHaveLength(2);
 
-      // Iteration 1 tool results: summary (resolved — assistant already responded)
+      // Earlier evidence remains available throughout the active turn.
       const iter1Content = toolMsgs[0].toolResults![0].content;
-      expect(iter1Content.length).toBeLessThan(iterationOneResult.length);
-      expect(iter1Content).toContain("more chars truncated");
+      expect(iter1Content).toBe(iterationOneResult);
 
       // Iteration 2 tool results: rehydrated (unresolved — no follow-up yet)
       const iter2Content = toolMsgs[1].toolResults![0].content;
       expect(iter2Content).toBe(iterationTwoResult);
     });
 
-    it("should summarize all tool results when last entry is assistant in current turn", () => {
+    it("should retain tool results when last entry is assistant in current turn", () => {
       const longResult = "c".repeat(5000);
 
       manager.beginUserTurn("Task");
@@ -1354,10 +1353,9 @@ describe("ContextManager", () => {
       const toolMsgs = findToolMsgsInPlan();
       expect(toolMsgs).toHaveLength(1);
 
-      // Tool results from before the latest assistant entry: summary
+      // A subsequent assistant call does not discard earlier evidence.
       const content = toolMsgs[0].toolResults![0].content;
-      expect(content.length).toBeLessThan(longResult.length);
-      expect(content).toContain("more chars truncated");
+      expect(content).toBe(longResult);
     });
 
     it("should handle three-iteration loop correctly", () => {
@@ -1388,13 +1386,9 @@ describe("ContextManager", () => {
       const toolMsgs = findToolMsgsInPlan();
       expect(toolMsgs).toHaveLength(3);
 
-      // Iterations 1 and 2: summarized (resolved)
-      expect(toolMsgs[0].toolResults![0].content).toContain(
-        "more chars truncated",
-      );
-      expect(toolMsgs[1].toolResults![0].content).toContain(
-        "more chars truncated",
-      );
+      // All iterations retain their evidence in the active turn.
+      expect(toolMsgs[0].toolResults![0].content).toBe(r1);
+      expect(toolMsgs[1].toolResults![0].content).toBe(r2);
 
       // Iteration 3: rehydrated (unresolved)
       expect(toolMsgs[2].toolResults![0].content).toBe(r3);

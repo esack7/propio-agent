@@ -3514,8 +3514,13 @@ describe("Agent with Multi-Provider Configuration", () => {
       expect(snapshot!.plan.messages.length).toBeGreaterThan(0);
       expect(snapshot!.plan.retryLevel).toBe(0);
       expect(snapshot!.plan.reservedOutputTokens).toBeGreaterThan(0);
+      const schemaTokens = Math.ceil(
+        JSON.stringify(mockProvider.streamChatCalls[0].tools ?? []).length / 4,
+      );
       expect(snapshot!.availableInputBudget).toBe(
-        snapshot!.contextWindowTokens - snapshot!.plan.reservedOutputTokens,
+        snapshot!.contextWindowTokens -
+          snapshot!.plan.reservedOutputTokens -
+          schemaTokens,
       );
     });
 

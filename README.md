@@ -1162,6 +1162,9 @@ agent package; a separate context package and production consumer are future wor
   The default retains `ceil(characters / 4)`; image bytes/data-URL lengths and
   provider-specific framing are only approximations. Estimates are advisory,
   and required current-turn content can exceed a prompt budget.
+  Prompt planning and request admission omit images and opaque reasoning replay
+  from text estimates, leaving their token cost to the provider. Both use the
+  configured estimator for the remaining rendered messages.
   All estimators measure rendered turn messages and summary blocks. Compared with
   the previous CLI budgeting, counting tool-result formatting and truncation
   notices can retain fewer older turns near the limit. The rendered summary
@@ -2655,3 +2658,18 @@ results and runtime trace regression coverage in ordinary and linked installs.
 CLI application source now lives in `packages/agent/src`; the root `src` symlink
 keeps existing developer commands and fixture paths working. The private root
 owns build tooling, while the CLI workspace declares its runtime dependencies.
+
+Active-turn tool evidence keeps its first selected projection across ordinary
+continuations, bounded by the artifact and rehydration caps. Context pressure or
+overflow can reduce that projection; originals remain stored. Prompt building
+updates projection fields on the supplied conversation state, so context API
+consumers must retain that state to preserve the selected view. Completed turns
+return to the existing summary policy.
+
+The CLI stores the rendered runtime environment once per turn, including git
+state and the original date/time bytes, and restores it with interrupted turns.
+Supported OpenAI and Meta API routes automatically receive an opaque session cache
+key unless caller options are supplied. This routing does not guarantee cache hits.
+Request admission counts rendered input, tool schemas and the output reserve;
+small context windows can enter overflow recovery before a provider request and
+fail locally when required content cannot fit.

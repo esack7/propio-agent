@@ -63,3 +63,17 @@ export const characterTokenEstimator: TokenEstimator = {
   estimateMessages: (messages) => measureMessages(messages).estimatedTokens,
   estimateCharacters: estimateTokens,
 };
+
+/** Text admission cannot infer image tokens or the cost of opaque replay state.
+ * Keep these on the wire, but leave their cost to the provider's context check. */
+export function estimatePromptTokens(
+  estimator: TokenEstimator,
+  messages: ReadonlyArray<Readonly<ChatMessage>>,
+): number {
+  return estimator.estimateMessages(
+    messages.map(
+      ({ images: _images, reasoningContent: _reasoning, ...message }) =>
+        message,
+    ),
+  );
+}

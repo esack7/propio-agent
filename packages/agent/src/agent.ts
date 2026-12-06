@@ -2221,7 +2221,6 @@ export class Agent {
     return this.getSkillRegistry().listUserInvocable();
   }
 
-  // fallow-ignore-next-line unused-class-member
   listModelInvocableSkills(): ReadonlyArray<Skill> {
     return this.getSkillRegistry().listModelInvocable();
   }
@@ -2574,7 +2573,13 @@ export class Agent {
     core: string;
     runtimeContextOverflowBlock?: string;
   } {
+    const turns = this.contextManager.getConversationState().turns;
+    const activeTurn = turns[turns.length - 1];
     const ctx = buildSystemPromptContext({
+      turnStartedAt:
+        activeTurn && !activeTurn.completedAt
+          ? activeTurn.startedAt
+          : undefined,
       cwd: this.skillContext.cwd,
       enabledToolNames: this.collectEnabledToolNames(allowedTools),
       scratchpadDir: this.turnScratchpadDir,
@@ -2592,6 +2597,20 @@ export class Agent {
       },
       this.systemPromptRegistry,
     );
+    const runtimeEnvironment = [
+      compiled.sections.find((section) => section.id === "runtimeEnvironment")
+        ?.content,
+      runtimeContextOverflowBlock,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    // Tool schemas can change during a turn (skills and deferred MCP selection).
+    // Their descriptive list must change at the same request boundary.
+    const toolLines = (environment: string) =>
+      environment
+        .split("\n")
+        .filter((line) => line.startsWith("- Enabled tools:"))
+        .join("\n");
     return {
       core: joinSections({
         ...compiled,
@@ -2602,14 +2621,13 @@ export class Agent {
         ),
       }),
       runtimeContextOverflowBlock: [
+        this.contextManager.retainRuntimeEnvironment(
+          () => runtimeEnvironment,
+          (retained) => toolLines(retained) !== toolLines(runtimeEnvironment),
+        ),
         ...compiled.sections
-          .filter(
-            (section) =>
-              section.id === "runtimeEnvironment" ||
-              section.id === "scratchpadDirectory",
-          )
+          .filter((section) => section.id === "scratchpadDirectory")
           .map((section) => section.content),
-        runtimeContextOverflowBlock,
       ]
         .filter(Boolean)
         .join("\n\n"),
@@ -3046,7 +3064,11 @@ export class Agent {
     iteration?: number,
     allowedTools?: ReadonlySet<string>,
   ): PromptPlan {
-    const contextWindowTokens = this.resolveContextWindowTokens();
+    const contextWindowTokens =
+      this.resolveContextWindowTokens() -
+      Math.ceil(
+        JSON.stringify(this.getMergedToolSchemas(allowedTools)).length / 4,
+      );
     const policy: PromptBudgetPolicy = {
       ...DEFAULT_BUDGET_POLICY,
       maxRecentTurns: this.runtimeConfig.maxRecentTurns,
@@ -3071,7 +3093,7 @@ export class Agent {
         provider: this.provider.name,
         model: this.model,
         iteration,
-        contextWindowTokens,
+        contextWindowTokens: this.resolveContextWindowTokens(),
         availableInputBudget: contextWindowTokens - plan.reservedOutputTokens,
         plan,
       };
@@ -3388,6 +3410,7 @@ export class Agent {
       provider: this.provider,
       model: this.model,
       context: this.contextManager,
+      promptCacheKey: createHash("sha256").update(this.sessionId).digest("hex"),
       systemPrompt: this.baseRules,
       policy: {
         maxIterations: this.runtimeConfig.maxIterations,
@@ -3722,7 +3745,6 @@ export class Agent {
     return this.modeState.mode;
   }
 
-  // fallow-ignore-next-line unused-class-member
   getAgentModeState(): AgentModeState {
     return { ...this.modeState };
   }
@@ -4384,13 +4406,11 @@ export class Agent {
   }
 
   // CLI methods are referenced through the menu Pick<Agent> adapter.
-  // fallow-ignore-next-line unused-class-member
   async listMcpPrompts(serverName: string) {
     return this.mcpManager.listPrompts(serverName, { actor: "user" });
   }
 
   // CLI methods are referenced through the menu Pick<Agent> adapter.
-  // fallow-ignore-next-line unused-class-member
   async getMcpPrompt(
     serverName: string,
     name: string,
@@ -4418,7 +4438,6 @@ export class Agent {
   };
 
   // CLI methods are referenced through the menu Pick<Agent> adapter.
-  // fallow-ignore-next-line unused-class-member
   async listMcpResources(serverName: string, templates = false) {
     return templates
       ? this.mcpManager.listResourceTemplates(serverName, { actor: "user" })
@@ -4426,7 +4445,6 @@ export class Agent {
   }
 
   // CLI methods are referenced through the menu Pick<Agent> adapter.
-  // fallow-ignore-next-line unused-class-member
   async readMcpResource(serverName: string, uri: string) {
     this.resourcePreview = undefined;
     const result = await this.mcpManager.readResource(serverName, uri, {
@@ -4442,7 +4460,6 @@ export class Agent {
   }
 
   // CLI methods are referenced through the menu Pick<Agent> adapter.
-  // fallow-ignore-next-line unused-class-member
   insertMcpResource(): boolean {
     const preview = this.resourcePreview;
     if (!preview) return false;
@@ -4486,13 +4503,11 @@ export class Agent {
   }
 
   // CLI methods are referenced through the menu Pick<Agent> adapter.
-  // fallow-ignore-next-line unused-class-member
   selectMcpResourceServer(serverName: string, selected = true): void {
     this.mcpManager.selectResourceServer(serverName, selected);
   }
 
   // CLI methods are referenced through the menu Pick<Agent> adapter.
-  // fallow-ignore-next-line unused-class-member
   getMcpServerSummaries(): ReadonlyArray<McpServerSummary> {
     return this.mcpManager.getServerSummaries();
   }
@@ -4501,12 +4516,10 @@ export class Agent {
     return this.mcpManager.getServerDetail(name);
   }
 
-  // fallow-ignore-next-line unused-class-member
   listMcpTools(serverName?: string): ReadonlyArray<McpToolSummary> {
     return this.mcpManager.listTools(serverName);
   }
 
-  // fallow-ignore-next-line unused-class-member
   async loginMcpServer(name: string): Promise<McpServerSummary> {
     const summary = await this.mcpManager.loginCliServer(name);
     this.configurationOrigins.mcp = "runtime_change";
@@ -4515,7 +4528,6 @@ export class Agent {
   }
 
   // CLI methods are referenced through the menu Pick<Agent> adapter.
-  // fallow-ignore-next-line unused-class-member
   async logoutMcpServer(name: string): Promise<void> {
     await this.mcpManager.clearServerCredentials(name);
     this.configurationOrigins.mcp = "runtime_change";
@@ -4533,7 +4545,6 @@ export class Agent {
   }
 
   // CLI method is referenced through the menu Pick<Agent> adapter.
-  // fallow-ignore-next-line unused-class-member
   async untrustMcpServer(name: string): Promise<McpServerSummary> {
     const summary = await this.mcpManager.untrustServer(name);
     this.configurationOrigins.mcp = "runtime_change";
@@ -4542,7 +4553,6 @@ export class Agent {
   }
 
   // CLI method is referenced through the menu Pick<Agent> adapter.
-  // fallow-ignore-next-line unused-class-member
   async reconnectMcpServer(name: string): Promise<McpServerSummary> {
     const summary = await this.mcpManager.reconnectServer(name);
     this.configurationOrigins.mcp = "runtime_change";
@@ -4550,7 +4560,6 @@ export class Agent {
     return summary;
   }
 
-  // fallow-ignore-next-line unused-class-member
   async setMcpServerEnabled(
     name: string,
     enabled: boolean,

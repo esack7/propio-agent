@@ -175,6 +175,7 @@ export interface AgentContextStore {
   ): void;
   getConversationState(): ConversationState;
   getSnapshot(): ChatMessage[];
+  estimatePromptTokens?(messages: ReadonlyArray<Readonly<ChatMessage>>): number;
   readonly messageCount: number;
   buildPromptPlan(
     systemPrompt: string,
@@ -199,6 +200,8 @@ export interface AgentContextStore {
 }
 
 export interface AgentRuntimeOptions {
+  /** Opaque conversation-scoped routing key; restore it with the conversation. */
+  readonly promptCacheKey?: string;
   readonly provider: LLMProvider;
   readonly model: string;
   readonly context: AgentContextStore;

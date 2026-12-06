@@ -50,6 +50,9 @@ export interface PersistedTurnEntry {
 }
 
 export interface PersistedTurnRecord {
+  readonly promptRuntimeEnvironment?: string;
+  readonly promptRetryLevel?: number;
+  readonly promptHistoryTurnIds?: string[];
   readonly id: string;
   readonly startedAt: string;
   readonly completedAt?: string;
@@ -140,6 +143,11 @@ export function persistEntry(entry: TurnEntry): PersistedTurnEntry {
 export function persistTurn(turn: TurnRecord): PersistedTurnRecord {
   const result: Record<string, unknown> = {
     id: turn.id,
+    promptRuntimeEnvironment: turn.promptRuntimeEnvironment,
+    promptRetryLevel: turn.promptRetryLevel,
+    promptHistoryTurnIds: turn.promptHistoryTurnIds
+      ? [...turn.promptHistoryTurnIds]
+      : undefined,
     startedAt: turn.startedAt,
     importance: turn.importance,
     userMessage: persistMessage(turn.userMessage),
@@ -399,6 +407,33 @@ const ENTRY_MESSAGE_ROLES: Readonly<Record<string, string>> = {
   guidance: "user",
 };
 
+function validateInvocationProjection(
+  inv: Record<string, unknown>,
+  label: string,
+): void {
+  if (
+    inv.promptInlineCap !== undefined &&
+    (!Number.isSafeInteger(inv.promptInlineCap) ||
+      Number(inv.promptInlineCap) < 0)
+  ) {
+    throw new SessionParseError(
+      `${label}.promptInlineCap must be a nonnegative safe integer`,
+    );
+  }
+  if (inv.promptReduction !== undefined) {
+    assertObject(inv.promptReduction, `${label}.promptReduction`);
+    const reduction = inv.promptReduction;
+    if (
+      (reduction.reason !== "context_pressure" &&
+        reduction.reason !== "overflow_retry") ||
+      !Number.isSafeInteger(reduction.boundary) ||
+      Number(reduction.boundary) < 0
+    ) {
+      throw new SessionParseError(`${label}.promptReduction is invalid`);
+    }
+  }
+}
+
 function validateToolInvocations(
   entry: Record<string, unknown>,
   label: string,
@@ -412,6 +447,7 @@ function validateToolInvocations(
   (entry.toolInvocations as unknown[]).forEach((inv, i) => {
     const invLabel = `${label}.toolInvocations[${i}]`;
     assertObject(inv, invLabel);
+    validateInvocationProjection(inv, invLabel);
     for (const field of [
       "toolCallId",
       "toolName",
@@ -453,6 +489,27 @@ function validateTurn(turn: unknown, label: string): void {
   assertObject(turn, label);
   assertString(turn.id, `${label}.id`);
   assertString(turn.startedAt, `${label}.startedAt`);
+  if (turn.promptRuntimeEnvironment !== undefined)
+    assertString(
+      turn.promptRuntimeEnvironment,
+      `${label}.promptRuntimeEnvironment`,
+    );
+  if (
+    turn.promptRetryLevel !== undefined &&
+    (!Number.isInteger(turn.promptRetryLevel) ||
+      Number(turn.promptRetryLevel) < 0 ||
+      Number(turn.promptRetryLevel) > 3)
+  ) {
+    throw new SessionParseError(
+      `${label}.promptRetryLevel must be between zero and three`,
+    );
+  }
+  if (turn.promptHistoryTurnIds !== undefined) {
+    assertArray(turn.promptHistoryTurnIds, `${label}.promptHistoryTurnIds`);
+    turn.promptHistoryTurnIds.forEach((id, index) =>
+      assertString(id, `${label}.promptHistoryTurnIds[${index}]`),
+    );
+  }
   assertString(turn.importance, `${label}.importance`);
   if (!VALID_IMPORTANCE.has(turn.importance as string)) {
     throw new SessionParseError(
@@ -629,6 +686,11 @@ function restoreEntry(entry: PersistedTurnEntry): TurnEntry {
 function restoreTurn(turn: PersistedTurnRecord): TurnRecord {
   return {
     id: turn.id,
+    promptRuntimeEnvironment: turn.promptRuntimeEnvironment,
+    promptRetryLevel: turn.promptRetryLevel,
+    promptHistoryTurnIds: turn.promptHistoryTurnIds
+      ? [...turn.promptHistoryTurnIds]
+      : undefined,
     startedAt: turn.startedAt,
     completedAt: turn.completedAt,
     importance: turn.importance,
