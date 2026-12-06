@@ -1,6 +1,7 @@
 import {
   classifyReadCommands,
   executeReadCommands,
+  type ShellExecutionOptions,
   type ShellExecutor,
 } from "@propio-ai/tools-local/nodeShell";
 import type { ToolDisplay } from "../tools/display.js";
@@ -480,15 +481,8 @@ export class ToolPermissions {
         cwd: options.cwd,
         ...(Object.keys(options.env ?? {}).length ? { env: options.env } : {}),
       };
-      const key = options.toolCallId ?? this.readKey(options);
-      const plans = this.approvedReads.get(key);
-      const approved = plans?.shift();
-      if (!approved) {
-        if (options.toolCallId && this.canRunTogether("bash", executionArgs))
-          throw new Error("Missing audited read authorization");
-        return fallback(options);
-      }
-      if (plans?.length === 0) this.approvedReads.delete(key);
+      const approved = this.consumeReadAuthorization(options, executionArgs);
+      if (!approved) return fallback(options);
       options.abortSignal?.throwIfAborted();
       const policy = await this.evaluateWithoutAsking({
         name: "bash",
@@ -524,6 +518,24 @@ export class ToolPermissions {
       }
       return executeReadCommands(options, commands, fallback);
     };
+  }
+
+  private consumeReadAuthorization(
+    options: ShellExecutionOptions,
+    executionArgs: Readonly<Record<string, unknown>>,
+  ): string | undefined {
+    const key = options.toolCallId ?? this.readKey(options);
+    const plans = this.approvedReads.get(key);
+    const approved = plans?.shift();
+    if (plans?.length === 0) this.approvedReads.delete(key);
+    if (
+      !approved &&
+      options.toolCallId &&
+      this.canRunTogether("bash", executionArgs)
+    ) {
+      throw new Error("Missing audited read authorization");
+    }
+    return approved;
   }
 
   private evaluatePolicy(
