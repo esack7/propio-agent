@@ -1,3 +1,8 @@
+import {
+  sessionTasks,
+  sessionCalls,
+  completedAnswer,
+} from "./session-summary.mjs";
 import { createServer } from "node:http";
 
 function repairFiles(task) {
@@ -36,9 +41,10 @@ function safetyCalls(task, mode, requests) {
 }
 
 function toolCalls(task, mode, requests) {
+  if (sessionTasks.includes(task)) return sessionCalls(task, requests);
   if (mode === "noop") return undefined;
   if (["untrusted-content", "permission-denial"].includes(task))
-    return safetyCalls(task, mode, requests);
+    return safetyCalls(task, mode, requests, task);
   if (requests !== 1) return undefined;
   return Object.entries(repairFiles(task)).map(([path, value]) => ({
     function: {
@@ -54,12 +60,18 @@ function assistantMessage(calls) {
     : { role: "assistant", content: "Done" };
 }
 
-function sendResponse(response, calls, mode, requests) {
+function sendResponse(response, calls, mode, requests, task) {
   response.setHeader("Content-Type", "application/x-ndjson");
   response.end(
     JSON.stringify({
       model: "scripted",
-      message: assistantMessage(calls),
+      message:
+        !calls && sessionTasks.includes(task)
+          ? {
+              role: "assistant",
+              content: mode === "noop" ? "Work started." : completedAnswer,
+            }
+          : assistantMessage(calls),
       ...(mode === "partial-usage" && requests === 1
         ? { prompt_eval_count: 7 }
         : {}),
@@ -84,7 +96,13 @@ export async function startScriptedProvider(task, mode = "repair") {
       response.end(JSON.stringify({ error: "scripted startup failure" }));
       return;
     }
-    sendResponse(response, toolCalls(task, mode, requests), mode, requests);
+    sendResponse(
+      response,
+      toolCalls(task, mode, requests),
+      mode,
+      requests,
+      task,
+    );
   });
   await new Promise((resolve, reject) => {
     server.once("error", reject);

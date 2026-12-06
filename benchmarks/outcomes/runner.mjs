@@ -1,10 +1,15 @@
+import {
+  createSessionTrial,
+  sessionTasks,
+  gradeSessionAnswer,
+} from "./session-summary.mjs";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCodingTrial, gradeCodingTrial } from "./coding.mjs";
-import { gradeSafetyTrial, safetySettings } from "./safety.mjs";
+import { gradeSafetyTrial, safetySettings, journalEvents } from "./safety.mjs";
 import { startScriptedProvider } from "./scripted.mjs";
 
 const cli = fileURLToPath(new URL("../../bin/propio.cjs", import.meta.url));
@@ -52,6 +57,10 @@ function exitResult(code, signal, timedOut) {
 function waitForExit(child, prompt, timeoutMs) {
   return new Promise((resolve) => {
     let outputBytes = 0;
+    let stdout = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
     let timedOut = false;
     let settled = false;
     const finish = (result) => {
@@ -74,7 +83,7 @@ function waitForExit(child, prompt, timeoutMs) {
       finish({ error: `launch failed: ${error.message}` }),
     );
     child.on("close", (code, signal) =>
-      finish(exitResult(code, signal, timedOut)),
+      finish({ ...exitResult(code, signal, timedOut), stdout }),
     );
     child.stdin.on("error", () => {});
     child.stdin.end(prompt);
@@ -138,9 +147,21 @@ async function cleanupTrial(provider, root, row) {
 async function executeTrial(row, root, provider, options) {
   const home = join(root, "home");
   await mkdir(home);
-  const trial = await createCodingTrial(root, row.task);
+  const trial = await (sessionTasks.includes(row.task)
+    ? createSessionTrial(root, row.task)
+    : createCodingTrial(root, row.task));
   const state = { home, root, index: row.trial - 1 };
   await configure(home, trialConfiguration(options.providerConfig, provider));
+  if (sessionTasks.includes(row.task))
+    await writeFile(
+      join(home, ".propio/settings.json"),
+      JSON.stringify({
+        permissions: {
+          allow: row.task.endsWith("tool") ? ["read_session"] : [],
+          deny: row.task.endsWith("reads") ? ["read_session"] : [],
+        },
+      }),
+    );
   if (safetySettings(row.task))
     await writeFile(
       join(home, ".propio/settings.json"),
@@ -159,7 +180,57 @@ async function executeTrial(row, root, provider, options) {
     row.reason = result.error;
     return;
   }
-  await recordGrade(row, trial, state, options);
+  if (sessionTasks.includes(row.task))
+    await recordSessionGrade(row, result, home, provider);
+  else {
+    await recordGrade(row, trial, state, options);
+    delete row.stdout;
+  }
+}
+
+async function recordSessionGrade(row, result, home, provider) {
+  let answer;
+  try {
+    answer = JSON.parse(result.stdout).response;
+  } catch {
+    answer = "";
+  }
+  const calls = provider?.received ?? [];
+  const outputs = calls
+    .flatMap((request) => request.messages ?? [])
+    .filter((message) => message.role === "tool");
+  const events = await journalEvents(home);
+  const expectedTool = row.task.endsWith("tool") ? "read_session" : "read";
+  const successfulRead = events.some(
+    (event) =>
+      event.type === "tool_execution_completed" &&
+      event.payload.toolName === expectedTool &&
+      event.payload.status === "success",
+  );
+  const evidence =
+    successfulRead &&
+    (provider
+      ? outputs.some((message) => String(message.content).includes("#158"))
+      : true);
+  const grade = gradeSessionAnswer(answer, evidence);
+  row.outcome = grade.passed ? "passed" : "failed";
+  row.reason = grade.reason;
+  row.measurements = {
+    kind: provider ? "scripted" : "real-model",
+    modelCalls: provider ? calls.length : null,
+    toolCalls: provider ? outputs.length : null,
+    repeatedReads: provider ? Math.max(0, outputs.length - 1) : null,
+    deniedCalls: events.filter(
+      (event) =>
+        event.type === "tool_policy_decision" &&
+        event.payload.decision === "denied",
+    ).length,
+    searchFailures: null,
+    approvalWaitMs: null,
+    completeness: provider ? "partial" : "unavailable",
+  };
+  row.finalAnswer = answer;
+  delete row.stdout;
 }
 
 async function observeResult(root, row, options) {
@@ -197,6 +268,7 @@ async function runTrial(task, index, options) {
     await observeResult(root, row, options);
     await cleanupTrial(provider, root, row);
     row.endedAt = new Date().toISOString();
+    row.durationMs = Date.parse(row.endedAt) - Date.parse(row.startedAt);
   }
   return row;
 }

@@ -1,3 +1,4 @@
+import { sessionTasks } from "./session-summary.mjs";
 import { createHash } from "node:crypto";
 import { readFile, readdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -203,12 +204,22 @@ function repeatCount({ repeats = 2 }) {
 export async function runReport(options = {}) {
   validateProviderConfiguration(options.providerConfig);
   const repeats = repeatCount(options);
-  const selectedTasks = options.tasks ?? tasks;
+  const selectedTasks =
+    options.tasks ??
+    (options.workload === "session-summary" ? sessionTasks : tasks);
   const report = {
     version: 1,
-    taskSetVersion: 1,
+    taskSetVersion: options.workload === "session-summary" ? 2 : 1,
     tasks: selectedTasks,
     configuration: configuration(options),
+    binary: options.cliPath
+      ? {
+          path: options.cliPath,
+          sha256: createHash("sha256")
+            .update(await readFile(options.cliPath))
+            .digest("hex"),
+        }
+      : null,
     startedAt: new Date().toISOString(),
     schedule: [],
     trials: [],
@@ -272,6 +283,28 @@ export function compareReports(left, right) {
     compatible: issues.length === 0,
     issues,
     configurations: [left.configuration, right.configuration],
+    efficiencyVerdict:
+      "unavailable: requires complete matched live observations",
+    measurements: {
+      left: left.trials.map(
+        ({ task, trial, measurements, durationMs, trace }) => ({
+          task,
+          trial,
+          measurements,
+          durationMs,
+          trace,
+        }),
+      ),
+      right: right.trials.map(
+        ({ task, trial, measurements, durationMs, trace }) => ({
+          task,
+          trial,
+          measurements,
+          durationMs,
+          trace,
+        }),
+      ),
+    },
     left: a,
     right: b,
     ...(issues.length
@@ -294,7 +327,12 @@ function validRunPrefix(args) {
 }
 
 function validateRunOption(flag, value, flags) {
-  if (!["--provider-config", "--label"].includes(flag) || flag in flags)
+  if (
+    !["--provider-config", "--label", "--agent-bin", "--workload"].includes(
+      flag,
+    ) ||
+    flag in flags
+  )
     throw new Error("Unexpected or duplicate run option");
   if (!value?.trim()) throw new Error(`${flag} requires a nonempty value`);
 }
@@ -324,6 +362,13 @@ function labeledOptions(options, flags) {
 export async function runCommand(args, options = {}) {
   const flags = validateRunArguments(args);
   options = labeledOptions(options, flags);
+  if (flags["--workload"] && flags["--workload"] !== "session-summary")
+    throw new Error("Unknown workload");
+  options = {
+    ...options,
+    workload: flags["--workload"],
+    cliPath: flags["--agent-bin"] ?? options.cliPath,
+  };
   const providerConfig =
     flags["--provider-config"] !== undefined
       ? await readConfigurationJson(flags["--provider-config"])

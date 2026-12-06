@@ -89,3 +89,48 @@ The runner owns validation: build before report integration tests, run
 the existing boundary/guarded suites, and the configured clean-checkout Fallow
 checks (`npm run fallow:audit` and `npm run fallow:check`). Evaluation scripts stay
 outside published runtime entry points and do not change primitive construction.
+
+## Session-summary workload (task set version 2)
+
+From a built checkout, use the same harness revision for both absolute CLI paths:
+
+```sh
+reports=$(mktemp -d)
+node benchmarks/outcomes/report.mjs run "$reports/baseline.json" 3 --agent-bin "$BASELINE_CLI" --workload session-summary
+node benchmarks/outcomes/report.mjs run "$reports/candidate.json" 3 --agent-bin "$CANDIDATE_CLI" --workload session-summary
+node benchmarks/outcomes/report.mjs compare "$reports/baseline.json" "$reports/candidate.json"
+```
+
+The schedule contains three trials each of exact-ID `read_session` and ordinary
+structured reads. Every trial has a fresh workspace/home, synthetic rollout with
+an early plan, unrelated PR and final completion, and an external answer rubric.
+A missing trial stays in the denominator. Old binaries lacking the tool fail that
+path rather than silently substituting a different workload. Scripted final answers
+test transport and grading only; they do not establish live quality or efficiency.
+Reports retain per-trial elapsed time, model/tool counts, repeated reads, final
+answer, trace usage and completeness. Search failures and approval wait are
+explicitly unavailable when unobserved. Unknown token/cache counters are not zero.
+An efficiency verdict requires complete matched live measurements and is withheld
+by this deterministic comparison. No live calls are required by the regression.
+
+For real external history configure the **user** `~/.propio/settings.json`:
+
+```json
+{ "runtime": { "codexSessionRoots": ["/absolute/authorized/codex/rollouts"] } }
+```
+
+Then call `read_session` with `source: "codex"`, the exact `session_id`, and
+`root: "/absolute/authorized/codex/rollouts"`. Project settings cannot widen these
+roots. Children do not receive this tool; sandbox mode withholds external roots.
+The benchmark uses isolated synthetic workspace records, never personal history.
+
+Live comparisons require separate authorization. Alternate at least five matched
+baseline/candidate pairs on one selected route with identical model, authentication,
+settings, prompt, fixture and tool availability. Preserve exact binary, lockfile
+and harness identities, limits, cold/warm conditions and cache availability. Retain
+errors/timeouts and missing trials. Compare quality pass rate, median calls,
+repeated/empty/failed calls, latency, approval wait and uncached input with coverage
+and per-trial values. Weight cache hit rate by complete eligible input, not by
+averaging trial percentages. Claim improvement only when quality does not decline,
+median model calls do not increase and median uncached input decreases; disclose
+latency/cache regressions and decline a verdict on incompatible or missing data.
