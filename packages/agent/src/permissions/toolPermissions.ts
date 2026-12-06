@@ -248,7 +248,12 @@ export class ToolPermissions {
     return { preset, mode };
   }
 
-  /** Read the stored rules again; called once at the start of each turn. */
+  /** Drop unused scheduler admissions when the previous turn has settled. */
+  beginTurn(): void {
+    this.admittedReads.clear();
+  }
+
+  /** Read stored rules again without invalidating in-flight audited intent. */
   async refresh(): Promise<void> {
     if (!this.engine) {
       await this.loadEngine();

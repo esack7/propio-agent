@@ -3466,6 +3466,7 @@ export class Agent {
         prepareTurn: (submission) => this.attachFileMentions(submission.text),
         startTurn: async () => {
           this.startLocalTurn();
+          this.toolPermissions.beginTurn();
           // Apply refreshed permissions before model requests or tool operations.
           await this.toolPermissions.refresh();
         },

@@ -448,3 +448,102 @@ it.each([false, true])(
     });
   },
 );
+
+it("expires a cancelled queued admission before a new turn reuses its ID", async () => {
+  await withReadFixture(async (permissions, args, store) => {
+    await store.update("local", (settings) => ({
+      ...settings,
+      allow: ["bash"],
+    }));
+    const controller = new AbortController();
+    let cancelledTurn = true;
+    let requested = false;
+    let active = 0;
+    let genericExecutions = 0;
+    const execute = permissions.shellExecutor(async (options) => {
+      expect(active).toBe(0);
+      active++;
+      await Promise.resolve();
+      if (options.command === "printf generic") {
+        expect(options.invocation).toBeUndefined();
+        genericExecutions++;
+      } else expect(options.invocation).toBeDefined();
+      active--;
+      return { stdout: "ok", stderr: "", exitCode: 0 };
+    });
+    const runtime = new AgentRuntime({
+      model: "fixture",
+      context: new ConversationManager(),
+      systemPrompt: "batch reads",
+      policy: {
+        maxIterations: 3,
+        useNoProgressDetector: false,
+        streamIdleTimeoutMs: 0,
+        outputTokenRecoveryLimit: 1,
+      },
+      provider: {
+        name: "fixture",
+        getCapabilities: () => ({ contextWindowTokens: 32000 }),
+        async *streamChat() {
+          if (requested) {
+            yield { type: "assistant_text", delta: "done" };
+            return;
+          }
+          requested = true;
+          const commands = cancelledTurn
+            ? ["cat a.txt"]
+            : ["cat a.txt", "printf generic", "cat a.txt"];
+          yield {
+            type: "tool_calls",
+            toolCalls: commands.map((command, index) => ({
+              id:
+                cancelledTurn || index === 1 ? "reused-call" : `read-${index}`,
+              function: { name: "bash", arguments: { ...args, command } },
+            })),
+          };
+        },
+      },
+      tools: {
+        getEnabledSchemas: () => [],
+        getToolMetadata: () => metadata,
+        canRunTogether(name, callArgs, id) {
+          const eligible = permissions.canRunTogether(name, callArgs, id);
+          if (cancelledTurn) {
+            expect(eligible).toBe(true);
+            controller.abort();
+          }
+          return eligible;
+        },
+        async executeWithStatus(_name, callArgs, context) {
+          const result = await execute({
+            command: String(callArgs.command),
+            cwd: args.cwd,
+            toolCallId: context?.toolCallId,
+            abortSignal: context?.signal,
+          });
+          expect(result.exitCode).toBe(0);
+          return { status: "success", content: JSON.stringify(result) };
+        },
+      },
+      integrations: {
+        startTurn: async () => {
+          permissions.beginTurn();
+          await permissions.refresh();
+        },
+        authorizeTool: (input) => {
+          expect(cancelledTurn).toBe(false);
+          return permissions.authorize({ ...input, metadata });
+        },
+      },
+    });
+    await expect(
+      runtime.streamChat({ text: "cancel" }, () => {}, {
+        abortSignal: controller.signal,
+      }),
+    ).rejects.toThrow();
+    cancelledTurn = false;
+    requested = false;
+    await runtime.streamChat({ text: "continue" }, () => {});
+    expect(genericExecutions).toBe(1);
+  });
+});
