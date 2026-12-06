@@ -93,7 +93,9 @@ it("preserves ordinary chat tool history across session serialization", async ()
       name: "fixture",
       type: "openrouter",
       defaultModel: "fixture",
-      models: [{ name: "fixture", key: "fixture", contextWindowTokens: 128000 }],
+      models: [
+        { name: "fixture", key: "fixture", contextWindowTokens: 128000 },
+      ],
       apiKey: "synthetic",
     });
     for (const history of [original, messages]) {

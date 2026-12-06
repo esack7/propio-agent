@@ -273,7 +273,10 @@ function seedLegacyReplay(home, route) {
       ? lines.map((line) => JSON.parse(line))
       : [JSON.parse(lines.join("\n"))];
     values.forEach(replace);
-    if (path.basename(file).startsWith("recovery-") && file.endsWith(".jsonl")) {
+    if (
+      path.basename(file).startsWith("recovery-") &&
+      file.endsWith(".jsonl")
+    ) {
       // Recovery validates each record before applying it. Keep the seeded
       // legacy payload coherent so this exercises upgrade replay, not torn-log
       // recovery that intentionally stops before the modified entry.
