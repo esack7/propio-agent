@@ -48,11 +48,15 @@ it.each([{ allow: [] }, { allow: ["bash"] }])(
         invocations.push(options);
         return { stdout: "evidence", stderr: "", exitCode: 0 };
       });
-      await Promise.all(
+      const results = await Promise.all(
         ["first", "second"].map((toolCallId) =>
           execute({ ...args, toolCallId }),
         ),
       );
+      expect(results).toEqual([
+        expect.objectContaining({ stdout: "evidence", exitCode: 0 }),
+        expect.objectContaining({ stdout: "evidence", exitCode: 0 }),
+      ]);
       expect(invocations).toHaveLength(2);
       for (const invocation of invocations) {
         // Structured audited execution must never fall back to raw shell text.
@@ -66,3 +70,265 @@ it.each([{ allow: [] }, { allow: ["bash"] }])(
     }
   },
 );
+
+const metadata = {
+  capabilities: ["process"] as ["process"],
+  readOnly: false,
+  concurrencySafe: false,
+};
+
+it.each([true, false])(
+  "keeps a sibling authorization when another call is aborted (IDs=%s)",
+  async (withIds) => {
+    await withReadFixture(async (permissions, args) => {
+      const controller = new AbortController();
+      const first = withIds ? { toolCallId: "first" } : {};
+      const second = withIds ? { toolCallId: "second" } : {};
+      await permissions.authorize({
+        name: "bash",
+        args,
+        metadata,
+        ...first,
+        signal: controller.signal,
+      });
+      await permissions.authorize({ name: "bash", args, metadata, ...second });
+      controller.abort();
+      let executions = 0;
+      const execute = permissions.shellExecutor(async (options) => {
+        expect(options.invocation).toBeDefined();
+        executions++;
+        return { stdout: "evidence", stderr: "", exitCode: 0 };
+      });
+      await expect(execute({ ...args, ...first })).rejects.toThrow();
+      expect(await execute({ ...args, ...second })).toMatchObject({
+        stdout: "evidence",
+        exitCode: 0,
+      });
+      expect(executions).toBe(1);
+    });
+  },
+);
+
+async function withReadFixture(
+  run: (
+    permissions: ToolPermissions,
+    args: { command: string; cwd: string },
+    store: InMemoryPermissionStore,
+    disable: () => void,
+  ) => Promise<void>,
+  ask: string[] = [],
+) {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "batch-binding-")),
+  );
+  try {
+    fs.writeFileSync(path.join(root, "a.txt"), "evidence");
+    const store = new InMemoryPermissionStore({
+      local: { allow: [], ask, deny: [] },
+    });
+    const options = {
+      workspaceRoot: root,
+      allowReadOnlyCommandsWithoutPrompt: true,
+      store,
+      approvalChannel: {
+        async request(request: import("../policy/index.js").ApprovalRequest) {
+          return { requestId: request.id, decision: "allow_once" as const };
+        },
+      },
+    };
+    const permissions = new ToolPermissions(options);
+    await run(permissions, { command: "cat a.txt", cwd: root }, store, () => {
+      options.allowReadOnlyCommandsWithoutPrompt = false;
+    });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+it("executes an explicit ask approved once through the audited plan", async () => {
+  await withReadFixture(
+    async (permissions, args) => {
+      expect(
+        (
+          await permissions.authorize({
+            name: "bash",
+            args,
+            metadata,
+            toolCallId: "ask",
+          })
+        ).allowed,
+      ).toBe(true);
+      let executions = 0;
+      const execute = permissions.shellExecutor(async (options) => {
+        expect(options.invocation).toBeDefined();
+        executions++;
+        return { stdout: "evidence", stderr: "", exitCode: 0 };
+      });
+      expect(await execute({ ...args, toolCallId: "ask" })).toMatchObject({
+        stdout: "evidence",
+        exitCode: 0,
+      });
+      expect(executions).toBe(1);
+    },
+    ["bash(cat:*)"],
+  );
+});
+
+it.each(["deny", "mode", "operands", "setting"])(
+  "refuses changed %s without raw shell fallback",
+  async (change) => {
+    await withReadFixture(async (permissions, args, store, disable) => {
+      await permissions.authorize({
+        name: "bash",
+        args,
+        metadata,
+        toolCallId: "changed",
+      });
+      if (change === "deny") {
+        await store.update("local", (settings) => ({
+          ...settings,
+          deny: ["bash"],
+        }));
+        await permissions.refresh();
+      } else if (change === "mode") await permissions.setPreset("read-only");
+      else if (change === "setting") disable();
+      else fs.unlinkSync(path.join(args.cwd, "a.txt"));
+      let executions = 0;
+      const execute = permissions.shellExecutor(async () => {
+        executions++;
+        return { stdout: "unsafe", stderr: "", exitCode: 0 };
+      });
+      expect(await execute({ ...args, toolCallId: "changed" })).toMatchObject({
+        exitCode: -1,
+        launchFailed: true,
+      });
+      expect(executions).toBe(0);
+    });
+  },
+);
+
+import { AgentRuntime } from "../agent-core/runtime.js";
+import { ConversationManager } from "../context/index.js";
+import type { ChatRequest, ChatToolCall } from "@propio-ai/providers";
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+it("routes provider bash calls through call eligibility with a four-read limit and exclusive barriers", async () => {
+  await withReadFixture(async (permissions, args) => {
+    const commands = [
+      "cat a.txt",
+      "cat a.txt",
+      "rg evidence a.txt",
+      "cat a.txt",
+      "cat a.txt",
+      "echo generic",
+      "cat a.txt",
+    ];
+    const calls: ChatToolCall[] = commands.map((command, index) => ({
+      id: String(index),
+      function: { name: "bash", arguments: { ...args, command } },
+    }));
+    const requests: ChatRequest[] = [];
+    const starts = commands.map(deferred);
+    const waits = commands.map(deferred);
+    const started: number[] = [];
+    const counts: number[] = [];
+    let active = 0;
+    let raw = 0;
+    const execute = permissions.shellExecutor(async (options) => {
+      const index = Number(options.toolCallId);
+      if (!options.invocation) raw++;
+      started.push(index);
+      counts.push(++active);
+      starts[index]!.resolve();
+      await waits[index]!.promise;
+      active--;
+      return {
+        stdout: `result-${index}`,
+        stderr: "",
+        exitCode: index === 2 ? 2 : 0,
+      };
+    });
+    const runtime = new AgentRuntime({
+      model: "fixture",
+      context: new ConversationManager(),
+      systemPrompt: "batch reads",
+      provider: {
+        name: "fixture",
+        getCapabilities: () => ({ contextWindowTokens: 32000 }),
+        async *streamChat(request) {
+          requests.push(request);
+          if (requests.length === 1)
+            yield { type: "tool_calls", toolCalls: calls };
+          else yield { type: "assistant_text", delta: "done" };
+        },
+      },
+      policy: {
+        maxIterations: 3,
+        useNoProgressDetector: false,
+        streamIdleTimeoutMs: 0,
+        outputTokenRecoveryLimit: 1,
+      },
+      tools: {
+        canRunTogether: (name, callArgs) =>
+          permissions.canRunTogether(name, callArgs),
+        getToolMetadata: () => metadata,
+        getEnabledSchemas: () => [
+          {
+            type: "function",
+            function: {
+              name: "bash",
+              description: "shell",
+              parameters: { type: "object" },
+            },
+          },
+        ],
+        async executeWithStatus(_name, callArgs, context) {
+          const result = await execute({
+            command: String(callArgs.command),
+            cwd: args.cwd,
+            toolCallId: context?.toolCallId,
+            abortSignal: context?.signal,
+          });
+          return { status: "success", content: JSON.stringify(result) };
+        },
+      },
+      integrations: {
+        authorizeTool: (input) => permissions.authorize({ ...input, metadata }),
+      },
+    });
+    const run = runtime.streamChat(
+      { text: "read independent evidence together" },
+      () => {},
+    );
+    await starts[3]!.promise;
+    expect(started).toEqual([0, 1, 2, 3]);
+    waits[3]!.resolve();
+    await starts[4]!.promise;
+    expect(started).toEqual([0, 1, 2, 3, 4]);
+    for (const index of [4, 2, 1, 0]) waits[index]!.resolve();
+    await starts[5]!.promise;
+    expect(active).toBe(1);
+    expect(started).toHaveLength(6);
+    waits[5]!.resolve();
+    await starts[6]!.promise;
+    expect(active).toBe(1);
+    waits[6]!.resolve();
+    await run;
+    expect(counts).toEqual([1, 2, 3, 4, 4, 1, 1]);
+    expect(raw).toBe(1); // Only the deliberately unclassified command uses the shell.
+    const results = requests[1]!.messages.flatMap(
+      (message) => message.toolResults ?? [],
+    );
+    expect(results.map((result) => result.toolCallId)).toEqual(
+      calls.map((call) => call.id),
+    );
+    expect(results[2]!.content).toContain('"exitCode":2');
+  });
+});

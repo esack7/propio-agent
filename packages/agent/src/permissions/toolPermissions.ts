@@ -250,7 +250,6 @@ export class ToolPermissions {
 
   /** Read the stored rules again; called once at the start of each turn. */
   async refresh(): Promise<void> {
-    this.approvedReads.clear();
     if (!this.engine) {
       await this.loadEngine();
       return;
@@ -382,19 +381,15 @@ export class ToolPermissions {
     if (decision.allowed && this.readApproval(input)) {
       const key = input.toolCallId ?? this.readKey(input.args);
       const plans = this.approvedReads.get(key) ?? [];
-      plans.push(
-        JSON.stringify(
+      // Keep cancelled entries until consumed so execution cannot fall back to
+      // the shell, including for legacy callers without a tool-call ID.
+      plans.push({
+        plan: JSON.stringify(
           classifyReadCommands(input.args, this.toolWorkspaceRoot),
         ),
-      );
+        signal: input.signal,
+      });
       this.approvedReads.set(key, plans);
-      input.signal?.addEventListener(
-        "abort",
-        () => {
-          this.approvedReads.delete(key);
-        },
-        { once: true },
-      );
     }
     this.lastDecision = {
       toolName: input.name,
@@ -459,7 +454,10 @@ export class ToolPermissions {
     );
   }
 
-  private readonly approvedReads = new Map<string, string[]>();
+  private readonly approvedReads = new Map<
+    string,
+    { plan: string; signal?: AbortSignal }[]
+  >();
 
   private readKey(args: Readonly<Record<string, unknown>>): string {
     return JSON.stringify([
@@ -493,7 +491,7 @@ export class ToolPermissions {
           concurrencySafe: false,
         },
       });
-      if (policy.outcome !== "allow") {
+      if (policy.outcome === "deny") {
         return {
           stdout: "",
           stderr: "Read permission changed before execution; execution refused",
@@ -506,7 +504,11 @@ export class ToolPermissions {
         { command: options.command, cwd: options.cwd },
         this.toolWorkspaceRoot,
       );
-      if (!commands || JSON.stringify(commands) !== approved) {
+      if (
+        !this.canRunTogether("bash", executionArgs) ||
+        !commands ||
+        JSON.stringify(commands) !== approved
+      ) {
         return {
           stdout: "",
           stderr:
@@ -535,7 +537,8 @@ export class ToolPermissions {
     ) {
       throw new Error("Missing audited read authorization");
     }
-    return approved;
+    approved?.signal?.throwIfAborted();
+    return approved?.plan;
   }
 
   private evaluatePolicy(
