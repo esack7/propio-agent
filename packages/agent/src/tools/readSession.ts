@@ -368,16 +368,8 @@ async function codex(file: string, id: string): Promise<Candidate | undefined> {
   try {
     for await (const raw of lines) {
       line++;
-      let item: RecordValue;
-      try {
-        if (Buffer.byteLength(raw) > MAX_LINE) throw new Error("oversize");
-        item = record(JSON.parse(raw));
-      } catch {
-        if (line === 1) throw new Error("unsupported metadata");
-        if (warnings.length < 50)
-          warnings.push(`Corrupt or oversized entry at line ${line}.`);
-        continue;
-      }
+      const item = parseCodexLine(raw, line, warnings);
+      if (!item) continue;
       const payload = record(item.payload);
       if (item.type === "session_meta") {
         if (line !== 1) throw new Error("unsupported metadata");
@@ -391,6 +383,21 @@ async function codex(file: string, id: string): Promise<Candidate | undefined> {
     stream.destroy();
   }
   return matches ? { file, messages, warnings } : undefined;
+}
+function parseCodexLine(
+  raw: string,
+  line: number,
+  warnings: string[],
+): RecordValue | undefined {
+  try {
+    if (Buffer.byteLength(raw) > MAX_LINE) throw new Error("oversize");
+    return record(JSON.parse(raw));
+  } catch {
+    if (line === 1) throw new Error("unsupported metadata");
+    if (warnings.length < 50)
+      warnings.push(`Corrupt or oversized entry at line ${line}.`);
+    return undefined;
+  }
 }
 function codexMessage(
   item: RecordValue,
