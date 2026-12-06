@@ -39,6 +39,9 @@ assert(
   "Unknown consumer-install criterion",
 );
 const root = fileURLToPath(new URL("../", import.meta.url));
+const lockedProvider = JSON.parse(
+  readFileSync(path.join(root, "package-lock.json")),
+).packages["node_modules/@propio-ai/providers"];
 const temporary = mkdtempSync(path.join(tmpdir(), "propio-integrated-"));
 const tooling = path.join(temporary, "tooling");
 const env = {
@@ -163,7 +166,7 @@ try {
         JSON.stringify({
           private: true,
           type: "module",
-          dependencies: { "@propio-ai/providers": "0.9.0" },
+          dependencies: { "@propio-ai/providers": lockedProvider.version },
         }),
       );
       npmRun(
@@ -222,13 +225,8 @@ try {
         assert.equal(installed.integrity, artifact.integrity);
       }
       const provider = installedArtifact(lock, "@propio-ai/providers");
-      const producerLock = JSON.parse(
-        readFileSync(path.join(root, "package-lock.json")),
-      );
-      assert.equal(
-        provider.integrity,
-        producerLock.packages["node_modules/@propio-ai/providers"].integrity,
-      );
+      assert.equal(provider.version, lockedProvider.version);
+      assert.equal(provider.integrity, lockedProvider.integrity);
       const publicEntries = entries(selected);
       writeFileSync(
         path.join(consumer, "entries.mjs"),
