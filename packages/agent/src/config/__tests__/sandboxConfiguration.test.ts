@@ -355,7 +355,9 @@ exec '${process.execPath}' "$@"
     await chmod(join(bin, "node"), 0o700);
     await chmod(join(bin, "docker"), 0o700);
     const { RUNTIME_CONFIG_KEYS } = await import("../runtimeValues.js");
-    const names = RUNTIME_CONFIG_KEYS.map((key) =>
+    const names = RUNTIME_CONFIG_KEYS.filter(
+      (key) => key !== "codexSessionRoots",
+    ).map((key) =>
       key === "consecutive529FallbackLimit"
         ? "PROPIO_CONSECUTIVE_529_FALLBACK_LIMIT"
         : key === "allowGlobalInstallsWithoutPrompt"

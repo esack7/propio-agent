@@ -31,6 +31,7 @@ jest.unstable_mockModule("fs/promises", () => ({
 }));
 
 jest.unstable_mockModule("child_process", () => ({
+  execSync: jest.fn(),
   execFile: jest.fn(),
   spawn: jest.fn(),
 }));
@@ -687,6 +688,7 @@ describe("Tool Implementations", () => {
         "find",
         "ls",
         "web_fetch",
+        "read_session",
         "task",
         "ask_operator",
         "task_create",
@@ -707,6 +709,7 @@ describe("Tool Implementations", () => {
         "edit",
         "bash",
         "web_fetch",
+        "read_session",
         "task",
         "ask_operator",
         "task_create",
