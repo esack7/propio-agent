@@ -543,12 +543,7 @@ export class ConversationManager {
 
     const turn = this.currentTurn();
     if (!turn) {
-      this.preTurnMessages.push(message);
-      if (this.recoveryChangeListener)
-        this.emitRecoveryChange({
-          kind: "preamble_added",
-          message: cloneMessage(message),
-        });
+      this.commitPreambleMessage(message);
       return;
     }
 
@@ -574,6 +569,16 @@ export class ConversationManager {
           completedAt: turn.completedAt,
           estimatedTokens: turn.estimatedTokens,
         },
+      });
+    }
+  }
+
+  private commitPreambleMessage(message: ChatMessage): void {
+    this.preTurnMessages.push(message);
+    if (this.recoveryChangeListener) {
+      this.emitRecoveryChange({
+        kind: "preamble_added",
+        message: cloneMessage(message),
       });
     }
   }
