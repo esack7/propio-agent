@@ -377,30 +377,9 @@ export class ToolPermissions {
   async authorize(
     input: ToolAuthorizationInput,
   ): Promise<AgentToolPolicyDecision> {
-    const admissionKey = input.toolCallId;
-    const legacyKey =
-      input.name === "bash" ? this.readKey(input.args) : undefined;
-    const admittedPlan =
-      (admissionKey && this.admittedReads.get(admissionKey)) ||
-      (legacyKey && this.admittedReads.get(legacyKey));
-    if (admissionKey) this.admittedReads.delete(admissionKey);
-    if (legacyKey) this.admittedReads.delete(legacyKey);
+    const admittedPlan = this.consumeAdmittedRead(input);
     const decision = await this.decideAndNotify(input);
-    if (decision.allowed && (admittedPlan || this.readApproval(input))) {
-      const key = input.toolCallId ?? this.readKey(input.args);
-      const plans = this.approvedReads.get(key) ?? [];
-      // Keep cancelled entries until consumed so execution cannot fall back to
-      // the shell, including for legacy callers without a tool-call ID.
-      plans.push({
-        plan:
-          admittedPlan ||
-          JSON.stringify(
-            classifyReadCommands(input.args, this.toolWorkspaceRoot),
-          ),
-        signal: input.signal,
-      });
-      this.approvedReads.set(key, plans);
-    }
+    if (decision.allowed) this.approveRead(input, admittedPlan);
     this.lastDecision = {
       toolName: input.name,
       allowed: decision.allowed,
@@ -409,6 +388,40 @@ export class ToolPermissions {
       ...(decision.reason === undefined ? {} : { reason: decision.reason }),
     };
     return decision;
+  }
+
+  private consumeAdmittedRead(
+    input: ToolAuthorizationInput,
+  ): string | undefined {
+    const admissionKey = input.toolCallId;
+    const legacyKey =
+      input.name === "bash" ? this.readKey(input.args) : undefined;
+    const admittedPlan =
+      (admissionKey && this.admittedReads.get(admissionKey)) ||
+      (legacyKey && this.admittedReads.get(legacyKey));
+    if (admissionKey) this.admittedReads.delete(admissionKey);
+    if (legacyKey) this.admittedReads.delete(legacyKey);
+    return admittedPlan || undefined;
+  }
+
+  private approveRead(
+    input: ToolAuthorizationInput,
+    admittedPlan: string | undefined,
+  ): void {
+    if (!admittedPlan && !this.readApproval(input)) return;
+    const key = input.toolCallId ?? this.readKey(input.args);
+    const plans = this.approvedReads.get(key) ?? [];
+    // Keep cancelled entries until consumed so execution cannot fall back to
+    // the shell, including for legacy callers without a tool-call ID.
+    plans.push({
+      plan:
+        admittedPlan ??
+        JSON.stringify(
+          classifyReadCommands(input.args, this.toolWorkspaceRoot),
+        ),
+      signal: input.signal,
+    });
+    this.approvedReads.set(key, plans);
   }
 
   private async decideAndNotify(
