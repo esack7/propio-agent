@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import { parseRule, getPreset } from "../policy/index.js";
 import {
   DEFAULTS,
@@ -82,6 +83,7 @@ function validateRuntimeField(
   if (
     project &&
     [
+      "codexSessionRoots",
       "mcpSchemaBudgetBytes",
       "rewind",
       "traceCaptureLevel",
@@ -91,7 +93,13 @@ function validateRuntimeField(
   )
     fail(source, field, "use user settings or explicit run controls");
   const defaultValue = DEFAULTS[key as keyof RuntimeConfig];
-  if (key === "traceCaptureLevel") {
+  if (key === "codexSessionRoots") {
+    if (
+      !Array.isArray(entry) ||
+      entry.some((root) => typeof root !== "string" || !path.isAbsolute(root))
+    )
+      fail(source, field, "expected absolute root paths");
+  } else if (key === "traceCaptureLevel") {
     if (entry !== "standard" && entry !== "full")
       fail(source, field, "must be standard or full");
   } else if (typeof defaultValue === "boolean") {
@@ -258,6 +266,7 @@ function environmentValues(
 ): Partial<RuntimeConfig> {
   const values: Record<string, unknown> = {};
   for (const key of RUNTIME_CONFIG_KEYS) {
+    if (key === "codexSessionRoots") continue;
     const name = envName(key);
     const text = environment?.[name];
     if (text === undefined) continue;

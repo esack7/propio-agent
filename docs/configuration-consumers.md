@@ -256,3 +256,41 @@ other statuses are errors. Missing executables in structured execution report
 and distinguish search matches, no matches, errors and unavailable executables.
 Empty stderr leaves the cause unknown. Generic shell chains
 report only the shell's aggregate status, not individual search outcomes.
+
+### Local session history
+
+`read_session` reads historical user messages and completed final answers as
+untrusted data. Propio lookup uses the current workspace's session store. An
+exact saved snapshot ID (filename without `.json`) selects that snapshot; an
+exact runtime `metadata.sessionId` also matches. If several saved snapshots match
+the runtime ID, the result is `ambiguous`; use the saved snapshot ID to select one.
+References identify the snapshot filename and turn, or the rollout filename and
+line. Repeated messages in different turns remain separate.
+
+Codex lookup defaults to workspace-local roots. To select an external rollout
+root, put absolute paths in **user** `~/.propio/settings.json`:
+
+```json
+{
+  "runtime": {
+    "codexSessionRoots": ["/absolute/path/to/selected/codex/rollouts"]
+  }
+}
+```
+
+This setting is rejected in project settings. There is no environment override,
+ambient home scan, or automatic selection of `~/.codex`. The model supplies
+`source: "codex"`, an exact `session_id`, and `root` selecting the workspace or
+a directory within a configured root. Roots and records must be owned by the
+current user; linked roots, ancestors and records are refused. Discovery remains
+bounded and reports incomplete discovery when its budget is exhausted.
+
+Hosts can supply `runtimeConfig.codexSessionRoots` to `Agent`, or
+`codexSessionRoots` to `createDefaultToolRegistry` / `createBuiltinToolManifest`
+(or the third argument of `createReadSessionTool`). These are trusted host inputs,
+never model arguments. Authorization of a root does not grant tool execution:
+normal read/external permission rules still apply, including explicit ask/deny.
+Foreground children do not receive `read_session`. The CLI ignores external
+Codex roots in sandbox mode; it adds no mounts or broader home access. Restart
+after changing root configuration. Pagination cursors are bound to source,
+selected root, session ID and the observed record contents.

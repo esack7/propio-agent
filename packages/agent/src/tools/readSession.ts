@@ -22,10 +22,11 @@ interface Candidate {
   messages: Message[];
 }
 
-/** No ambient home discovery: Codex roots must be inside the host workspace. */
+/** Host-selected roots grant discovery scope, never execution permission. */
 export function createReadSessionTool(
   workspaceRoot: string,
   sessionsDir?: string,
+  codexSessionRoots: readonly string[] = [],
 ): PresentedTool {
   return {
     name: "read_session",
@@ -41,7 +42,7 @@ export function createReadSessionTool(
       function: {
         name: "read_session",
         description:
-          "Read exact Propio workspace session or Codex rollout history. Codex requires a workspace-local root. Returns explicit discovery and pagination status.",
+          "Read exact Propio workspace session or Codex rollout history. Codex requires a workspace-local or host-authorized root. Returns explicit discovery and pagination status.",
         parameters: {
           type: "object",
           additionalProperties: false,
@@ -65,6 +66,7 @@ export function createReadSessionTool(
           args,
           workspaceRoot,
           sessionsDir,
+          codexSessionRoots,
         );
         const discovery = await discover(root, source, id, context?.signal);
         return renderLookup(discovery, { source, id, limit, binding, cursor });
@@ -105,6 +107,7 @@ function prepareLookup(
   args: Record<string, unknown>,
   workspaceRoot: string,
   sessionsDir?: string,
+  codexSessionRoots: readonly string[] = [],
 ) {
   const { source, id, limit } = lookupArguments(args);
   const workspace = fs.realpathSync(workspaceRoot);
@@ -114,8 +117,17 @@ function prepareLookup(
       : path.resolve(workspace, String(args.root ?? "."));
   if (source === "propio" && args.root !== undefined)
     throw new Error("invalid_arguments");
-  if (source === "codex" && !within(workspace, fs.realpathSync(root)))
-    throw new Error("inaccessible");
+  if (source === "codex") {
+    const realRoot = fs.realpathSync(root);
+    const allowed = [workspace, ...codexSessionRoots];
+    if (
+      !allowed.some((allowedRoot) => {
+        assertUnlinkedAncestors(allowedRoot);
+        return within(fs.realpathSync(allowedRoot), realRoot);
+      })
+    )
+      throw new Error("inaccessible");
+  }
   assertUnlinkedAncestors(root);
   const binding = `${source}:${root}:${id}`;
   const cursor = decodeCursor(args.cursor, binding);
@@ -261,6 +273,12 @@ async function collectCandidate(
   }
 }
 function supportedFilename(file: string, source: "codex" | "propio") {
+  if (
+    source === "propio" &&
+    (path.basename(file) === "index.json" ||
+      path.basename(file).startsWith("recovery-"))
+  )
+    return false;
   return file.endsWith(source === "codex" ? ".jsonl" : ".json");
 }
 function discoverDirectory(

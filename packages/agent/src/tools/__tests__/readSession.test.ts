@@ -1,12 +1,23 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { Agent } from "../../agent.js";
+import { testProvidersConfig } from "../../__tests__/testHelpers.js";
+import { ContextManager } from "../../application/contextManager.js";
+import { serializeSession } from "../../application/persistence.js";
+import {
+  DEFAULT_BUDGET_POLICY,
+  DEFAULT_SUMMARY_POLICY,
+} from "../../application/types.js";
+import { writeSnapshot } from "../../sessions/sessionHistory.js";
+import { loadConfigurationSnapshot } from "../../config/configurationSources.js";
+import { ToolRegistry } from "@propio-ai/tools";
 import { createReadSessionTool } from "../readSession.js";
 
 describe("exact bounded session history", () => {
   let root: string;
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "history-"));
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "history-")));
   });
   afterEach(() => {
     fs.rmSync(root, { recursive: true, force: true });
@@ -125,6 +136,153 @@ describe("exact bounded session history", () => {
         await tool.execute({ source: "propio", session_id: "propio-id" }),
       ).status,
     ).toBe("unrecognized");
+  });
+  test("host-selected external roots are scoped, unlinked and still require permission", async () => {
+    rollout();
+    const workspace = path.join(root, "workspace");
+    const allowed = path.join(root, "allowed");
+    const sibling = path.join(root, "allowed-sibling");
+    for (const directory of [workspace, allowed, sibling])
+      fs.mkdirSync(directory);
+    for (const directory of [allowed, sibling])
+      fs.copyFileSync(
+        path.join(root, "rollout.jsonl"),
+        path.join(directory, "rollout.jsonl"),
+      );
+    const tool = createReadSessionTool(workspace, undefined, [allowed]);
+    const args = { source: "codex", session_id: "wanted", root: allowed };
+    expect(JSON.parse(await tool.execute(args)).status).toBe("success");
+    expect(
+      JSON.parse(await createReadSessionTool(workspace).execute(args)).status,
+    ).toBe("inaccessible");
+    expect(
+      JSON.parse(await tool.execute({ ...args, root: sibling })).status,
+    ).toBe("inaccessible");
+    fs.symlinkSync(allowed, path.join(workspace, "linked"));
+    expect(
+      JSON.parse(await tool.execute({ ...args, root: "linked" })).status,
+    ).toBe("inaccessible");
+    const registry = new ToolRegistry({ approve: () => false });
+    registry.register(tool, true);
+    expect(
+      (await registry.executeWithStatus("read_session", args)).status,
+    ).toBe("tool_disabled");
+  });
+  test("CLI composition wires user roots but withholds external scope in sandbox and history from children", async () => {
+    rollout();
+    const workspace = path.join(root, "workspace");
+    fs.mkdirSync(workspace);
+    const userSettingsPath = path.join(root, "settings.json");
+    fs.writeFileSync(
+      userSettingsPath,
+      JSON.stringify({ runtime: { codexSessionRoots: [root] } }),
+    );
+    const configurationSnapshot = loadConfigurationSnapshot({
+      workspace,
+      home: root,
+      userSettingsPath,
+    });
+    const create = () =>
+      new Agent({
+        providersConfig: testProvidersConfig,
+        configurationSnapshot,
+        mcpConfig: {},
+      });
+    const args = { source: "codex", session_id: "wanted", root };
+    const agent = create();
+    expect(
+      JSON.parse(
+        (await agent["toolRegistry"].executeWithStatus("read_session", args))
+          .content,
+      ).status,
+    ).toBe("success");
+    expect(
+      agent["createChildTaskTools"]()
+        .getEnabledSchemas()
+        .some((schema) => schema.function.name === "read_session"),
+    ).toBe(false);
+    const previous = process.env.IS_SANDBOX;
+    try {
+      process.env.IS_SANDBOX = "true";
+      const sandbox = create();
+      expect(
+        JSON.parse(
+          (
+            await sandbox["toolRegistry"].executeWithStatus(
+              "read_session",
+              args,
+            )
+          ).content,
+        ).status,
+      ).toBe("inaccessible");
+    } finally {
+      if (previous === undefined) delete process.env.IS_SANDBOX;
+      else process.env.IS_SANDBOX = previous;
+    }
+  });
+  test("user configuration selects roots and project configuration cannot widen them", () => {
+    const userSettingsPath = path.join(root, "user.json");
+    const projectSettingsPath = path.join(root, "project.json");
+    fs.writeFileSync(
+      userSettingsPath,
+      JSON.stringify({ runtime: { codexSessionRoots: [root] } }),
+    );
+    const inputs = {
+      workspace: root,
+      home: root,
+      userSettingsPath,
+      projectSettingsPath,
+    };
+    expect(loadConfigurationSnapshot(inputs).runtime.codexSessionRoots).toEqual(
+      [root],
+    );
+    fs.writeFileSync(
+      projectSettingsPath,
+      JSON.stringify({ runtime: { codexSessionRoots: [root] } }),
+    );
+    expect(() => loadConfigurationSnapshot(inputs)).toThrow(
+      "use user settings",
+    );
+  });
+  test("real snapshot writer supports exact saved and runtime IDs with attributable repeated turns", async () => {
+    const sessions = path.join(fs.realpathSync(root), "sessions");
+    const context = new ContextManager();
+    for (let turn = 0; turn < 2; turn++) {
+      context.beginUserTurn("same");
+      context.commitAssistantResponse("completed seven slices");
+    }
+    const encoded = serializeSession(context.getConversationState(), {
+      sessionId: "runtime-id",
+      providerName: "fixture",
+      modelKey: "fixture",
+      systemPrompt: "",
+      promptBudgetPolicy: DEFAULT_BUDGET_POLICY,
+      summaryPolicy: DEFAULT_SUMMARY_POLICY,
+      contextWindowTokens: 128000,
+    });
+    const saved = writeSnapshot(sessions, encoded);
+    const tool = createReadSessionTool(root, sessions);
+    const lookup = async (id: string) =>
+      JSON.parse(await tool.execute({ source: "propio", session_id: id }));
+    const savedId = path.basename(saved.snapshotFile, ".json");
+    const result = await lookup(savedId);
+    expect(result.status).toBe("success");
+    expect(
+      result.messages.map((message: { text: string }) => message.text),
+    ).toEqual([
+      "same",
+      "completed seven slices",
+      "same",
+      "completed seven slices",
+    ]);
+    expect(result.messages[3].reference).toBe(
+      `${saved.snapshotFile}:turn:1:final`,
+    );
+    expect((await lookup("runtime-id")).messages).toEqual(result.messages);
+    expect((await lookup(savedId.slice(0, -1))).status).toBe("absent");
+    writeSnapshot(sessions, encoded);
+    expect((await lookup("runtime-id")).status).toBe("ambiguous");
+    expect((await lookup(savedId)).status).toBe("success");
   });
   test("rejects linked records and reports oversized lines without leaking text", async () => {
     fs.symlinkSync(path.join(root, "missing"), path.join(root, "linked.jsonl"));

@@ -16,6 +16,7 @@ export interface BuiltinToolDefinition {
 export interface BuiltinToolManifestOptions extends LocalToolOptions {
   readonly skillToolInvoker: SkillToolInvoker;
   readonly sessionHistoryDir?: string;
+  readonly codexSessionRoots?: readonly string[];
   readonly taskList?: SessionTaskList;
   readonly taskToolInvoker?: TaskToolInvoker;
   readonly questionChannel?: () => QuestionChannel | undefined;
@@ -30,6 +31,7 @@ export function createBuiltinToolManifest(
       tool: createReadSessionTool(
         options.workspaceRoot,
         options.sessionHistoryDir,
+        options.codexSessionRoots,
       ),
       enabledByDefault: true,
     },

@@ -694,6 +694,10 @@ export class Agent {
     });
     this.toolRegistry = createDefaultToolRegistry({
       sessionHistoryDir: options.sessionsDir,
+      codexSessionRoots:
+        process.env.IS_SANDBOX === "true"
+          ? []
+          : this.runtimeConfig.codexSessionRoots,
       taskList: this.taskList,
       taskToolInvoker: (instruction, context) => {
         if (!this.delegationRuntime || !this.activeTurn)
@@ -3354,7 +3358,12 @@ export class Agent {
       registry.register(tool, true);
     for (const schema of this.toolRegistry.getEnabledSchemas()) {
       const name = schema.function.name;
-      if (name.startsWith("task_") || name === "skill") continue;
+      if (
+        name.startsWith("task_") ||
+        name === "skill" ||
+        name === "read_session"
+      )
+        continue;
       registry.register(
         {
           name,
