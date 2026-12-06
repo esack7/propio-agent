@@ -258,12 +258,7 @@ async function discover(
         incomplete = true;
       continue;
     }
-    if (!supportedFilename(file, source)) continue;
-    if (!stat.isFile()) throw new Error("inaccessible");
-    if (bytes >= MAX_BYTES) {
-      incomplete = true;
-      break;
-    }
+    if (!isHistoryRecord(file, source, stat)) continue;
     const consumed = await collectCandidate(
       file,
       root,
@@ -274,9 +269,21 @@ async function discover(
       MAX_BYTES - bytes,
     );
     bytes += consumed;
-    if (bytes >= MAX_BYTES) incomplete = true;
+    if (bytes >= MAX_BYTES) {
+      incomplete = true;
+      break;
+    }
   }
   return { candidates, warnings, incomplete };
+}
+function isHistoryRecord(
+  file: string,
+  source: "codex" | "propio",
+  stat: fs.Stats,
+): boolean {
+  if (!supportedFilename(file, source)) return false;
+  if (!stat.isFile()) throw new Error("inaccessible");
+  return true;
 }
 async function collectCandidate(
   file: string,
@@ -321,12 +328,7 @@ function indexedSnapshots(root: string, id: string): string[] | undefined {
     const files: string[] = [];
     for (const value of entries) {
       const entry = record(value);
-      if (
-        typeof entry.snapshotFile !== "string" ||
-        path.basename(entry.snapshotFile) !== entry.snapshotFile ||
-        !entry.snapshotFile.endsWith(".json")
-      )
-        return undefined;
+      if (!validSnapshotFilename(entry.snapshotFile)) return undefined;
       if (entry.runtimeSessionId === id)
         files.push(path.join(root, entry.snapshotFile));
     }
@@ -334,6 +336,13 @@ function indexedSnapshots(root: string, id: string): string[] | undefined {
   } catch {
     return undefined;
   }
+}
+function validSnapshotFilename(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    path.basename(value) === value &&
+    value.endsWith(".json")
+  );
 }
 function supportedFilename(file: string, source: "codex" | "propio") {
   if (
