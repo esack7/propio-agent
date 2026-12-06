@@ -2698,3 +2698,10 @@ three receipts against the reviewed consumer commit, repeat them on changed
 inputs, and keep session-records in review until merge evidence and factory
 verification promote it to verified. This verifier performs deterministic local
 transport fixtures and makes no live inference requests.
+
+Agent-core migration for session usage: `AgentRuntime` now supplies `trace` identities
+and an `onTraceEvent` observer even when no trace recorder is configured. Custom
+providers must forward trace observations to retain per-request session usage.
+Requests therefore contain a function and cannot be passed directly to
+`structuredClone`; clone the serializable fields separately, excluding
+`onTraceEvent`, and retain the observer separately when forwarding requests.

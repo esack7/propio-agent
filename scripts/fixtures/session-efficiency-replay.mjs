@@ -246,12 +246,51 @@ function runReplayProcess(options) {
   assert.equal(result.status, 0, result.stderr || result.stdout);
 }
 
-export function runCliReplay(cli, compact = true, route = "meta") {
+// Seed the historical provider representation in every persisted checkpoint,
+// including recovery journals that can supersede the ordinary snapshot.
+function seedLegacyReplay(home, route) {
+  const root = path.join(home, ".propio/sessions");
+  const legacy =
+    route === "meta"
+      ? replay
+      : replay.filter((item) => item.type !== "message");
+  function replace(value) {
+    if (!value || typeof value !== "object") return;
+    if (
+      typeof value.reasoningContent === "string" &&
+      value.reasoningContent.includes("propio.responses-replay")
+    )
+      value.reasoningContent = JSON.stringify(legacy);
+    Object.values(value).forEach(replace);
+  }
+  for (const file of readdirSync(root, { recursive: true })) {
+    if (!file.endsWith(".json") && !file.endsWith(".jsonl")) continue;
+    const filename = path.join(root, file);
+    const lines = readFileSync(filename, "utf8").trim().split("\n");
+    // Ordinary snapshots are pretty printed; journals contain one JSON per line.
+    const values = file.endsWith(".jsonl")
+      ? lines.map((line) => JSON.parse(line))
+      : [JSON.parse(lines.join("\n"))];
+    values.forEach(replace);
+    writeFileSync(
+      filename,
+      values.map((value) => JSON.stringify(value)).join("\n") + "\n",
+    );
+  }
+}
+
+export function runCliReplay(
+  cli,
+  compact = true,
+  route = "meta",
+  upgrade = false,
+) {
   const root = mkdtempSync(path.join(tmpdir(), "session-replay-"));
   try {
     const { workspace, home } = prepareWorkspace(root, route);
     const requests = [];
     for (const resumed of [false, true]) {
+      if (resumed && upgrade) seedLegacyReplay(home, route);
       const capture = path.join(root, `requests-${resumed}.json`);
       runReplayProcess({ cli, workspace, home, capture, route, resumed });
       requests.push(JSON.parse(readFileSync(capture, "utf8")));
@@ -260,7 +299,7 @@ export function runCliReplay(cli, compact = true, route = "meta") {
     assert.equal(requests[1].length, 1);
     for (const request of [requests[0][1], requests[1][0]])
       checkContinuation(request, route);
-    checkSavedReplay(home, compact);
+    if (!upgrade) checkSavedReplay(home, compact);
     return {
       compact,
       modelRequests: 3,
@@ -284,6 +323,7 @@ if (
         path.resolve(process.argv[2]),
         process.argv[3] !== "legacy",
         process.argv[4] ?? "meta",
+        process.argv[5] === "upgrade",
       ),
     ),
   );
