@@ -346,6 +346,7 @@ function applyPromptProjection(
   change: Record<string, unknown>,
 ): void {
   const turn = lastTurn(snapshot, change.turnId);
+  turn.promptRuntimeEnvironment = change.runtimeEnvironment;
   turn.promptRetryLevel = change.retryLevel;
   turn.promptHistoryTurnIds = change.historyTurnIds;
   const projections = new Map(

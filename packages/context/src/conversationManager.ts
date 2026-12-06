@@ -61,6 +61,7 @@ export interface BuildPromptPlanOptions {
 export type ConversationRecoveryChange =
   | {
       kind: "prompt_projection";
+      runtimeEnvironment?: string;
       retryLevel?: number;
       historyTurnIds?: string[];
       turnId: string;
@@ -156,6 +157,7 @@ interface MutableTurnEntry {
 }
 
 interface MutableTurnRecord {
+  promptRuntimeEnvironment?: string;
   promptRetryLevel?: number;
   promptHistoryTurnIds?: string[];
   id: string;
@@ -229,6 +231,7 @@ function cloneEntry(entry: MutableTurnEntry): TurnEntry {
 function cloneTurn(turn: MutableTurnRecord): TurnRecord {
   return {
     id: turn.id,
+    promptRuntimeEnvironment: turn.promptRuntimeEnvironment,
     promptRetryLevel: turn.promptRetryLevel,
     promptHistoryTurnIds: turn.promptHistoryTurnIds
       ? [...turn.promptHistoryTurnIds]
@@ -1126,6 +1129,7 @@ export class ConversationManager {
     ) {
       this.emitRecoveryChange({
         kind: "prompt_projection",
+        runtimeEnvironment: turn.promptRuntimeEnvironment,
         retryLevel: turn.promptRetryLevel,
         historyTurnIds: turn.promptHistoryTurnIds
           ? [...turn.promptHistoryTurnIds]
@@ -1135,6 +1139,24 @@ export class ConversationManager {
       });
     }
     return plan;
+  }
+
+  /** Freeze rendered environment bytes for the active turn, including recovery. */
+  retainRuntimeEnvironment(render: () => string): string {
+    const turn = this.currentTurn();
+    if (!turn || turn.completedAt) return render();
+    if (turn.promptRuntimeEnvironment === undefined) {
+      turn.promptRuntimeEnvironment = render();
+      this.emitRecoveryChange({
+        kind: "prompt_projection",
+        turnId: turn.id,
+        runtimeEnvironment: turn.promptRuntimeEnvironment,
+        retryLevel: turn.promptRetryLevel,
+        historyTurnIds: turn.promptHistoryTurnIds,
+        projections: this.promptProjections(turn),
+      });
+    }
+    return turn.promptRuntimeEnvironment;
   }
 
   private promptProjections(turn: MutableTurnRecord | undefined) {

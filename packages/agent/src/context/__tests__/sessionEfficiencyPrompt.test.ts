@@ -367,6 +367,7 @@ it("journals the selected projection before an interrupted turn is reopened", ()
     );
     const changes: ConversationRecoveryChange[] = [];
     context.setRecoveryChangeListener((change) => changes.push(change));
+    context.retainRuntimeEnvironment(() => "original environment bytes");
     const selected = context.buildPromptPlan("System", undefined, {
       contextWindowTokens: 4000,
       retryLevel: 2,
@@ -387,6 +388,9 @@ it("journals the selected projection before an interrupted turn is reopened", ()
       restoreConversationState(
         parseSession(readRecoveryJournal(directory, metadata.sessionId)!.json),
       ),
+    );
+    expect(restored.retainRuntimeEnvironment(() => "changed environment")).toBe(
+      "original environment bytes",
     );
     const continued = restored.buildPromptPlan("System", undefined, {
       contextWindowTokens: 128000,
@@ -423,4 +427,130 @@ it("does not reintroduce omitted history after a pressure boundary", () => {
   const continued = builder.buildPlan(request);
   expect(continued.messages).toEqual(reduced.messages);
   expect(continued.retryLevel).toBe(3);
+});
+
+import { Agent } from "../../agent.js";
+import { execFileSync } from "node:child_process";
+import { resetGitCacheForTests } from "../../prompt/systemPromptContext.js";
+
+it("retains the CLI environment across workspace writes and restored sessions", async () => {
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "propio-prefix-cli-"),
+  );
+  const previousFetch = globalThis.fetch;
+  const requests: Record<string, unknown>[] = [];
+  let snapshot = "";
+  const options = {
+    cwd: directory,
+    homeDir: directory,
+    permissions: { preset: "bypass" as const },
+    providersConfig: {
+      default: "fixture",
+      providers: [
+        {
+          name: "fixture",
+          type: "openai" as const,
+          apiKey: "synthetic",
+          defaultModel: "gpt-5.4",
+          models: [
+            { name: "fixture", key: "gpt-5.4", contextWindowTokens: 128000 },
+          ],
+        },
+      ],
+    },
+  };
+  try {
+    execFileSync("git", ["init", "-b", "fixture"], { cwd: directory });
+    fs.writeFileSync(path.join(directory, "original.txt"), "original");
+    execFileSync("git", ["add", "."], { cwd: directory });
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "fixture",
+      ],
+      { cwd: directory },
+    );
+    const agent = new Agent(options);
+    globalThis.fetch = async (_url, init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      // Bypass the five-second cache after the real write has completed.
+      resetGitCacheForTests();
+      if (requests.length === 2) {
+        expect(fs.existsSync(path.join(directory, "written.txt"))).toBe(true);
+        expect(
+          execFileSync("git", ["status", "--porcelain"], {
+            cwd: directory,
+            encoding: "utf8",
+          }),
+        ).toContain("written.txt");
+      }
+      if (requests.length === 3) snapshot = agent.exportSession();
+      const call =
+        requests.length === 1
+          ? {
+              name: "write",
+              arguments: {
+                path: path.join(directory, "written.txt"),
+                content: "evidence",
+              },
+            }
+          : requests.length === 2
+            ? {
+                name: "read",
+                arguments: { path: path.join(directory, "written.txt") },
+              }
+            : undefined;
+      const events = call
+        ? [
+            {
+              type: "response.output_item.done",
+              output_index: 0,
+              item: {
+                type: "function_call",
+                id: `fc-${requests.length}`,
+                call_id: `call-${requests.length}`,
+                name: call.name,
+                arguments: JSON.stringify(call.arguments),
+                status: "completed",
+              },
+            },
+          ]
+        : [{ type: "response.output_text.delta", delta: "Finished" }];
+      return new Response(
+        [
+          ...events,
+          { type: "response.completed", response: { status: "completed" } },
+        ]
+          .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+          .join(""),
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    };
+    await agent.streamChat({ text: "Write and read evidence" }, () => {});
+    expect(requests).toHaveLength(3);
+    for (let index = 1; index < 3; index++) {
+      const previous = requests[index - 1].input as unknown[];
+      expect(
+        (requests[index].input as unknown[]).slice(0, previous.length),
+      ).toEqual(previous);
+      expect(requests[index].prompt_cache_key).toBe(
+        requests[0].prompt_cache_key,
+      );
+    }
+    const restored = new Agent(options);
+    restored.importSession(snapshot);
+    expect(restored.exportSession()).toContain("promptRuntimeEnvironment");
+    await restored.streamChat({ text: "Continue" }, () => {});
+    expect(requests[3].prompt_cache_key).toBe(requests[0].prompt_cache_key);
+  } finally {
+    globalThis.fetch = previousFetch;
+    resetGitCacheForTests();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });

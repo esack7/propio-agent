@@ -2608,14 +2608,19 @@ export class Agent {
         ),
       }),
       runtimeContextOverflowBlock: [
+        this.contextManager.retainRuntimeEnvironment(() =>
+          [
+            compiled.sections.find(
+              (section) => section.id === "runtimeEnvironment",
+            )?.content,
+            runtimeContextOverflowBlock,
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+        ),
         ...compiled.sections
-          .filter(
-            (section) =>
-              section.id === "runtimeEnvironment" ||
-              section.id === "scratchpadDirectory",
-          )
+          .filter((section) => section.id === "scratchpadDirectory")
           .map((section) => section.content),
-        runtimeContextOverflowBlock,
       ]
         .filter(Boolean)
         .join("\n\n"),

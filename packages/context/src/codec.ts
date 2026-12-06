@@ -50,6 +50,7 @@ export interface PersistedTurnEntry {
 }
 
 export interface PersistedTurnRecord {
+  readonly promptRuntimeEnvironment?: string;
   readonly promptRetryLevel?: number;
   readonly promptHistoryTurnIds?: string[];
   readonly id: string;
@@ -142,6 +143,7 @@ export function persistEntry(entry: TurnEntry): PersistedTurnEntry {
 export function persistTurn(turn: TurnRecord): PersistedTurnRecord {
   const result: Record<string, unknown> = {
     id: turn.id,
+    promptRuntimeEnvironment: turn.promptRuntimeEnvironment,
     promptRetryLevel: turn.promptRetryLevel,
     promptHistoryTurnIds: turn.promptHistoryTurnIds
       ? [...turn.promptHistoryTurnIds]
@@ -480,6 +482,11 @@ function validateTurn(turn: unknown, label: string): void {
   assertObject(turn, label);
   assertString(turn.id, `${label}.id`);
   assertString(turn.startedAt, `${label}.startedAt`);
+  if (turn.promptRuntimeEnvironment !== undefined)
+    assertString(
+      turn.promptRuntimeEnvironment,
+      `${label}.promptRuntimeEnvironment`,
+    );
   if (
     turn.promptRetryLevel !== undefined &&
     (!Number.isInteger(turn.promptRetryLevel) ||
@@ -672,6 +679,7 @@ function restoreEntry(entry: PersistedTurnEntry): TurnEntry {
 function restoreTurn(turn: PersistedTurnRecord): TurnRecord {
   return {
     id: turn.id,
+    promptRuntimeEnvironment: turn.promptRuntimeEnvironment,
     promptRetryLevel: turn.promptRetryLevel,
     promptHistoryTurnIds: turn.promptHistoryTurnIds
       ? [...turn.promptHistoryTurnIds]

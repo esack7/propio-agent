@@ -2655,3 +2655,18 @@ results and runtime trace regression coverage in ordinary and linked installs.
 CLI application source now lives in `packages/agent/src`; the root `src` symlink
 keeps existing developer commands and fixture paths working. The private root
 owns build tooling, while the CLI workspace declares its runtime dependencies.
+
+Active-turn tool evidence keeps its first selected projection across ordinary
+continuations, bounded by the artifact and rehydration caps. Context pressure or
+overflow can reduce that projection; originals remain stored. Prompt building
+updates projection fields on the supplied conversation state, so context API
+consumers must retain that state to preserve the selected view. Completed turns
+return to the existing summary policy.
+
+The CLI stores the rendered runtime environment once per turn, including git
+state and the original date/time bytes, and restores it with interrupted turns.
+Supported OpenAI and Meta API routes automatically receive an opaque session cache
+key unless caller options are supplied. This routing does not guarantee cache hits.
+Request admission counts rendered input, tool schemas and the output reserve;
+small context windows can enter overflow recovery before a provider request and
+fail locally when required content cannot fit.

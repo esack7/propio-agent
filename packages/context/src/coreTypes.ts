@@ -292,6 +292,7 @@ export type TurnEntry =
  */
 export interface TurnRecord {
   /** Highest overflow projection selected during this unfinished turn. */
+  promptRuntimeEnvironment?: string;
   promptRetryLevel?: number;
   promptHistoryTurnIds?: string[];
   readonly id: string;
