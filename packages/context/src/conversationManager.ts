@@ -1,3 +1,4 @@
+import type { AssistantRequestUsage } from "./coreTypes.js";
 import { randomUUID } from "crypto";
 import { ChatMessage, ChatToolCall, ToolResult } from "@propio-ai/providers";
 import {
@@ -150,6 +151,7 @@ interface MutableArtifact {
 }
 
 interface MutableTurnEntry {
+  requestUsage?: ReadonlyArray<AssistantRequestUsage>;
   kind: "assistant" | "tool" | "guidance";
   createdAt: string;
   estimatedTokens?: number;
@@ -215,6 +217,10 @@ function cloneInvocation(inv: MutableToolInvocation): ToolInvocationRecord {
 function cloneEntry(entry: MutableTurnEntry): TurnEntry {
   const base = {
     kind: entry.kind,
+    requestUsage:
+      entry.kind === "assistant" && entry.requestUsage
+        ? structuredClone(entry.requestUsage)
+        : undefined,
     createdAt: entry.createdAt,
     estimatedTokens: entry.estimatedTokens,
     message: cloneMessage(entry.message),
@@ -269,6 +275,10 @@ function toMutableInvocation(inv: ToolInvocationRecord): MutableToolInvocation {
 function toMutableEntry(entry: TurnEntry): MutableTurnEntry {
   const base: MutableTurnEntry = {
     kind: entry.kind,
+    requestUsage:
+      entry.kind === "assistant" && entry.requestUsage
+        ? structuredClone(entry.requestUsage)
+        : undefined,
     createdAt: entry.createdAt,
     estimatedTokens: entry.estimatedTokens,
     message: cloneMessage(entry.message),
@@ -526,7 +536,10 @@ export class ConversationManager {
   commitAssistantResponse(
     content: string,
     toolCalls?: ChatToolCall[],
-    options?: { reasoningContent?: string },
+    options?: {
+      reasoningContent?: string;
+      requestUsage?: ReadonlyArray<AssistantRequestUsage>;
+    },
   ): void {
     const message: ChatMessage = { role: "assistant", content, toolCalls };
     if (options?.reasoningContent) {
@@ -546,6 +559,9 @@ export class ConversationManager {
 
     turn.entries.push({
       kind: "assistant",
+      requestUsage: options?.requestUsage
+        ? structuredClone(options.requestUsage)
+        : undefined,
       createdAt: new Date().toISOString(),
       estimatedTokens: this.tokenEstimator.estimateMessages([message]),
       message,

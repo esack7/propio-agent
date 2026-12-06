@@ -1,3 +1,4 @@
+import type { AssistantRequestUsage } from "./coreTypes.js";
 import { mcpContentSchema, mcpOutcomeSchema } from "./protocolJson.js";
 import { Buffer } from "buffer";
 import type {
@@ -42,6 +43,7 @@ export interface PersistedChatMessage {
 }
 
 export interface PersistedTurnEntry {
+  readonly requestUsage?: ReadonlyArray<AssistantRequestUsage>;
   readonly kind: "assistant" | "tool" | "guidance";
   readonly createdAt: string;
   readonly estimatedTokens?: number;
@@ -130,6 +132,10 @@ export function persistMessage(msg: ChatMessage): PersistedChatMessage {
 export function persistEntry(entry: TurnEntry): PersistedTurnEntry {
   const result: Record<string, unknown> = {
     kind: entry.kind,
+    requestUsage:
+      entry.kind === "assistant" && entry.requestUsage
+        ? structuredClone(entry.requestUsage)
+        : undefined,
     createdAt: entry.createdAt,
     message: persistMessage(entry.message),
   };
@@ -463,6 +469,42 @@ function validateToolInvocations(
   });
 }
 
+function validateRequestUsage(value: unknown, label: string): void {
+  assertArray(value, label);
+  for (const [index, record] of (value as unknown[]).entries()) {
+    const at = `${label}[${index}]`;
+    assertObject(record, at);
+    assertString(record.requestId, `${at}.requestId`);
+    assertArray(record.observations, `${at}.observations`);
+    for (const observation of record.observations as unknown[]) {
+      assertObject(observation, at);
+      if (
+        observation.type !== "provider_usage_reported" ||
+        !["reported", "partial", "unavailable"].includes(
+          String(observation.availability),
+        )
+      ) {
+        throw new SessionParseError(`${at} has invalid usage observation`);
+      }
+      assertObject(observation.trace, `${at}.trace`);
+      if (observation.trace.requestId !== record.requestId) {
+        throw new SessionParseError(`${at} has mismatched request identity`);
+      }
+      if (observation.usage !== undefined) {
+        assertObject(observation.usage, `${at}.usage`);
+        for (const amount of Object.values(observation.usage)) {
+          if (
+            typeof amount !== "number" ||
+            !Number.isFinite(amount) ||
+            amount < 0
+          )
+            throw new SessionParseError(`${at} has invalid token count`);
+        }
+      }
+    }
+  }
+}
+
 function validateEntry(entry: unknown, label: string): void {
   assertObject(entry, label);
   assertString(entry.kind, `${label}.kind`);
@@ -474,6 +516,8 @@ function validateEntry(entry: unknown, label: string): void {
   assertString(entry.createdAt, `${label}.createdAt`);
   validateMessage(entry.message, `${label}.message`);
 
+  if (entry.requestUsage !== undefined)
+    validateRequestUsage(entry.requestUsage, `${label}.requestUsage`);
   const kind = entry.kind as string;
   const msgRole = (entry.message as Record<string, unknown>).role as string;
   const expectedRole = ENTRY_MESSAGE_ROLES[kind];
@@ -667,6 +711,10 @@ function restoreMessage(msg: PersistedChatMessage): ChatMessage {
 function restoreEntry(entry: PersistedTurnEntry): TurnEntry {
   const base = {
     kind: entry.kind,
+    requestUsage:
+      entry.kind === "assistant" && entry.requestUsage
+        ? structuredClone(entry.requestUsage)
+        : undefined,
     createdAt: entry.createdAt,
     estimatedTokens: entry.estimatedTokens,
     message: restoreMessage(entry.message),

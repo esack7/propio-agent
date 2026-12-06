@@ -1,3 +1,4 @@
+import type { AssistantRequestUsage } from "@propio-ai/context/coreTypes";
 import type {
   ChatMessage,
   ChatTool,
@@ -185,7 +186,10 @@ export interface AgentContextStore {
   commitAssistantResponse(
     content: string,
     toolCalls?: ChatToolCall[],
-    options?: { reasoningContent?: string },
+    options?: {
+      reasoningContent?: string;
+      requestUsage?: ReadonlyArray<AssistantRequestUsage>;
+    },
   ): void;
   /**
    * Upsert by toolCallId, retaining exactly one result per call. Results arrive in

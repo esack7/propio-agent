@@ -1,0 +1,172 @@
+import {
+  ConversationManager,
+  serializeContext,
+  parseContext,
+} from "@propio-ai/context";
+import { AgentRuntime } from "@propio-ai/agent-core";
+import { ToolRegistry, createExecutableTool } from "@propio-ai/tools";
+import {
+  withProviderTracing,
+  type LLMProvider,
+  type ProviderTokenUsage,
+} from "@propio-ai/providers";
+
+it("joins request observations to saved assistant entries without losing zero or partial counters", async () => {
+  const context = new ConversationManager();
+  const tools = new ToolRegistry();
+  tools.register(
+    createExecutableTool({
+      schema: {
+        type: "function",
+        function: {
+          name: "lookup",
+          description: "fixture",
+          parameters: { type: "object", properties: {} },
+        },
+      },
+      invoke: async () => ({ status: "success", content: "found" }),
+    }),
+    true,
+  );
+  const usages: ProviderTokenUsage[] = [
+    { inputTokens: 100, cacheReadInputTokens: 0, outputTokens: 20 },
+    { inputTokens: 200, cacheReadInputTokens: 120, outputTokens: 10 },
+  ];
+  let step = 0;
+  const provider: LLMProvider = {
+    name: "fixture",
+    getCapabilities: () => ({ contextWindowTokens: 128000 }),
+    async *streamChat(request) {
+      const index = step++;
+      request.onTraceEvent?.({
+        version: 1,
+        eventId: `usage-${index}`,
+        observedAt: new Date().toISOString(),
+        provider: "fixture",
+        requestedModel: "fixture",
+        trace: request.trace!,
+        type: "provider_usage_reported",
+        availability: "reported",
+        reportKind: "cumulative",
+        usage: usages[index],
+      });
+      if (index === 0)
+        yield {
+          type: "tool_calls" as const,
+          toolCalls: [
+            {
+              id: "call",
+              type: "function" as const,
+              function: { name: "lookup", arguments: {} },
+            },
+          ],
+        };
+      else yield { type: "assistant_text" as const, delta: "done" };
+    },
+  };
+  const runtime = new AgentRuntime({
+    provider: withProviderTracing(provider),
+    model: "fixture",
+    context,
+    tools,
+    systemPrompt: "fixture",
+    policy: {
+      maxIterations: 4,
+      useNoProgressDetector: false,
+      streamIdleTimeoutMs: 10000,
+      outputTokenRecoveryLimit: 2,
+    },
+  });
+  await runtime.streamChat({ text: "lookup" }, () => {});
+  const saved = parseContext(serializeContext(context.getConversationState()));
+  const entries = saved.turns
+    .flatMap((turn) => turn.entries)
+    .filter((entry) => entry.kind === "assistant");
+  const records = entries.flatMap((entry) => entry.requestUsage ?? []);
+  expect(records).toHaveLength(2);
+  expect(new Set(records.map((record) => record.requestId)).size).toBe(2);
+  const measured = records
+    .flatMap((record) => record.observations)
+    .map((event) => event.usage!);
+  expect(measured).toEqual(usages);
+  expect(measured.reduce((sum, usage) => sum + usage.inputTokens!, 0)).toBe(
+    300,
+  );
+  expect(
+    measured.reduce((sum, usage) => sum + usage.cacheReadInputTokens!, 0) / 300,
+  ).toBe(0.4);
+  const restored = new ConversationManager();
+  restored.importState(saved);
+  expect(restored.getConversationState()).toEqual(saved);
+});
+
+it("reads older sessions with absent usage and retains partial observations", () => {
+  const context = new ConversationManager();
+  context.beginUserTurn("old");
+  context.commitAssistantResponse("answer");
+  const state = parseContext(serializeContext(context.getConversationState()));
+  expect(state.turns[0]!.entries[0]).not.toHaveProperty(
+    "requestUsage",
+    expect.any(Array),
+  );
+});
+
+it("preserves partial, missing and cumulative retry observations as distinct trace observations", () => {
+  const context = new ConversationManager();
+  context.beginUserTurn("partial");
+  const trace = {
+    requestId: "request",
+    operationId: "operation",
+    purpose: "answer" as const,
+  };
+  const base = {
+    version: 1 as const,
+    type: "provider_usage_reported" as const,
+    observedAt: "2026-12-06T00:00:00Z",
+    provider: "fixture",
+    requestedModel: "fixture",
+    trace,
+  };
+  const observations = [
+    {
+      ...base,
+      eventId: "failed-attempt-usage",
+      attemptId: "attempt-1",
+      availability: "partial" as const,
+      reportKind: "cumulative" as const,
+      usage: { inputTokens: 10, outputTokens: 0 },
+    },
+    {
+      ...base,
+      eventId: "retry-usage",
+      attemptId: "attempt-2",
+      availability: "reported" as const,
+      reportKind: "cumulative" as const,
+      usage: { inputTokens: 100, cacheReadInputTokens: 0, outputTokens: 20 },
+    },
+    {
+      ...base,
+      eventId: "retry-final-usage",
+      attemptId: "attempt-2",
+      availability: "reported" as const,
+      reportKind: "cumulative" as const,
+      usage: { inputTokens: 100, cacheReadInputTokens: 0, outputTokens: 20 },
+    },
+  ];
+  context.commitAssistantResponse("answer", undefined, {
+    requestUsage: [{ requestId: "request", observations }],
+  });
+  const state = parseContext(serializeContext(context.getConversationState()));
+  const entry = state.turns[0]!.entries[0]!;
+  expect(
+    entry.kind === "assistant" && entry.requestUsage?.[0]?.observations,
+  ).toEqual(observations);
+  expect(observations[0]!.usage).not.toHaveProperty("cacheReadInputTokens");
+  // Duplicate cumulative reports keep their observation identities, so the trace
+  // aggregator can replace rather than add them within attempt-2.
+  const corrupted = serializeContext(state).replace(
+    '"requestId": "request"',
+    '"requestId": "foreign"',
+  );
+  expect(() => parseContext(corrupted)).toThrow();
+});
