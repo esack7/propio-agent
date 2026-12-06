@@ -281,7 +281,8 @@ function validSqliteHeader(database: string): boolean {
     const stat = fs.fstatSync(fd);
     if (!stat.isFile() || stat.size > 1024 * 1024) return false;
     const header = Buffer.alloc(100);
-    if (fs.readSync(fd, header, 0, header.length, 0) !== header.length) return false;
+    if (fs.readSync(fd, header, 0, header.length, 0) !== header.length)
+      return false;
     if (
       header.subarray(0, 16).toString("binary") !== "SQLite format 3\0" ||
       header[18] !== 1 ||
