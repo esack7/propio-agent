@@ -61,76 +61,13 @@ export function createReadSessionTool(
     }),
     async execute(args, context) {
       try {
-        const source = args.source;
-        const id = String(args.session_id);
-        if (
-          (source !== "codex" && source !== "propio") ||
-          !/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}$/.test(id)
-        )
-          throw new Error("invalid_arguments");
-        const limit = args.limit ?? 20;
-        if (
-          typeof limit !== "number" ||
-          !Number.isInteger(limit) ||
-          limit < 1 ||
-          limit > 50
-        )
-          throw new Error("invalid_arguments");
-        const workspace = fs.realpathSync(workspaceRoot);
-        const root =
-          source === "propio"
-            ? (sessionsDir ?? getWorkspaceSessionsDir(workspace))
-            : path.resolve(workspace, String(args.root ?? "."));
-        if (source === "propio" && args.root !== undefined)
-          throw new Error("invalid_arguments");
-        if (source === "codex" && !within(workspace, fs.realpathSync(root)))
-          throw new Error("inaccessible");
-        assertUnlinkedAncestors(root);
-        const binding = `${source}:${root}:${id}`;
-        const cursor = decodeCursor(args.cursor, binding);
+        const { source, id, limit, root, binding, cursor } = prepareLookup(
+          args,
+          workspaceRoot,
+          sessionsDir,
+        );
         const discovery = await discover(root, source, id, context?.signal);
-        if (discovery.incomplete)
-          return JSON.stringify({
-            status: "incomplete_discovery",
-            messages: [],
-            warnings: discovery.warnings,
-          });
-        if (discovery.candidates.length > 1)
-          return JSON.stringify({ status: "ambiguous", messages: [] });
-        const candidate = discovery.candidates[0];
-        if (!candidate)
-          return JSON.stringify({
-            status: discovery.warnings.length ? "unrecognized" : "absent",
-            messages: [],
-            warnings: discovery.warnings,
-          });
-        const fingerprint = createHash("sha256")
-          .update(JSON.stringify(candidate))
-          .digest("hex");
-        if (cursor && cursor.fingerprint !== fingerprint)
-          throw new Error("invalid_cursor");
-        const offset = cursor?.offset ?? 0;
-        if (offset > candidate.messages.length)
-          throw new Error("invalid_cursor");
-        const messages = candidate.messages.slice(offset, offset + limit);
-        const next = offset + messages.length;
-        return JSON.stringify({
-          status: discovery.warnings.length ? "partial" : "success",
-          source,
-          session_id: id,
-          historicalData: true,
-          messageTextLimit: 16000,
-
-          messages,
-          warnings: discovery.warnings,
-          truncated: next < candidate.messages.length,
-          next_cursor:
-            next < candidate.messages.length
-              ? Buffer.from(
-                  JSON.stringify({ binding, fingerprint, offset: next }),
-                ).toString("base64url")
-              : null,
-        });
+        return renderLookup(discovery, { source, id, limit, binding, cursor });
       } catch (error) {
         const code = record(error).code;
         return JSON.stringify({
@@ -146,6 +83,88 @@ export function createReadSessionTool(
     },
   };
 }
+function prepareLookup(
+  args: Record<string, unknown>,
+  workspaceRoot: string,
+  sessionsDir?: string,
+) {
+  const source = args.source;
+  const id = String(args.session_id);
+  if (
+    (source !== "codex" && source !== "propio") ||
+    !/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}$/.test(id)
+  )
+    throw new Error("invalid_arguments");
+  const limit = args.limit ?? 20;
+  if (
+    typeof limit !== "number" ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 50
+  )
+    throw new Error("invalid_arguments");
+  const workspace = fs.realpathSync(workspaceRoot);
+  const root =
+    source === "propio"
+      ? (sessionsDir ?? getWorkspaceSessionsDir(workspace))
+      : path.resolve(workspace, String(args.root ?? "."));
+  if (source === "propio" && args.root !== undefined)
+    throw new Error("invalid_arguments");
+  if (source === "codex" && !within(workspace, fs.realpathSync(root)))
+    throw new Error("inaccessible");
+  assertUnlinkedAncestors(root);
+  const binding = `${source}:${root}:${id}`;
+  const cursor = decodeCursor(args.cursor, binding);
+  return { source, id, limit, root, binding, cursor };
+}
+function renderLookup(
+  discovery: Awaited<ReturnType<typeof discover>>,
+  options: Omit<ReturnType<typeof prepareLookup>, "root">,
+): string {
+  const { source, id, limit, binding, cursor } = options;
+  if (discovery.incomplete)
+    return JSON.stringify({
+      status: "incomplete_discovery",
+      messages: [],
+      warnings: discovery.warnings,
+    });
+  if (discovery.candidates.length > 1)
+    return JSON.stringify({ status: "ambiguous", messages: [] });
+  const candidate = discovery.candidates[0];
+  if (!candidate)
+    return JSON.stringify({
+      status: discovery.warnings.length ? "unrecognized" : "absent",
+      messages: [],
+      warnings: discovery.warnings,
+    });
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify(candidate))
+    .digest("hex");
+  if (cursor && cursor.fingerprint !== fingerprint)
+    throw new Error("invalid_cursor");
+  const offset = cursor?.offset ?? 0;
+  if (offset > candidate.messages.length) throw new Error("invalid_cursor");
+  const messages = candidate.messages.slice(offset, offset + limit);
+  const next = offset + messages.length;
+  return JSON.stringify({
+    status: discovery.warnings.length ? "partial" : "success",
+    source,
+    session_id: id,
+    historicalData: true,
+    messageTextLimit: 16000,
+
+    messages,
+    warnings: discovery.warnings,
+    truncated: next < candidate.messages.length,
+    next_cursor:
+      next < candidate.messages.length
+        ? Buffer.from(
+            JSON.stringify({ binding, fingerprint, offset: next }),
+          ).toString("base64url")
+        : null,
+  });
+}
+
 function within(root: string, file: string): boolean {
   const relative = path.relative(root, file);
   return (
@@ -189,29 +208,10 @@ async function discover(
       break;
     }
     const file = queue.shift()!;
-    const stat = fs.lstatSync(file);
-    if (
-      stat.isSymbolicLink() ||
-      (process.getuid && stat.uid !== process.getuid())
-    )
-      throw new Error("inaccessible");
-    if (!within(fs.realpathSync(root), fs.realpathSync(file)))
-      throw new Error("inaccessible");
+    const stat = validateDiscoveredFile(root, file);
     if (stat.isDirectory()) {
       if (source === "codex" || file === root) {
-        const directory = fs.opendirSync(file);
-        try {
-          let entry;
-          while ((entry = directory.readSync())) {
-            if (queue.length + visited >= 512) {
-              incomplete = true;
-              break;
-            }
-            queue.push(path.join(file, entry.name));
-          }
-        } finally {
-          directory.closeSync();
-        }
+        if (enqueueDirectory(file, queue, visited)) incomplete = true;
       }
       continue;
     }
@@ -234,6 +234,35 @@ async function discover(
   }
   return { candidates, warnings, incomplete };
 }
+function enqueueDirectory(
+  file: string,
+  queue: string[],
+  visited: number,
+): boolean {
+  const directory = fs.opendirSync(file);
+  try {
+    let entry;
+    while ((entry = directory.readSync())) {
+      if (queue.length + visited >= 512) return true;
+      queue.push(path.join(file, entry.name));
+    }
+    return false;
+  } finally {
+    directory.closeSync();
+  }
+}
+function validateDiscoveredFile(root: string, file: string): fs.Stats {
+  const stat = fs.lstatSync(file);
+  if (
+    stat.isSymbolicLink() ||
+    (process.getuid && stat.uid !== process.getuid())
+  )
+    throw new Error("inaccessible");
+  if (!within(fs.realpathSync(root), fs.realpathSync(file)))
+    throw new Error("inaccessible");
+  return stat;
+}
+
 function textContent(value: unknown): string {
   if (typeof value === "string") return value;
   return Array.isArray(value)
@@ -264,18 +293,8 @@ async function codex(file: string, id: string): Promise<Candidate | undefined> {
         if (line !== 1) throw new Error("unsupported metadata");
         matches = payload.id === id;
       }
-      if (item.type !== "response_item" || payload.type !== "message") continue;
-      if (
-        payload.role !== "user" &&
-        !(payload.role === "assistant" && payload.phase === "final_answer")
-      )
-        continue;
-      messages.push({
-        role: payload.role,
-        text: textContent(payload.content).slice(0, 16000),
-        truncated: textContent(payload.content).length > 16000,
-        reference: `${path.basename(file)}:${line}`,
-      });
+      const message = codexMessage(item, file, line);
+      if (message) messages.push(message);
     }
   } finally {
     lines.close();
@@ -283,6 +302,28 @@ async function codex(file: string, id: string): Promise<Candidate | undefined> {
   }
   return matches ? { file, messages } : undefined;
 }
+function codexMessage(
+  item: RecordValue,
+  file: string,
+  line: number,
+): Message | undefined {
+  const payload = record(item.payload);
+  if (item.type !== "response_item" || payload.type !== "message")
+    return undefined;
+  if (
+    payload.role !== "user" &&
+    !(payload.role === "assistant" && payload.phase === "final_answer")
+  )
+    return undefined;
+  const text = textContent(payload.content);
+  return {
+    role: payload.role,
+    text: text.slice(0, 16000),
+    truncated: text.length > 16000,
+    reference: `${path.basename(file)}:${line}`,
+  };
+}
+
 function propio(file: string, id: string): Candidate | undefined {
   const snapshot = record(JSON.parse(readRecord(file)));
   if (
