@@ -10,6 +10,33 @@ import {
   roundTripState,
 } from "./testHelpers.js";
 import { buildSystemPromptContext } from "../../prompt/systemPromptContext.js";
+import {
+  createProvider,
+  OpenAiSubscriptionProvider,
+  type LLMProvider,
+} from "@propio-ai/providers";
+import { AgentRuntime } from "../../agent-core/index.js";
+import { ConversationManager } from "../index.js";
+import { ToolRegistry, createExecutableTool } from "../../tools/index.js";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { ContextManager } from "../../application/contextManager.js";
+import {
+  serializeSession,
+  parseSession,
+  restoreConversationState,
+} from "../../application/persistence.js";
+import type { ConversationRecoveryChange } from "../conversationManager.js";
+import {
+  appendRecoveryJournal,
+  readRecoveryJournal,
+  writeRecoveryJournalBase,
+} from "../../sessions/recoveryJournal.js";
+import { TEST_METADATA, toolResult } from "./testHelpers.js";
+import { Agent } from "../../agent.js";
+import { execFileSync } from "node:child_process";
+import { resetGitCacheForTests } from "../../prompt/systemPromptContext.js";
 
 function fixture(lengths: number[]) {
   const artifacts = new Map(
@@ -194,16 +221,12 @@ describe("session efficiency: retained evidence and stable prefix", () => {
 
 // Exercise routing through the public provider and runtime boundaries, with no
 // credentials, sockets, or provider-package internals.
-import {
-  createProvider,
-  OpenAiSubscriptionProvider,
-  type LLMProvider,
-} from "@propio-ai/providers";
-import { AgentRuntime } from "../../agent-core/index.js";
-import { ConversationManager } from "../index.js";
-import { ToolRegistry, createExecutableTool } from "../../tools/index.js";
 
-async function captureTransport(mode: "api" | "plan", key?: string) {
+async function captureTransport(
+  mode: "api" | "plan",
+  key?: string,
+  largePayload = false,
+) {
   const requests: Array<{ body: Record<string, unknown>; headers: Headers }> =
     [];
   const previousFetch = globalThis.fetch;
@@ -272,10 +295,23 @@ async function captureTransport(mode: "api" | "plan", key?: string) {
       }),
       true,
     );
+    const context = new ConversationManager();
+    if (largePayload) {
+      context.beginUserTurn("Earlier turn");
+      context.commitAssistantResponse("Earlier answer", undefined, {
+        reasoningContent: JSON.stringify([
+          {
+            type: "reasoning",
+            id: "reasoning-fixture",
+            encrypted_content: "opaque".repeat(200_000),
+          },
+        ]),
+      });
+    }
     const runtime = new AgentRuntime({
       provider,
       model: "gpt-5.4",
-      context: new ConversationManager(),
+      context,
       tools,
       systemPrompt: "Use the evidence",
       promptCacheKey: key,
@@ -286,7 +322,15 @@ async function captureTransport(mode: "api" | "plan", key?: string) {
         outputTokenRecoveryLimit: 1,
       },
     });
-    await runtime.streamChat({ text: "Read fixture" }, () => {});
+    await runtime.streamChat(
+      {
+        text: "Read fixture",
+        ...(largePayload
+          ? { images: ["data:image/png;base64," + "A".repeat(1_400_000)] }
+          : {}),
+      },
+      () => {},
+    );
     return requests;
   } finally {
     globalThis.fetch = previousFetch;
@@ -294,6 +338,15 @@ async function captureTransport(mode: "api" | "plan", key?: string) {
 }
 
 describe("session efficiency: transport routing", () => {
+  it("submits realistic image and opaque replay payloads without treating bytes as text tokens", async () => {
+    const requests = await captureTransport("api", undefined, true);
+    expect(requests).toHaveLength(2);
+    expect(JSON.stringify(requests[0].body)).toContain("A".repeat(1_400_000));
+    expect(JSON.stringify(requests[0].body)).toContain(
+      "opaque".repeat(200_000),
+    );
+  });
+
   it("keeps API routing opaque, scoped, and stable across continuation and restoration", async () => {
     const first = await captureTransport("api");
     expect(first).toHaveLength(2);
@@ -329,23 +382,6 @@ describe("session efficiency: transport routing", () => {
     }
   });
 });
-
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
-import { ContextManager } from "../../application/contextManager.js";
-import {
-  serializeSession,
-  parseSession,
-  restoreConversationState,
-} from "../../application/persistence.js";
-import type { ConversationRecoveryChange } from "../conversationManager.js";
-import {
-  appendRecoveryJournal,
-  readRecoveryJournal,
-  writeRecoveryJournalBase,
-} from "../../sessions/recoveryJournal.js";
-import { TEST_METADATA, toolResult } from "./testHelpers.js";
 
 it("journals the selected projection before an interrupted turn is reopened", () => {
   const directory = fs.mkdtempSync(
@@ -428,10 +464,6 @@ it("does not reintroduce omitted history after a pressure boundary", () => {
   expect(continued.messages).toEqual(reduced.messages);
   expect(continued.retryLevel).toBe(3);
 });
-
-import { Agent } from "../../agent.js";
-import { execFileSync } from "node:child_process";
-import { resetGitCacheForTests } from "../../prompt/systemPromptContext.js";
 
 it.each([false, true])(
   "retains the CLI environment across writes and refreshes changed tools (%s)",

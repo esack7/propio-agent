@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { ChatMessage, ChatToolCall, ToolResult } from "@propio-ai/providers";
 import {
   characterTokenEstimator,
+  estimatePromptTokens,
   type TokenEstimator,
 } from "./tokenEstimator.js";
 import {
@@ -1103,6 +1104,11 @@ export class ConversationManager {
    * @param extraUserInstruction - Optional extra user message appended at the end
    * @param options - Optional overrides for budget policy, context window, retry level, and rolling summary
    */
+  /** Use the planner's estimator and text view for request admission. */
+  estimatePromptTokens(messages: ReadonlyArray<Readonly<ChatMessage>>): number {
+    return estimatePromptTokens(this.tokenEstimator, messages);
+  }
+
   buildPromptPlan(
     systemPrompt: string,
     extraUserInstruction?: string,
@@ -1158,7 +1164,9 @@ export class ConversationManager {
         turnId: turn.id,
         runtimeEnvironment: turn.promptRuntimeEnvironment,
         retryLevel: turn.promptRetryLevel,
-        historyTurnIds: turn.promptHistoryTurnIds,
+        historyTurnIds: turn.promptHistoryTurnIds
+          ? [...turn.promptHistoryTurnIds]
+          : undefined,
         projections: this.promptProjections(turn),
       });
     }

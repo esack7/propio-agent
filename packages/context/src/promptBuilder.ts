@@ -1,6 +1,7 @@
 import { ChatMessage } from "@propio-ai/providers";
 import {
   characterTokenEstimator,
+  estimatePromptTokens,
   type TokenEstimator,
 } from "./tokenEstimator.js";
 import {
@@ -151,8 +152,10 @@ export class PromptBuilder {
       messages.push({ role: "user", content: request.extraUserInstruction });
     }
 
-    const estimatedPromptTokens =
-      this.tokenEstimator.estimateMessages(messages);
+    const estimatedPromptTokens = estimatePromptTokens(
+      this.tokenEstimator,
+      messages,
+    );
 
     return {
       messages,
@@ -316,7 +319,7 @@ export class PromptBuilder {
 
     let preambleTokens = 0;
     for (const msg of request.conversationState.preamble) {
-      preambleTokens += this.tokenEstimator.estimateMessages([msg]);
+      preambleTokens += estimatePromptTokens(this.tokenEstimator, [msg]);
     }
 
     const fixedOverhead =
@@ -817,7 +820,7 @@ export class PromptBuilder {
       artifactCap,
       [],
     );
-    return this.tokenEstimator.estimateMessages(messages);
+    return estimatePromptTokens(this.tokenEstimator, messages);
   }
 }
 

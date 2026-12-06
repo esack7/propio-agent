@@ -4,6 +4,10 @@ import {
   narrowChildScope,
 } from "./childBoundary.js";
 import { ConversationManager } from "@propio-ai/context";
+import {
+  characterTokenEstimator,
+  estimatePromptTokens,
+} from "@propio-ai/context/tokenEstimator";
 import type { ChildRunInput, ChildRunResult } from "./types.js";
 import { observeToolOutput } from "./toolOutput.js";
 import type { ToolExecutionContext } from "@propio-ai/tools/core";
@@ -901,7 +905,9 @@ export class AgentRuntime {
       JSON.stringify(request.tools ?? []).length / 4,
     );
     const inputTokens =
-      measureMessages(request.messages).estimatedTokens + schemaTokens;
+      (this.contextManager.estimatePromptTokens?.(request.messages) ??
+        estimatePromptTokens(characterTokenEstimator, request.messages)) +
+      schemaTokens;
     if (
       inputTokens + this.reservedPlanOutputTokens >
       this.resolveContextWindowTokens()

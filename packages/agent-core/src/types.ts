@@ -175,6 +175,7 @@ export interface AgentContextStore {
   ): void;
   getConversationState(): ConversationState;
   getSnapshot(): ChatMessage[];
+  estimatePromptTokens?(messages: ReadonlyArray<Readonly<ChatMessage>>): number;
   readonly messageCount: number;
   buildPromptPlan(
     systemPrompt: string,
