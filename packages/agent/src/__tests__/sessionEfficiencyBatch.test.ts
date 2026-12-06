@@ -385,6 +385,12 @@ it.each([false, true])(
             model: "fixture",
             context: new ConversationManager(),
             systemPrompt: "Read evidence",
+            policy: {
+              maxIterations: 3,
+              useNoProgressDetector: false,
+              streamIdleTimeoutMs: 0,
+              outputTokenRecoveryLimit: 1,
+            },
             provider: {
               name: "fixture",
               getCapabilities: () => ({ contextWindowTokens: 32000 }),
