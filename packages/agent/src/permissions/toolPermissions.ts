@@ -248,9 +248,10 @@ export class ToolPermissions {
     return { preset, mode };
   }
 
-  /** Drop unused scheduler admissions when the previous turn has settled. */
+  /** Drop unused read state when the previous turn has settled. */
   beginTurn(): void {
     this.admittedReads.clear();
+    this.approvedReads.clear();
   }
 
   /** Read stored rules again without invalidating in-flight audited intent. */
@@ -504,6 +505,7 @@ export class ToolPermissions {
   /** A failed revalidation never falls through to an automatically approved shell. */
   shellExecutor(fallback: ShellExecutor): ShellExecutor {
     return async (options) => {
+      options.abortSignal?.throwIfAborted();
       const executionArgs = {
         command: options.command,
         cwd: options.cwd,
@@ -511,7 +513,6 @@ export class ToolPermissions {
       };
       const approved = this.consumeReadAuthorization(options, executionArgs);
       if (!approved) return fallback(options);
-      options.abortSignal?.throwIfAborted();
       const policy = await this.evaluateWithoutAsking({
         name: "bash",
         args: executionArgs,

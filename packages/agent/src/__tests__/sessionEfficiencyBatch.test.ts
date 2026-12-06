@@ -547,3 +547,86 @@ it("expires a cancelled queued admission before a new turn reuses its ID", async
     expect(genericExecutions).toBe(1);
   });
 });
+
+it("expires an authorized but undispatched read before a new turn reuses its ID", async () => {
+  await withReadFixture(async (permissions, args, store) => {
+    await store.update("local", (settings) => ({
+      ...settings,
+      allow: ["bash"],
+    }));
+    permissions.beginTurn();
+    await permissions.refresh();
+    expect(permissions.canRunTogether("bash", args, "reused-call")).toBe(true);
+    expect(
+      (
+        await permissions.authorize({
+          name: "bash",
+          args,
+          metadata,
+          toolCallId: "reused-call",
+        })
+      ).allowed,
+    ).toBe(true);
+    // Execution can be skipped after authorization, for example when a tool
+    // becomes disabled. Its unused grant must not enter the following turn.
+    permissions.beginTurn();
+    await permissions.refresh();
+    const generic = { ...args, command: "printf generic" };
+    expect(permissions.canRunTogether("bash", generic, "reused-call")).toBe(
+      false,
+    );
+    expect(
+      (
+        await permissions.authorize({
+          name: "bash",
+          args: generic,
+          metadata,
+          toolCallId: "reused-call",
+        })
+      ).allowed,
+    ).toBe(true);
+    let executions = 0;
+    const result = await permissions.shellExecutor(async (options) => {
+      expect(options.invocation).toBeUndefined();
+      executions++;
+      return { stdout: "generic", stderr: "", exitCode: 0 };
+    })({ ...generic, toolCallId: "reused-call" });
+    expect(result).toMatchObject({ stdout: "generic", exitCode: 0 });
+    expect(executions).toBe(1);
+  });
+});
+
+it("refuses a late cancelled read before any generic fallback after turn cleanup", async () => {
+  await withReadFixture(async (permissions, args) => {
+    const controller = new AbortController();
+    permissions.canRunTogether("bash", args, "cancelled-call");
+    expect(
+      (
+        await permissions.authorize({
+          name: "bash",
+          args,
+          metadata,
+          toolCallId: "cancelled-call",
+          signal: controller.signal,
+        })
+      ).allowed,
+    ).toBe(true);
+    controller.abort(new Error("cancelled fixture"));
+    fs.unlinkSync(path.join(args.cwd, "a.txt"));
+    fs.symlinkSync(os.tmpdir(), path.join(args.cwd, "a.txt"));
+    permissions.beginTurn();
+    let executions = 0;
+    const execute = permissions.shellExecutor(async () => {
+      executions++;
+      return { stdout: "must not execute", stderr: "", exitCode: 0 };
+    });
+    await expect(
+      execute({
+        ...args,
+        toolCallId: "cancelled-call",
+        abortSignal: controller.signal,
+      }),
+    ).rejects.toThrow("cancelled fixture");
+    expect(executions).toBe(0);
+  });
+});
