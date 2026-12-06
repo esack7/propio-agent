@@ -138,7 +138,9 @@ function prepareLookup(
       throw new Error("inaccessible");
   }
   assertUnlinkedAncestors(root);
-  const binding = `${source}:${root}:${id}`;
+  const binding = createHash("sha256")
+    .update(JSON.stringify([source, root, id]))
+    .digest("hex");
   const cursor = decodeCursor(args.cursor, binding);
   return {
     source: source as "codex" | "propio",
@@ -252,6 +254,16 @@ async function discover(
       break;
     }
     const file = queue.shift()!;
+    // Unrelated links and foreign-owned entries are outside discovery scope.
+    // History-shaped records still fail closed in validateDiscoveredFile.
+    const entryStat = fs.lstatSync(file);
+    if (
+      file !== root &&
+      !supportedFilename(file, source) &&
+      (entryStat.isSymbolicLink() ||
+        (process.getuid && entryStat.uid !== process.getuid()))
+    )
+      continue;
     const stat = validateDiscoveredFile(root, file);
     if (stat.isDirectory()) {
       if (discoverDirectory(source, file, root, queue, visited))
@@ -379,6 +391,7 @@ function enqueueDirectory(
   try {
     let entry;
     while ((entry = directory.readSync())) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
       if (queue.length + visited >= 512) return true;
       queue.push(path.join(file, entry.name));
     }
@@ -431,6 +444,8 @@ async function codex(
       line++;
       const item = parseCodexLine(raw, line, warnings);
       if (!item) continue;
+      if (line === 1 && item.type !== "session_meta")
+        throw new Error("unsupported metadata");
       const payload = record(item.payload);
       if (item.type === "session_meta") {
         if (line !== 1) throw new Error("unsupported metadata");

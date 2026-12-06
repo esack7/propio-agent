@@ -58,6 +58,29 @@ describe("exact bounded session history", () => {
       }),
     );
   }
+  test("unrelated workspace links do not block a readable rollout", async () => {
+    rollout();
+    fs.mkdirSync(path.join(root, "packages"));
+    fs.symlinkSync(path.join(root, "packages"), path.join(root, "src"));
+    fs.symlinkSync(
+      path.join(root, "missing.txt"),
+      path.join(root, "notes.txt"),
+    );
+    const result = await read();
+    expect(result.status).toBe("success");
+    expect(result.messages).toHaveLength(3);
+  });
+
+  test("dependency and git directories do not exhaust workspace discovery", async () => {
+    rollout();
+    for (const directory of ["node_modules", ".git"]) {
+      const folder = path.join(root, directory);
+      fs.mkdirSync(folder);
+      for (let index = 0; index < 513; index++)
+        fs.writeFileSync(path.join(folder, String(index)), "");
+    }
+    expect((await read()).status).toBe("success");
+  });
   test("preserves identical turns, selects finals and skips event mirrors across pages", async () => {
     rollout();
     const first = await read({ limit: 1 });
