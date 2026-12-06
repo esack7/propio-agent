@@ -207,7 +207,21 @@ function checkContinuation(request, route) {
     );
 }
 
-function runReplayProcess({ cli, workspace, home, capture, route, resumed }) {
+function replayProcessEnvironment({ home, capture, route, resumed }) {
+  return {
+    HOME: home,
+    USERPROFILE: home,
+    PATH: path.dirname(process.execPath),
+    TMPDIR: home,
+    NO_COLOR: "1",
+    PROPIO_REPLAY_TRANSPORT: capture,
+    PROPIO_REPLAY_ROUTE: route,
+    ...(resumed ? { PROPIO_REPLAY_RESUMED: "1" } : {}),
+  };
+}
+
+function runReplayProcess(options) {
+  const { cli, workspace, resumed } = options;
   const result = spawnSync(
     process.execPath,
     [
@@ -225,16 +239,7 @@ function runReplayProcess({ cli, workspace, home, capture, route, resumed }) {
       input: resumed ? "Continue." : "Read both files.",
       encoding: "utf8",
       timeout: 60000,
-      env: {
-        HOME: home,
-        USERPROFILE: home,
-        PATH: path.dirname(process.execPath),
-        TMPDIR: home,
-        NO_COLOR: "1",
-        PROPIO_REPLAY_TRANSPORT: capture,
-        PROPIO_REPLAY_ROUTE: route,
-        ...(resumed ? { PROPIO_REPLAY_RESUMED: "1" } : {}),
-      },
+      env: replayProcessEnvironment(options),
     },
   );
   assert.equal(result.status, 0, result.stderr || result.stdout);
