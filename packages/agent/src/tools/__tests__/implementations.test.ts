@@ -31,6 +31,7 @@ jest.unstable_mockModule("fs/promises", () => ({
 }));
 
 jest.unstable_mockModule("child_process", () => ({
+  execSync: jest.fn(),
   execFile: jest.fn(),
   spawn: jest.fn(),
 }));
