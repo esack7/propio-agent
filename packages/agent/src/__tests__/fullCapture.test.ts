@@ -518,7 +518,7 @@ describe("private full trace capture", () => {
       const journalPath = path.join(root, "run.jsonl");
       const provider: LLMProvider = {
         name: "fixture",
-        getCapabilities: () => ({ contextWindowTokens: 1000 }),
+        getCapabilities: () => ({ contextWindowTokens: 128000 }),
         async *streamChat(request) {
           expect(request.captureRequestPayload).toBe(true);
           const trace = request.trace!;

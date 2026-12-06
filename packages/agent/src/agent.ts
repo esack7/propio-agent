@@ -3081,7 +3081,7 @@ export class Agent {
         provider: this.provider.name,
         model: this.model,
         iteration,
-        contextWindowTokens,
+        contextWindowTokens: this.resolveContextWindowTokens(),
         availableInputBudget: contextWindowTokens - plan.reservedOutputTokens,
         plan,
       };
