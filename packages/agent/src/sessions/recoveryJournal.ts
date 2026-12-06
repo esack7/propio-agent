@@ -341,6 +341,30 @@ function addAssistantEntry(
     turn.estimatedTokens = update.estimatedTokens;
 }
 
+function applyPromptProjection(
+  snapshot: Record<string, unknown>,
+  change: Record<string, unknown>,
+): void {
+  const turn = lastTurn(snapshot, change.turnId);
+  turn.promptRetryLevel = change.retryLevel;
+  turn.promptHistoryTurnIds = change.historyTurnIds;
+  const projections = new Map(
+    asArray(change.projections).map((value) => {
+      const projection = asObject(value);
+      return [projection.toolCallId, projection];
+    }),
+  );
+  for (const entry of asArray(turn.entries)) {
+    const invocations = asObject(entry).toolInvocations;
+    if (!invocations) continue;
+    for (const value of asArray(invocations)) {
+      const invocation = asObject(value);
+      const projection = projections.get(invocation.toolCallId);
+      if (projection) Object.assign(invocation, projection);
+    }
+  }
+}
+
 function applyTurnChange(
   snapshot: Record<string, unknown>,
   change: Record<string, unknown>,
@@ -362,24 +386,7 @@ function applyTurnChange(
       addGuidanceEntry(snapshot, change);
       return true;
     case "prompt_projection": {
-      const turn = lastTurn(snapshot, change.turnId);
-      turn.promptRetryLevel = change.retryLevel;
-      turn.promptHistoryTurnIds = change.historyTurnIds;
-      const projections = new Map(
-        asArray(change.projections).map((value) => {
-          const projection = asObject(value);
-          return [projection.toolCallId, projection];
-        }),
-      );
-      for (const entry of asArray(turn.entries)) {
-        const invocations = asObject(entry).toolInvocations;
-        if (!invocations) continue;
-        for (const value of asArray(invocations)) {
-          const invocation = asObject(value);
-          const projection = projections.get(invocation.toolCallId);
-          if (projection) Object.assign(invocation, projection);
-        }
-      }
+      applyPromptProjection(snapshot, change);
       return true;
     }
     case "tool_results_added":

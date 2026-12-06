@@ -3052,11 +3052,11 @@ export class Agent {
     iteration?: number,
     allowedTools?: ReadonlySet<string>,
   ): PromptPlan {
-    const schemaTokens = Math.ceil(
-      JSON.stringify(this.getMergedToolSchemas(allowedTools)).length / 4,
-    );
     const contextWindowTokens =
-      this.resolveContextWindowTokens() - schemaTokens;
+      this.resolveContextWindowTokens() -
+      Math.ceil(
+        JSON.stringify(this.getMergedToolSchemas(allowedTools)).length / 4,
+      );
     const policy: PromptBudgetPolicy = {
       ...DEFAULT_BUDGET_POLICY,
       maxRecentTurns: this.runtimeConfig.maxRecentTurns,

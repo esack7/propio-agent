@@ -124,22 +124,9 @@ interface NormalizedBuildPromptPlanOptions {
 // API returns deep-cloned readonly data; internally we mutate freely.
 // ---------------------------------------------------------------------------
 
-interface MutableToolInvocation {
-  toolCallId: string;
-  toolName: string;
-  status: "success" | "error";
-  resultSummary: string;
-  /** Selected active-turn projection cap; zero retains only the stored summary. */
-  promptInlineCap?: number;
-  promptReduction?: {
-    reason: "context_pressure" | "overflow_retry";
-    boundary: number;
-  };
-  artifactId: string;
-  mediaType: string;
-  contentSizeChars: number;
-  estimatedTokens?: number;
-}
+type MutableToolInvocation = {
+  -readonly [Key in keyof ToolInvocationRecord]: ToolInvocationRecord[Key];
+};
 
 interface MutableArtifact {
   mcp?: ArtifactRecord["mcp"];
@@ -297,16 +284,10 @@ function toMutableEntry(entry: TurnEntry): MutableTurnEntry {
 
 function toMutableTurnRecord(turn: TurnRecord): MutableTurnRecord {
   return {
-    id: turn.id,
-    promptRetryLevel: turn.promptRetryLevel,
+    ...turn,
     promptHistoryTurnIds: turn.promptHistoryTurnIds
       ? [...turn.promptHistoryTurnIds]
       : undefined,
-    startedAt: turn.startedAt,
-    completedAt: turn.completedAt,
-    importance: turn.importance,
-    summary: turn.summary,
-    estimatedTokens: turn.estimatedTokens,
     userMessage: cloneMessage(turn.userMessage),
     entries: turn.entries.map(toMutableEntry),
   };
