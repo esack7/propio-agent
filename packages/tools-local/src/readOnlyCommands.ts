@@ -40,6 +40,12 @@ function inside(candidate: string, root: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+function inspectedSize(stat: fs.Stats): number {
+  if (stat.isFile()) return stat.size;
+  if (stat.isDirectory()) return 0;
+  throw new Error("Special file");
+}
+
 /** Bounded preflight covers every file the controlled invocation may inspect. */
 function inspectPaths(
   operands: string[],
@@ -57,12 +63,10 @@ function inspectPaths(
     if (!inside(actual, root) || fs.lstatSync(candidate).isSymbolicLink())
       throw new Error("Read outside root or symlink");
     const stat = fs.statSync(actual);
-    if (!stat.isFile() && !stat.isDirectory()) throw new Error("Special file");
+    bytes += inspectedSize(stat);
+    if (bytes > 1024 * 1024) throw new Error("Read byte limit");
     found.push(actual);
-    if (stat.isFile()) {
-      bytes += stat.size;
-      if (bytes > 1024 * 1024) throw new Error("Read byte limit");
-    } else if (descend) {
+    if (stat.isDirectory() && descend) {
       for (const child of fs.readdirSync(actual))
         visit(path.join(actual, child), recursive);
     }
@@ -85,6 +89,28 @@ function executable(name: string): string {
   return `/usr/bin/${name}`;
 }
 
+function safeGitRepository(root: string): boolean {
+  const gitDir = path.join(root, ".git");
+  if (!fs.lstatSync(gitDir).isDirectory()) return false;
+  for (const special of [
+    "commondir",
+    "objects/info/alternates",
+    "objects/info/http-alternates",
+    "info/grafts",
+  ]) {
+    if (fs.existsSync(path.join(gitDir, special))) return false;
+  }
+  const config = fs.readFileSync(path.join(gitDir, "config"), "utf8");
+  // Fail closed on configurations capable of loading other config or helpers.
+  if (
+    /include|fsmonitor|hooksPath|filter|diff|pager|sshCommand|worktree|bare\s*=\s*true/i.test(
+      config,
+    )
+  )
+    return false;
+  return true;
+}
+
 function gitArgs(
   args: string[],
   cwd: string,
@@ -102,24 +128,7 @@ function gitArgs(
       )
   )
     return;
-  const gitDir = path.join(root, ".git");
-  if (!fs.lstatSync(gitDir).isDirectory()) return;
-  for (const special of [
-    "commondir",
-    "objects/info/alternates",
-    "objects/info/http-alternates",
-    "info/grafts",
-  ]) {
-    if (fs.existsSync(path.join(gitDir, special))) return;
-  }
-  const config = fs.readFileSync(path.join(gitDir, "config"), "utf8");
-  // Fail closed on configurations capable of loading other config or helpers.
-  if (
-    /include|fsmonitor|hooksPath|filter|diff|pager|sshCommand|worktree|bare\s*=\s*true/i.test(
-      config,
-    )
-  )
-    return;
+  if (!safeGitRepository(root)) return;
   return [
     "--no-pager",
     "-c",
@@ -174,11 +183,7 @@ function fileInvocation(
   return { executable: executable(name), argv, paths };
 }
 
-function searchInvocation(
-  args: string[],
-  cwd: string,
-  root: string,
-): Invocation | undefined {
+function searchFlags(args: string[]): string[] | undefined {
   const flags: string[] = [];
   while (args[0]?.startsWith("-") && args[0] !== "--") {
     const flag = args.shift()!;
@@ -198,6 +203,16 @@ function searchInvocation(
     flags.push(flag);
   }
   if (args[0] === "--") args.shift();
+  return flags;
+}
+
+function searchInvocation(
+  args: string[],
+  cwd: string,
+  root: string,
+): Invocation | undefined {
+  const flags = searchFlags(args);
+  if (!flags) return;
   const pattern = args.shift();
   if (pattern === undefined || pattern.length > 1000) return;
   if (args.some((arg) => arg.startsWith("-"))) return;

@@ -54,8 +54,9 @@ export interface ToolPermissionsOptions {
   readonly mode?: PermissionMode;
   /** Answers approval requests. Without one, every `ask` is denied. */
   readonly approvalChannel?: ApprovalChannel;
-  /** Deprecated `PROPIO_ALLOW_GLOBAL_INSTALLS=1`: classified installs run unasked. */
+  /** Opt in to audited workspace read commands without prompting. */
   readonly allowReadOnlyCommandsWithoutPrompt?: boolean;
+  /** Deprecated `PROPIO_ALLOW_GLOBAL_INSTALLS=1`: classified installs run unasked. */
   readonly allowGlobalInstallsWithoutPrompt?: boolean;
   /** Called when applied permissions load, reload, or are explicitly edited. */
   readonly onChange?: () => void;
@@ -524,32 +525,38 @@ export class ToolPermissions {
         ...this.policyRequest(input),
         target: { kind: "command", command: command.command },
       });
-      for (const operand of command.paths) {
-        const family = command.command.match(/^\w+/)?.[0];
-        const toolName =
-          family === "rg"
-            ? "grep"
-            : family === "ls" || family === "find"
-              ? family
-              : "read";
-        for (const name of new Set(["read", toolName])) {
-          requests.push({
-            toolName: name,
-            args: {},
-            metadata: {
-              capabilities: ["read"],
-              readOnly: true,
-              concurrencySafe: true,
-            },
-            target: {
-              kind: "path",
-              path: this.translatePath?.(operand) ?? operand,
-            },
-          });
-        }
-      }
+      requests.push(...this.readPathRequests(command.command, command.paths));
     }
     return this.firstReadConstraint(engine, requests);
+  }
+
+  private readPathRequests(command: string, paths: string[]): PolicyRequest[] {
+    const requests: PolicyRequest[] = [];
+    for (const operand of paths) {
+      const family = command.match(/^\w+/)?.[0];
+      const toolName =
+        family === "rg"
+          ? "grep"
+          : family === "ls" || family === "find"
+            ? family
+            : "read";
+      for (const name of new Set(["read", toolName])) {
+        requests.push({
+          toolName: name,
+          args: {},
+          metadata: {
+            capabilities: ["read"],
+            readOnly: true,
+            concurrencySafe: true,
+          },
+          target: {
+            kind: "path",
+            path: this.translatePath?.(operand) ?? operand,
+          },
+        });
+      }
+    }
+    return requests;
   }
 
   private firstReadConstraint(
