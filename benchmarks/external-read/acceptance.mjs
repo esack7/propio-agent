@@ -60,6 +60,9 @@ const refused = (step) => ({
 });
 
 async function run(label, steps, answers, cwd = workspace) {
+  const previousRuns = new Set(
+    (await journalEvents(home)).map((event) => event.identity.runId),
+  );
   const capture = join(root, `${label}.requests.json`);
   const transcript = join(root, `${label}.terminal.txt`);
   const scenario = join(root, `${label}.json`);
@@ -118,8 +121,9 @@ async function run(label, steps, answers, cwd = workspace) {
   const runId = events
     .filter(
       (event) =>
-        event.type === "tool_execution_completed" ||
-        event.type === "tool_execution_failed",
+        !previousRuns.has(event.identity.runId) &&
+        (event.type === "tool_execution_completed" ||
+          event.type === "tool_execution_failed"),
     )
     .at(-1)?.identity.runId;
   const terminals = events.filter(
@@ -160,7 +164,14 @@ async function run(label, steps, answers, cwd = workspace) {
 }
 
 try {
-  for (const path of [home, workspace, other, external, join(home, ".propio")])
+  for (const path of [
+    home,
+    workspace,
+    other,
+    external,
+    join(home, ".propio"),
+    join(home, ".propio/sessions"),
+  ])
     await mkdir(path);
   await writeFile(
     join(home, ".propio/providers.json"),
