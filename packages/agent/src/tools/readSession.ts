@@ -151,19 +151,13 @@ function prepareLookup(
     source === "propio"
       ? (sessionsDir ?? getWorkspaceSessionsDir(workspace))
       : codexHistoryRoot(workspace, args.root);
-  if (source === "propio" && args.root !== undefined)
-    throw new Error("invalid_arguments");
-  if (
-    source !== "codex" &&
-    (isScanCursor(args.cursor) || isDiscoveryCursor(args.cursor))
-  )
-    throw new Error("invalid_cursor");
+  validateLookupSource(source, args);
   assertUnlinkedAncestors(root);
   const binding = createHash("sha256")
     .update(JSON.stringify([source, root, id]))
     .digest("hex");
   const cursor =
-    isScanCursor(args.cursor) || isDiscoveryCursor(args.cursor)
+    isCodexCursor(args.cursor)
       ? undefined
       : decodeCursor(args.cursor, binding);
   return {
@@ -174,6 +168,18 @@ function prepareLookup(
     binding,
     cursor,
   };
+}
+function isCodexCursor(cursor: unknown): boolean {
+  return isScanCursor(cursor) || isDiscoveryCursor(cursor);
+}
+function validateLookupSource(
+  source: string,
+  args: Record<string, unknown>,
+): void {
+  if (source === "propio" && args.root !== undefined)
+    throw new Error("invalid_arguments");
+  if (source !== "codex" && isCodexCursor(args.cursor))
+    throw new Error("invalid_cursor");
 }
 function discoveryFailure(discovery: Awaited<ReturnType<typeof discover>>) {
   if (discovery.incomplete)

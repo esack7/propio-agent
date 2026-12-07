@@ -226,20 +226,23 @@ async function probeCandidate(
       }
     }
   } catch (error) {
-    if (
-      error instanceof Error &&
-      (error.message === "inaccessible" ||
-        error.message === "incomplete_discovery" ||
-        ["EACCES", "EPERM", "ENOENT", "ELOOP"].includes(
-          String((error as NodeJS.ErrnoException).code),
-        ))
-    ) {
+    if (isUnavailableMetadata(error)) {
       warn(state, "Skipped inaccessible metadata");
       return;
     }
     if (state.warnings.length < 10)
       state.warnings.push(`Unsupported metadata: ${name.slice(0, 100)}`);
   }
+}
+
+function isUnavailableMetadata(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    ["inaccessible", "incomplete_discovery"].includes(error.message) ||
+    ["EACCES", "EPERM", "ENOENT", "ELOOP"].includes(
+      String((error as NodeJS.ErrnoException).code),
+    )
+  );
 }
 
 function warn(state: State, message: string) {
