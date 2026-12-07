@@ -154,7 +154,9 @@ async function visitEntry(state: State, options: DiscoveryOptions) {
   if ([".git", "node_modules"].includes(entry.name)) return;
   const file = path.join(frame.file, entry.name);
   if (entry.isSymbolicLink()) {
-    throw new Error("Symbolic links are inaccessible history entries");
+    if (entry.name.endsWith(".jsonl"))
+      throw new Error("Symbolic links are inaccessible history entries");
+    return;
   }
   let stat: fs.Stats;
   try {
