@@ -49,8 +49,38 @@ type DiscoveryOptions = {
 };
 
 export async function discoverCodex(options: DiscoveryOptions) {
-  const { root, binding, validate, matches, signal } = options;
+  const { root } = options;
   expireStates();
+  const state = await startDiscovery(options);
+  if (!("stack" in state)) return state;
+  const warnings = state.warnings;
+  try {
+    await revalidate(state, options);
+    await scanEntries(state, options);
+    if (!state.stack.length && state.phase === "hints") {
+      state.phase = "legacy";
+      state.stack.push({
+        file: root,
+        directory: fs.opendirSync(root),
+        version: version(root),
+      });
+    }
+    const incomplete = state.stack.length > 0 || state.skipped;
+    const next_cursor = state.stack.length ? retainState(state) : null;
+    return {
+      candidates: [...state.candidates],
+      warnings,
+      incomplete,
+      next_cursor,
+    };
+  } catch (error) {
+    close(state);
+    throw error;
+  }
+}
+
+async function startDiscovery(options: DiscoveryOptions) {
+  const { root, binding, validate, matches } = options;
   let state: State;
   if (options.cursor !== undefined) {
     const found = states.get(String(options.cursor));
@@ -82,40 +112,21 @@ export async function discoverCodex(options: DiscoveryOptions) {
       version: version(root),
     });
   }
-  const warnings = state.warnings;
+  return state;
+}
+
+async function scanEntries(state: State, options: DiscoveryOptions) {
   const deadline = Date.now() + 3000;
   let visited = 0;
-  try {
-    await revalidate(state, options);
-    while (
-      state.stack.length &&
-      visited < 512 &&
-      (options.bytesRead?.() ?? 0) < 8 * 1024 * 1024 - 256 * 1024 &&
-      Date.now() < deadline
-    ) {
-      signal?.throwIfAborted();
-      await visitEntry(state, options);
-      visited++;
-    }
-    if (!state.stack.length && state.phase === "hints") {
-      state.phase = "legacy";
-      state.stack.push({
-        file: root,
-        directory: fs.opendirSync(root),
-        version: version(root),
-      });
-    }
-    const incomplete = state.stack.length > 0 || state.skipped;
-    const next_cursor = state.stack.length ? retainState(state) : null;
-    return {
-      candidates: [...state.candidates],
-      warnings,
-      incomplete,
-      next_cursor,
-    };
-  } catch (error) {
-    close(state);
-    throw error;
+  while (
+    state.stack.length &&
+    visited < 512 &&
+    (options.bytesRead?.() ?? 0) < 8 * 1024 * 1024 - 256 * 1024 &&
+    Date.now() < deadline
+  ) {
+    options.signal?.throwIfAborted();
+    await visitEntry(state, options);
+    visited++;
   }
 }
 
@@ -153,15 +164,7 @@ async function visitEntry(state: State, options: DiscoveryOptions) {
     return;
   }
   if (stat.isDirectory()) {
-    if (state.stack.length >= 32) {
-      warn(state, "Skipped depth limit");
-      return;
-    }
-    state.stack.push({
-      file,
-      directory: fs.opendirSync(file),
-      version: version(file),
-    });
+    descend(state, file);
   } else if (entry.name.endsWith(".jsonl") && stat.isFile()) {
     const hint =
       entry.name === `${options.id}.jsonl` ||
@@ -169,6 +172,18 @@ async function visitEntry(state: State, options: DiscoveryOptions) {
     if ((state.phase === "hints") === hint)
       await probeCandidate(state, options, file, entry.name);
   }
+}
+
+function descend(state: State, file: string) {
+  if (state.stack.length >= 32) {
+    warn(state, "Skipped depth limit");
+    return;
+  }
+  state.stack.push({
+    file,
+    directory: fs.opendirSync(file),
+    version: version(file),
+  });
 }
 
 async function probeCandidate(
