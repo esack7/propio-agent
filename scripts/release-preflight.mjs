@@ -18,13 +18,26 @@ export function ownsPackage(owners, owner) {
       (typeof value === "string" ? value.split(/\s/)[0] : value.name) === owner,
   );
 }
-export function stableVersion(version) {
+function stableVersion(version) {
   assert(
     typeof version === "string" &&
       /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?![\s\S])/.test(version),
     `Invalid stable version: ${version}`,
   );
   return version.split(".").map(BigInt);
+}
+function assertSiblingVersions(manifest, names, version) {
+  for (const section of [
+    "dependencies",
+    "devDependencies",
+    "optionalDependencies",
+    "peerDependencies",
+  ]) {
+    for (const [name, declared] of Object.entries(manifest[section] ?? {})) {
+      if (names.has(name))
+        assert.equal(declared, version, "Sibling dependency must be exact");
+    }
+  }
 }
 export function coordinatedVersion(manifests) {
   assert(manifests.length > 0, "Empty release candidate");
@@ -34,17 +47,7 @@ export function coordinatedVersion(manifests) {
   assert.equal(names.size, manifests.length, "Duplicate release package");
   for (const manifest of manifests) {
     assert.equal(manifest.version, version, "Coordinated version skew");
-    for (const section of [
-      "dependencies",
-      "devDependencies",
-      "optionalDependencies",
-      "peerDependencies",
-    ]) {
-      for (const [name, declared] of Object.entries(manifest[section] ?? {})) {
-        if (names.has(name))
-          assert.equal(declared, version, "Sibling dependency must be exact");
-      }
-    }
+    assertSiblingVersions(manifest, names, version);
   }
   return version;
 }
