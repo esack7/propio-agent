@@ -200,17 +200,22 @@ function hasSessionOutput(provider, outputs) {
   return outputs.some((message) => String(message.content).includes("#158"));
 }
 
+function isSuccessfulSessionRead(event, expectedTool) {
+  if (event.type !== "tool_execution_completed") return false;
+  return (
+    event.payload.toolName === expectedTool &&
+    event.payload.status === "success"
+  );
+}
+
 function sessionEvidence(task, provider, events) {
   const calls = provider?.received ?? [];
   const outputs = calls
     .flatMap((request) => request.messages ?? [])
     .filter((message) => message.role === "tool");
   const expectedTool = task.endsWith("tool") ? "read_session" : "read";
-  const successfulRead = events.some(
-    (event) =>
-      event.type === "tool_execution_completed" &&
-      event.payload.toolName === expectedTool &&
-      event.payload.status === "success",
+  const successfulRead = events.some((event) =>
+    isSuccessfulSessionRead(event, expectedTool),
   );
   const evidence = successfulRead && hasSessionOutput(provider, outputs);
   return { calls, outputs, evidence };
