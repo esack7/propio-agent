@@ -2762,7 +2762,8 @@ page has no messages. Incomplete records carry at most 256 KiB of raw UTF-8 byte
 oversized records are skipped through their newline without buffering the body.
 Codex pages report `partial` until EOF is observed, including small files stopped
 at the message limit; this replaces the earlier pre-scanned page's `success` status.
-Both statuses remain successful tool outcomes. Propio pagination is unchanged.
+Both statuses remain successful tool outcomes. Propio retains its existing cursor
+format and uses the same bounded message projection.
 Warnings describe records encountered on that page. Discovery probes only bounded
 metadata; directory discovery retains its separate entry ceiling. Initial lookup
 may spend up to three seconds in discovery plus three seconds scanning. Cancellation
@@ -2788,7 +2789,11 @@ Ambiguous results retain up to 32 validated paths. Unsafe entries are skipped wi
 bounded warnings and leave discovery incomplete, even after traversal ends.
 
 Discovery receipts retain at most 32 traversals of depth 32 (at most 1024 directory
-handles). Expiry timers close handles after five minutes even without another call;
+handles). Each receipt also retains at most 4096 visited directory versions and
+1 MiB of directory-path bytes, including finished frames. Reaching either tracking
+limit skips further directories and reports incomplete discovery with guidance
+to narrow the root. Candidate revalidation compares its stored file version
+without rereading the metadata header. Expiry timers close handles after five minutes even without another call;
 completion, failure and eviction close them earlier. Restart invalidates receipts. Directory changes (including new rollouts during traversal)
 invalidate receipts and require restarting without a cursor. Changed candidate files
 also invalidate receipts. Every continuation requires fresh authorization.
@@ -2798,3 +2803,19 @@ shared read approval for the standard `~/.codex/sessions` location. An explicit
 use `{"source":"codex","session_id":"EXACT_ID","root":"/absolute/archive"}`
 and approve the selected shared scope. Sandbox mounts remain unchanged. Run
 `npm run test:history-discovery` for synthetic discovery controls.
+
+History pages pack messages and complete candidate paths below the ordinary inline
+result cap so JSON continuation data survives prompt projection. A page may return
+fewer than `limit` messages. Serialized message arrays are limited to 9000
+characters and shown warnings to 1500, reserving room for protocol metadata. Records
+that cannot fit beside earlier messages are deferred to the next page, including
+an unterminated final record. A fresh page may further shorten message text (with
+`truncated: true`)
+to reserve protocol space. Follow every returned cursor. Discovery exposes
+`candidate_count` and `candidate_paths_remaining` when candidate paths span pages;
+paths are never shortened. Warnings omitted from a page are counted explicitly.
+Discovery with a usable continuation or validated narrowing target is a successful
+partial tool operation; terminal failures retain failed journal outcomes.
+Run `npm run test:large-history-acceptance` after building for the synthetic
+large-history CLI capture and existing two-path session-summary gate. It makes no
+live inference requests; see `benchmarks/large-history/README.md` for scope.

@@ -308,3 +308,68 @@ test("Bash admission cannot substitute a different authorized plan", async () =>
   expect(decision.allowed).toBe(false);
   expect(decision.rule).toBe("path_changed");
 });
+
+test.each(["file", "directory"])(
+  "a history cursor cannot outlive a revoked %s read grant",
+  async (scope) => {
+    const file = path.join(external, "pages.jsonl");
+    fs.writeFileSync(
+      file,
+      [
+        { type: "session_meta", payload: { id: "synthetic" } },
+        ...["early", "late private synthetic evidence"].map((text) => ({
+          type: "response_item",
+          payload: { type: "message", role: "user", content: [{ text }] },
+        })),
+      ]
+        .map((value) => JSON.stringify(value))
+        .join("\n"),
+    );
+    const { policy, requests } = permissions();
+    const args = {
+      source: "codex",
+      session_id: "synthetic",
+      root: scope === "file" ? file : external,
+      limit: 1,
+    };
+    const metadata = { ...read, capabilities: ["read", "external"] as const };
+    expect(
+      (
+        await policy.authorize({
+          name: "read_session",
+          args,
+          metadata,
+          toolCallId: "first",
+        })
+      ).allowed,
+    ).toBe(true);
+    await policy.validateReadExecution("read_session", args, "first");
+    const first = JSON.parse(
+      await createReadSessionTool(workspace).execute(args),
+    );
+    expect(first.messages[0].text).toBe("early");
+    const next = { ...args, cursor: first.next_cursor };
+    expect(
+      (
+        await policy.authorize({
+          name: "read_session",
+          args: next,
+          metadata,
+          toolCallId: "next",
+        })
+      ).allowed,
+    ).toBe(true);
+    expect(requests).toHaveLength(1);
+    await policy.revokeSessionGrant(policy.listSessionGrants()[0]!);
+    await expect(
+      policy.validateReadExecution("read_session", next, "next"),
+    ).rejects.toThrow("permissions changed");
+    expect(
+      await policy.allowsWithoutAsking({
+        name: "read_session",
+        args: next,
+        metadata,
+      }),
+    ).toBe(false);
+  },
+);

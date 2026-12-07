@@ -361,3 +361,121 @@ test("permission failures during metadata open cannot establish uniqueness", asy
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a changed directory remains bound after its traversal frame closes", async () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "discovery-closed-")),
+  );
+  try {
+    for (const name of ["one", "two"]) fs.mkdirSync(path.join(root, name));
+    const order = fs.opendirSync(root);
+    const first = order.readSync()!.name;
+    const second = order.readSync()!.name;
+    order.closeSync();
+    for (let i = 0; i < 540; i++)
+      fs.writeFileSync(
+        path.join(root, second, `${i}.jsonl`),
+        JSON.stringify({
+          type: "session_meta",
+          payload: { id: `other-${i}` },
+        }) + "\n",
+      );
+    const tool = createReadSessionTool(root);
+    const firstPage = JSON.parse(
+      await tool.execute({ source: "codex", session_id: "wanted", root }),
+    );
+    expect(firstPage.next_cursor).toBeTruthy();
+    fs.writeFileSync(
+      path.join(root, first, "rollout-wanted.jsonl"),
+      JSON.stringify({ type: "session_meta", payload: { id: "wanted" } }) +
+        "\n",
+    );
+    const next = JSON.parse(
+      await tool.execute({
+        source: "codex",
+        session_id: "wanted",
+        root,
+        cursor: firstPage.next_cursor,
+      }),
+    );
+    expect(next.status).toBe("invalid_cursor");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("large retained candidate headers cannot exhaust every continuation budget", async () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "discovery-headers-")),
+  );
+  try {
+    const header =
+      JSON.stringify({
+        type: "session_meta",
+        payload: { id: "wanted", padding: "p".repeat(258000) },
+      }) + "\n";
+    for (let i = 0; i < 32; i++)
+      fs.writeFileSync(path.join(root, `${i}-wanted.jsonl`), header);
+    const tool = createReadSessionTool(root);
+    let cursor: string | null = null;
+    const pages: Array<{
+      status: string;
+      candidate_count: number;
+      metadata_bytes_read: number;
+      next_cursor: string | null;
+    }> = [];
+    do {
+      const page = JSON.parse(
+        await tool.execute({
+          source: "codex",
+          session_id: "wanted",
+          root,
+          cursor,
+        }),
+      );
+      pages.push(page);
+      cursor = page.next_cursor;
+      expect(page.metadata_bytes_read).toBeLessThanOrEqual(8 * 1024 * 1024);
+      expect(pages.length).toBeLessThan(4);
+    } while (cursor);
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.at(-1)).toMatchObject({
+      status: "ambiguous",
+      candidate_count: 32,
+      metadata_bytes_read: 0,
+    });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("directory-version bookkeeping stops at its bound without claiming absence", async () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "discovery-dir-bound-")),
+  );
+  try {
+    for (let i = 0; i < 4097; i++) fs.mkdirSync(path.join(root, `dir-${i}`));
+    const tool = createReadSessionTool(root);
+    let cursor: string | null = null;
+    let pages = 0;
+    let result;
+    do {
+      result = JSON.parse(
+        await tool.execute({
+          source: "codex",
+          session_id: "wanted",
+          root,
+          cursor,
+        }),
+      );
+      cursor = result.next_cursor;
+      expect(++pages).toBeLessThan(40);
+    } while (cursor);
+    expect(result.status).toBe("incomplete_discovery");
+    expect(result.warnings).toContain(
+      "Directory tracking limit reached; narrow the root",
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}, 20000);
