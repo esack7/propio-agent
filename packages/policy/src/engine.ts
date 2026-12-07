@@ -182,7 +182,7 @@ function withGrant(
   return {
     ...settings,
     allow: [...keep(settings.allow), text],
-    ask: keep(settings.ask),
+    ask: text.startsWith("path-read(") ? settings.ask : keep(settings.ask),
   };
 }
 
@@ -278,6 +278,7 @@ export class PolicyEngine {
     const input = {
       toolName: request.toolName,
       capabilities: request.metadata.capabilities,
+      readOnly: request.metadata.readOnly,
       target: request.target,
     };
     const context = {
@@ -608,6 +609,7 @@ export class PolicyEngine {
           {
             toolName: request.toolName,
             capabilities: request.metadata.capabilities,
+            readOnly: request.metadata.readOnly,
             target: request.target,
           },
           { workspaceRoot: this.workspaceRoot, homeDir: this.homeDir },
@@ -650,12 +652,23 @@ export class PolicyEngine {
         error instanceof Error ? error.message : String(error),
       );
     }
+    if (
+      rule.parsed.kind === "path-read" &&
+      !this.suggestionsForPath(request).some(
+        (suggestion) => suggestion.rule === rule.text,
+      )
+    ) {
+      throw new ApprovalAnswerError(
+        "Path read grant must match an explicitly offered scope",
+      );
+    }
     const covers = ruleMatches(
       rule,
       "allow",
       {
         toolName: request.toolName,
         capabilities: request.metadata.capabilities,
+        readOnly: request.metadata.readOnly,
         target: request.target,
       },
       { workspaceRoot: this.workspaceRoot, homeDir: this.homeDir },
@@ -699,8 +712,27 @@ export class PolicyEngine {
     return { ...base, outcome: "ask", request: approval };
   }
 
+  private suggestionsForPath(request: PolicyRequest): GrantSuggestion[] {
+    const { target, metadata } = request;
+    if (
+      target?.kind === "path" &&
+      metadata.readOnly &&
+      metadata.capabilities.includes("read") &&
+      metadata.capabilities.every((c) => c === "read" || c === "external")
+    ) {
+      return [false, ...(target.directory ? [true] : [])].map((subtree) => ({
+        rule: `path-read(${JSON.stringify([this.workspaceRoot, target.path, subtree])})`,
+        scope: subtree ? "subtree" : "exact",
+        description: `read ${subtree ? "this directory subtree" : "only this exact path"}: ${target.path} (workspace: ${this.workspaceRoot})`,
+      }));
+    }
+    return [];
+  }
+
   private suggestions(request: PolicyRequest): GrantSuggestion[] {
     const { toolName, target, metadata } = request;
+    const paths = this.suggestionsForPath(request);
+    if (paths.length > 0) return paths;
     const candidates: GrantSuggestion[] = [
       ...this.exactSuggestion(request),
       {

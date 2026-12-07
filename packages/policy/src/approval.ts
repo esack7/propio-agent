@@ -15,7 +15,7 @@ export type JsonObject = { readonly [key: string]: JsonValue };
 export interface GrantSuggestion {
   /** A rule in the settings syntax; send it back in the answer to choose it. */
   readonly rule: string;
-  readonly scope: "exact" | "tool" | "server" | "capability";
+  readonly scope: "exact" | "subtree" | "tool" | "server" | "capability";
   readonly description: string;
 }
 

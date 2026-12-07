@@ -116,6 +116,7 @@ export function resolvePolicyTarget(
     const resolved = resolveSymbolicLinks(context.resolvePath(args.path));
     return {
       kind: "path",
+      directory: fs.existsSync(resolved) && fs.statSync(resolved).isDirectory(),
       path: context.translatePath?.(resolved) ?? resolved,
     };
   }
