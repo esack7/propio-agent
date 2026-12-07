@@ -119,7 +119,8 @@
     "release:publish": "node scripts/publish-workspace.mjs",
     "verify:session-efficiency-packages": "node scripts/verify-session-efficiency-packages.mjs",
     "test:external-read-routing": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest \"externalReadRouting|readSession|readOnlyCommands|toolPermissions|targets\" --runInBand",
-    "test:external-read-acceptance": "node benchmarks/external-read/acceptance.mjs && npm run test:external-path-policy && npm run test:external-read-routing && npm run test:tool-argument-contract && npm run test:outcomes:runner"
+    "test:external-read-acceptance": "node benchmarks/external-read/acceptance.mjs && npm run test:external-path-policy && npm run test:external-read-routing && npm run test:tool-argument-contract && npm run test:outcomes:runner",
+    "test:history-streaming": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest \"historyStreaming|readSession\" --runInBand"
   },
   "devDependencies": {
     "@jest/globals": "30.4.1",

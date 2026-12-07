@@ -154,7 +154,8 @@ describe("exact bounded session history", () => {
     );
     const first = await read({ limit: 1 });
     expect(first.status).toBe("partial");
-    expect(first.warnings).toHaveLength(2);
+    expect(first.warnings).toHaveLength(0);
+    // Later malformed entries are reported only when their page is scanned.
     const rest = await read({ cursor: first.next_cursor });
     expect(rest.status).toBe("partial");
     expect(
@@ -197,12 +198,12 @@ describe("exact bounded session history", () => {
     // Parent traversal is a host permission decision, separate from parsing.
     expect((await read({ session_id: "missing" })).status).toBe("unrecognized");
   });
-  test("exhausted discovery never claims absence", async () => {
+  test("oversized invalid metadata is unrecognized without scanning its payload", async () => {
     fs.writeFileSync(
       path.join(root, "large.jsonl"),
       " ".repeat(9 * 1024 * 1024),
     );
-    expect((await read()).status).toBe("incomplete_discovery");
+    expect((await read()).status).toBe("unrecognized");
   });
   test("reads workspace Propio snapshots, preserves repeated turns and rejects unsupported versions", async () => {
     const snapshots = path.join(fs.realpathSync(root), "snapshots");

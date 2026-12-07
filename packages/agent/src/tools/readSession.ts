@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
-import { createInterface } from "node:readline";
+import { scanHistory, isScanCursor } from "./historyScanner.js";
 import type { PresentedTool } from "./interface.js";
 import { getWorkspaceSessionsDir } from "../sessions/sessionHistory.js";
 
@@ -92,7 +92,35 @@ export function createReadSessionTool(
         );
         if (source === "codex") validateRoot?.(root);
         context?.signal?.throwIfAborted();
+        if (source === "codex" && isScanCursor(args.cursor)) {
+          return scanHistory({
+            root,
+            id,
+            binding,
+            limit,
+            cursor: args.cursor,
+            signal: context?.signal,
+            validate: validateDiscoveredFile,
+            parse: parseCodexLine,
+            message: codexMessage,
+          });
+        }
         const discovery = await discover(root, source, id, context?.signal);
+        if (source === "codex" && !discoveryFailure(discovery)) {
+          if (args.cursor !== undefined) throw new Error("invalid_cursor");
+          return scanHistory({
+            root,
+            id,
+            binding,
+            limit,
+            file: discovery.candidates[0]!.file,
+            warnings: discovery.warnings,
+            signal: context?.signal,
+            validate: validateDiscoveredFile,
+            parse: parseCodexLine,
+            message: codexMessage,
+          });
+        }
         return renderLookup(discovery, { source, id, limit, binding, cursor });
       } catch (error) {
         const status =
@@ -158,7 +186,9 @@ function prepareLookup(
   const binding = createHash("sha256")
     .update(JSON.stringify([source, root, id]))
     .digest("hex");
-  const cursor = decodeCursor(args.cursor, binding);
+  const cursor = isScanCursor(args.cursor)
+    ? undefined
+    : decodeCursor(args.cursor, binding);
   return {
     source: source as "codex" | "propio",
     id,
@@ -478,38 +508,28 @@ async function codex(
   consumed: (bytes: number) => void,
 ): Promise<Candidate | undefined> {
   const fd = openRecord(file, false);
-  const stream = fs.createReadStream(file, {
-    fd,
-    end: budget - 1,
-    highWaterMark: 4096,
-  });
-  const digest = createHash("sha256");
-  stream.on("data", (chunk: Buffer) => digest.update(chunk));
-  const lines = createInterface({ input: stream, crlfDelay: Infinity });
-  const messages: Message[] = [];
-  let matches = false;
-  const warnings: string[] = [];
-  let line = 0;
   try {
-    for await (const raw of lines) {
-      line++;
-      const item = parseCodexLine(raw, line, warnings);
-      if (!item) continue;
-      validateCodexMetadata(item, line);
-      if (line === 1) matches = record(item.payload).id === id;
-      if (!matches) break;
-      const message = codexMessage(item, file, line);
-      if (message) messages.push(message);
-    }
+    // Discovery inspects only the bounded metadata record, never the payload.
+    const buffer = Buffer.alloc(Math.min(MAX_LINE + 1, budget));
+    const count = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    const newline = buffer.subarray(0, count).indexOf(10);
+    consumed(count);
+    if (newline < 0 && count > MAX_LINE)
+      throw new Error("unsupported metadata");
+    const item = record(
+      JSON.parse(
+        buffer.subarray(0, newline < 0 ? count : newline).toString("utf8"),
+      ),
+    );
+    validateCodexMetadata(item, 1);
+    return record(item.payload).id === id
+      ? { file, messages: [], recordDigest: "" }
+      : undefined;
   } finally {
-    consumed(stream.bytesRead);
-    lines.close();
-    stream.destroy();
+    fs.closeSync(fd);
   }
-  return matches
-    ? { file, messages, warnings, recordDigest: digest.digest("hex") }
-    : undefined;
 }
+
 function validateCodexMetadata(item: RecordValue, line: number): void {
   if ((line === 1) !== (item.type === "session_meta"))
     throw new Error("unsupported metadata");
