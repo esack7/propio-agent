@@ -558,6 +558,10 @@ export class ToolPermissions {
       if (decision.outcome === "deny")
         return denied(input.name, decision, engine.mode);
       if (decision.outcome !== "ask") continue;
+      if (request.target?.kind === "command" && decision.source === "mode") {
+        engine.abandon(decision.request.id);
+        continue;
+      }
       const answer = await this.ask(
         engine,
         input,
@@ -691,8 +695,21 @@ export class ToolPermissions {
         cwd: options.cwd,
         ...(Object.keys(options.env ?? {}).length ? { env: options.env } : {}),
       };
-      const approved = this.consumeReadAuthorization(options, executionArgs);
-      if (!approved) return fallback(options);
+      const authorization = this.consumeReadAuthorization(
+        options,
+        executionArgs,
+      );
+      if (!authorization) return fallback(options);
+      if (authorization.policy !== this.readPolicyIdentity()) {
+        return {
+          stdout: "",
+          stderr: "Read permissions changed after authorization",
+          exitCode: -1,
+          launchFailed: true,
+          durationMs: 0,
+        };
+      }
+      const approved = authorization.plan;
       const policy = await this.evaluateWithoutAsking({
         name: "bash",
         args: executionArgs,
@@ -759,16 +776,14 @@ export class ToolPermissions {
   private consumeReadAuthorization(
     options: ShellExecutionOptions,
     executionArgs: Readonly<Record<string, unknown>>,
-  ): string | undefined {
+  ): { plan: string; policy: string } | undefined {
     const key = options.toolCallId ?? this.readKey(options);
     const plans = this.approvedReads.get(key);
     const approved = plans?.shift();
     if (plans?.length === 0) this.approvedReads.delete(key);
     if (!approved) this.requireReadAuthorization(options, executionArgs);
     approved?.signal?.throwIfAborted();
-    if (approved && approved.policy !== this.readPolicyIdentity())
-      throw new Error("Read permissions changed after authorization");
-    return approved?.plan;
+    return approved;
   }
 
   private requireReadAuthorization(
