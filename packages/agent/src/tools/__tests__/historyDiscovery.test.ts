@@ -92,25 +92,32 @@ test("Codex default is intentional and explicit roots override it", () => {
 test.each(["", "  \t"])(
   "blank root %j uses the same default at execution",
   async (root) => {
-    let executionRoot: string | undefined;
-    const tool = createReadSessionTool("/workspace", undefined, (selected) => {
-      executionRoot = selected;
-      // Stop before any access to actual user history.
-      throw new Error("inaccessible");
-    });
-    await tool.execute({ source: "codex", session_id: "wanted", root });
-    expect(executionRoot).toBe(codexHistoryRoot("/workspace", undefined));
-    expect(executionRoot).not.toBe("/workspace");
-    expect(
-      resolvePolicyTarget(
-        "read_session",
-        { source: "codex", root },
-        {
-          workspaceRoot: "/workspace",
-          resolvePath: (raw) => path.resolve("/workspace", String(raw)),
-        },
-      ),
-    ).toMatchObject({ path: executionRoot });
+    const workspace = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "discovery-default-")),
+    );
+    try {
+      let executionRoot: string | undefined;
+      const tool = createReadSessionTool(workspace, undefined, (selected) => {
+        executionRoot = selected;
+        // Stop before any access to actual user history.
+        throw new Error("inaccessible");
+      });
+      await tool.execute({ source: "codex", session_id: "wanted", root });
+      expect(executionRoot).toBe(codexHistoryRoot(workspace, undefined));
+      expect(executionRoot).not.toBe(workspace);
+      expect(
+        resolvePolicyTarget(
+          "read_session",
+          { source: "codex", root },
+          {
+            workspaceRoot: workspace,
+            resolvePath: (raw) => path.resolve(workspace, String(raw)),
+          },
+        ),
+      ).toMatchObject({ path: executionRoot });
+    } finally {
+      fs.rmSync(workspace, { recursive: true, force: true });
+    }
   },
 );
 
