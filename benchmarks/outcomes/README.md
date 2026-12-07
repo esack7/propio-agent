@@ -148,6 +148,8 @@ Standard journals omit read operands, so live repeated-read counts remain unknow
 scripted transport operands provide that measurement only for scripted trials.
 Approval wait is zero with no approvals and unknown when no timed approval evidence
 is available. Token metrics keep their independent completeness. The verdict uses
-matched live quality, model calls and uncached input with at least five trials;
-latency and cache-rate aggregates remain visible alongside it. The harness does
+matched live quality, model calls and uncached input with at least five matched pairs for each selected task/path;
+each path must independently satisfy all improvement conditions. A regression on
+one path cannot be offset by another path. Latency and cache-rate aggregates
+remain visible alongside the verdict. The harness does
 not orchestrate alternation or certify operator-controlled cold/warm conditions.

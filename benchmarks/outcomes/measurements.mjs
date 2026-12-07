@@ -19,6 +19,10 @@ function median(values) {
 function observation(row, metric) {
   if (!row) return null;
   if (metric === "durationMs") return row.durationMs;
+  return countObservation(row, metric);
+}
+
+function countObservation(row, metric) {
   if (row.measurements?.completeness?.[metric] !== "complete") return null;
   return row.measurements[metric];
 }
@@ -130,25 +134,58 @@ export function aggregateMeasurements(report) {
 }
 
 export function efficiencyVerdict(left, right, issues) {
-  const a = aggregateMeasurements(left),
-    b = aggregateMeasurements(right);
-  if (!canCompareEfficiency(left, right, issues, [a, b]))
-    return "unavailable: requires complete matched live observations";
-  const quality = (report) =>
+  const verdicts = left.tasks.map((task) =>
+    pathVerdict(forTask(left, task), forTask(right, task), issues),
+  );
+  if (!verdicts.length || verdicts.includes("unavailable"))
+    return "unavailable: requires five complete matched live observations per path";
+  return verdicts.every((verdict) => verdict === "improvement")
+    ? "improvement"
+    : "no improvement";
+}
+
+function forTask(report, task) {
+  return {
+    ...report,
+    schedule: report.schedule.filter((row) => row.task === task),
+    trials: report.trials.filter((row) => row.task === task),
+  };
+}
+
+function pathVerdict(left, right, issues) {
+  const a = aggregateMeasurements(left);
+  const b = aggregateMeasurements(right);
+  if (!canCompareEfficiency(left, right, issues, [a, b])) return "unavailable";
+  return improvesEfficiency(left, right, a, b)
+    ? "improvement"
+    : "no improvement";
+}
+
+function quality(report) {
+  return (
     report.trials.filter((row) => row.outcome === "passed").length /
-    report.schedule.length;
-  const improved =
+    report.schedule.length
+  );
+}
+
+function improvesEfficiency(left, right, a, b) {
+  return (
     quality(right) >= quality(left) &&
     b.modelCalls.median <= a.modelCalls.median &&
-    b.uncachedInput.median < a.uncachedInput.median;
-  return improved ? "improvement" : "no improvement";
+    b.uncachedInput.median < a.uncachedInput.median
+  );
 }
 
 function isLiveReport(report) {
   return (
-    report.trials.length >= 5 &&
-    report.trials.every((row) => row.measurements?.kind === "real-model")
+    report.schedule.length >= 5 &&
+    scheduledRows(report).length === report.trials.length &&
+    scheduledRows(report).every(isLiveRow)
   );
+}
+
+function isLiveRow(row) {
+  return row?.measurements?.kind === "real-model";
 }
 
 function completeEfficiency(metrics) {

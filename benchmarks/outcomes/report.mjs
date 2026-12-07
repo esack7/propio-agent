@@ -308,6 +308,11 @@ function compatibilityIssues(left, right) {
   const issues = [];
   if (![left.version, right.version].every((version) => version === 1))
     issues.push("unsupported report version");
+  return [...issues, ...workloadCompatibilityIssues(left, right)];
+}
+
+function workloadCompatibilityIssues(left, right) {
+  const issues = [];
   if (!matchingHarness(left, right))
     issues.push("incompatible workload or harness");
   if (!matchingFixtures(left, right)) issues.push("incompatible fixtures");

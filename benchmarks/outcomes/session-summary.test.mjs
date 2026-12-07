@@ -202,6 +202,47 @@ test("matched live metrics aggregate weighted cache reads and gate verdict", asy
       },
     })),
   });
+  const bothPaths = (input, repeats) => {
+    const base = report(input);
+    const rows = sessionTasks.flatMap((task) =>
+      base.trials.slice(0, repeats).map((row) => ({ ...row, task })),
+    );
+    return {
+      ...base,
+      tasks: sessionTasks,
+      schedule: rows.map(({ task, trial }) => ({ task, trial })),
+      trials: rows,
+    };
+  };
+  assert.match(
+    compareReports(bothPaths(100, 3), bothPaths(80, 3)).efficiencyVerdict,
+    /unavailable/,
+  );
+  assert.equal(
+    compareReports(bothPaths(100, 5), bothPaths(80, 5)).efficiencyVerdict,
+    "improvement",
+  );
+  const regression = bothPaths(30, 5);
+  for (const row of regression.trials.filter(
+    ({ task }) => task === sessionTasks[0],
+  ))
+    row.measurements = { ...row.measurements, modelCalls: 3 };
+  assert.equal(
+    compareReports(bothPaths(100, 5), regression).efficiencyVerdict,
+    "no improvement",
+  );
+  const partialPath = bothPaths(80, 5);
+  delete partialPath.trials[5].trace;
+  assert.match(
+    compareReports(bothPaths(100, 5), partialPath).efficiencyVerdict,
+    /unavailable/,
+  );
+  const incompatible = bothPaths(80, 5);
+  incompatible.configuration.identity = "different";
+  assert.match(
+    compareReports(bothPaths(100, 5), incompatible).efficiencyVerdict,
+    /unavailable/,
+  );
   const comparison = compareReports(report(100), report(80));
   assert.equal(comparison.efficiencyVerdict, "improvement");
   assert.equal(
