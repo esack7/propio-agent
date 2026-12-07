@@ -26,6 +26,12 @@ function stableVersion(version) {
   );
   return version.split(".").map(BigInt);
 }
+function assertSiblingSection(dependencies, names, version) {
+  for (const [name, declared] of Object.entries(dependencies ?? {})) {
+    if (names.has(name))
+      assert.equal(declared, version, "Sibling dependency must be exact");
+  }
+}
 function assertSiblingVersions(manifest, names, version) {
   for (const section of [
     "dependencies",
@@ -33,10 +39,7 @@ function assertSiblingVersions(manifest, names, version) {
     "optionalDependencies",
     "peerDependencies",
   ]) {
-    for (const [name, declared] of Object.entries(manifest[section] ?? {})) {
-      if (names.has(name))
-        assert.equal(declared, version, "Sibling dependency must be exact");
-    }
+    assertSiblingSection(manifest[section], names, version);
   }
 }
 export function coordinatedVersion(manifests) {
