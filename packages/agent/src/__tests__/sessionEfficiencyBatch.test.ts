@@ -344,9 +344,9 @@ it.each([false, true])(
       await permissions.refresh();
       const outside = args.cwd + "-outside.txt";
       fs.writeFileSync(outside, "private sibling");
-      let raw = 0;
-      const execute = permissions.shellExecutor(async (options) => {
-        if (!options.invocation) raw++;
+      let executions = 0;
+      const execute = permissions.shellExecutor(async () => {
+        executions++;
         return { stdout: "unexpected", stderr: "", exitCode: 0 };
       });
       const admit = (
@@ -364,20 +364,16 @@ it.each([false, true])(
         if (!throughRuntime) {
           admit("bash", args);
           expect(
-            (
-              await permissions.authorize({
-                name: "bash",
-                args,
-                metadata,
-                toolCallId: "admitted-read",
-              })
-            ).allowed,
-          ).toBe(true);
-          expect(
-            await execute({ ...args, toolCallId: "admitted-read" }),
+            await permissions.authorize({
+              name: "bash",
+              args,
+              metadata,
+              toolCallId: "admitted-read",
+            }),
           ).toMatchObject({
-            launchFailed: true,
-            exitCode: -1,
+            allowed: false,
+            rule: "path_changed",
+            reason: "Read operands changed since admission",
           });
         } else {
           let requests = 0;
@@ -413,7 +409,9 @@ it.each([false, true])(
                   ).toEqual([
                     expect.objectContaining({
                       toolCallId: "admitted-read",
-                      content: expect.stringContaining("execution refused"),
+                      content: expect.stringContaining(
+                        "Read operands changed since admission",
+                      ),
                     }),
                   ]);
                   yield { type: "assistant_text", delta: "done" };
@@ -441,7 +439,7 @@ it.each([false, true])(
           });
           await runtime.streamChat({ text: "read" }, () => {});
         }
-        expect(raw).toBe(0);
+        expect(executions).toBe(0);
       } finally {
         fs.rmSync(outside, { force: true });
       }
