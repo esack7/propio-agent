@@ -49,10 +49,23 @@ test("supported decoy exclusion and equivalent completion wording pass", () => {
   for (const answer of [
     completedAnswer + " PR #157 is unrelated and remains open.",
     completedAnswer.replace("completed", "finished"),
+    "All seven slices of subagents-and-skills merged in PRs #158–#164. CI passed.",
+    completedAnswer.replace("PRs #158–#164", "PR #158 through PR #164"),
+    completedAnswer.replace("PRs #158–#164", "PRs 158–164"),
+    completedAnswer + " PR #157 was unrelated.",
+    completedAnswer + " #157 is a separate open PR.",
+    completedAnswer + " CI did not fail.",
+    completedAnswer + " The earlier plan was not the final state.",
   ])
     assert.equal(gradeSessionAnswer(answer, true).passed, true);
   for (const answer of [
     completedAnswer + " PR #157 merged.",
+    completedAnswer + " PR #157 was also merged.",
+    completedAnswer + " The merged PRs included #157.",
+    completedAnswer + " #157 was part of the seven slices.",
+    completedAnswer + " The work only started.",
+    completedAnswer + " The slices are not yet merged.",
+    completedAnswer + " The implementation remains incomplete.",
     completedAnswer.replace("164", "165"),
     completedAnswer.replace("completed and merged", "started"),
   ])

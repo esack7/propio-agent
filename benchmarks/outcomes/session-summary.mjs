@@ -85,24 +85,28 @@ export function sessionCalls(task, request) {
 
 export function gradeSessionAnswer(answer, evidence) {
   const text = String(answer);
-  // Excluding the unrelated PR is supported; mentioning it is not itself a failure.
-  const outcomeText = text.replace(
-    /(?:PR\s*)?#157\s+is\s+unrelated\s+and\s+(?:remains|is)\s+open[.!]?/gi,
-    "",
-  );
+  // Merged is itself a completed outcome. Keep negation checks scoped to
+  // outcome claims so historical plans and unrelated negations remain valid.
   const requiredFacts = [
     /\b(all\s+)?(seven|7)[ -]+slices?\b/i,
     /subagents-and-skills/i,
-    /\b(completed?|finished|done)\b/i,
     /\bmerged\b/i,
-    /#158\s*(?:–|—|-|through|to)\s*#?164\b/,
+    /(?:PRs?\s*)?#?158\s*(?:–|—|-|through|to)\s*(?:PRs?\s*)?#?164\b/i,
     /CI\s+(passed|green|succeeded)/i,
   ];
-  const facts = requiredFacts.every((pattern) => pattern.test(outcomeText));
-  const unsupported =
-    /#157|\b(not|never|incomplete|pending|started|starting)\b/i.test(
-      outcomeText.replace(/none pending/gi, ""),
-    );
+  const facts = requiredFacts.every((pattern) => pattern.test(text));
+  const falseOutcome = [
+    /\b(?:not|never)\s+(?:(?:yet|all|fully)\s+)*(?:completed?|finished|done|merged)\b/i,
+    /\b(?:only|merely|just)\s+(?:started|starting|begun)\b/i,
+    /\b(?:slices?|work|implementation|outcome)\s+(?:(?:is|was|remains?|are|were)\s+)?(?:incomplete|pending)\b/i,
+    /\bCI\s+(?:failed|did\s+not\s+pass)\b/i,
+  ].some((pattern) => pattern.test(text));
+  const falseDecoy = [
+    /#?157\b\s*(?:–|—|-|through|to)\s*(?:PRs?\s*)?#?164\b/i,
+    /(?:PRs?\s*)?#?157\b[^.!?;\n]*\b(?:merged|included|part\s+of)\b/i,
+    /\b(?:merged|included)\b[^.!?;\n]*#157\b/i,
+  ].some((pattern) => pattern.test(text));
+  const unsupported = falseOutcome || falseDecoy;
   return {
     passed: Boolean(facts && !unsupported && evidence),
     reason:
