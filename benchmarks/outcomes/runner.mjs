@@ -187,9 +187,10 @@ async function executeTrial(row, root, provider, options) {
     row.reason = result.error;
     return;
   }
-  if (sessionTasks.includes(row.task))
+  if (sessionTasks.includes(row.task)) {
+    await options.beforeGrade({ ...trial, ...state });
     await recordSessionGrade(row, result, home, provider);
-  else {
+  } else {
     await recordGrade(row, trial, state, options);
     delete row.stdout;
   }
@@ -235,9 +236,33 @@ function sessionMeasurements(provider, events) {
     ...sessionExecutionCounts(provider, events),
     deniedCalls: events.filter(isDenied).length,
     approvalCalls: events.filter(isApproval).length,
-    searchFailures: null,
-    approvalWaitMs: null,
-    completeness: provider ? "partial" : "unavailable",
+    ...eventMetrics(events),
+  };
+}
+
+function eventMetrics(events) {
+  const terminals = events.filter((event) =>
+    ["tool_execution_completed", "tool_execution_failed"].includes(event.type),
+  );
+  const failed = terminals.filter(
+    (event) =>
+      event.payload.status !== "success" ||
+      /nonzero|launch_failure|timed_out/.test(
+        event.payload.outcome?.classification ?? "",
+      ),
+  );
+  const known = events.length > 0;
+  return {
+    failedCalls: known ? failed.length : null,
+    emptyCalls: known
+      ? terminals.filter((event) => event.payload.resultChars === 0).length
+      : null,
+    searchFailures: known
+      ? failed.filter((event) =>
+          ["grep", "find", "bash"].includes(event.payload.toolName),
+        ).length
+      : null,
+    approvalWaitMs: known && !events.some(isApproval) ? 0 : null,
   };
 }
 
@@ -296,7 +321,20 @@ function issuedCallsWereDispatched(starts, issued) {
 
 export function sessionExecutionCounts(provider, events) {
   if (!provider)
-    return { modelCalls: null, toolCalls: null, repeatedReads: null };
+    return {
+      modelCalls: events.some(
+        (event) => event.type === "provider_attempt_started",
+      )
+        ? new Set(
+            events
+              .filter((event) => event.type === "provider_attempt_started")
+              .map((event) => event.identity.attemptId),
+          ).size
+        : null,
+      toolCalls: events.length ? sessionExecutionStarts(events).size : null,
+      // Standard journals omit operands; identical argument keys cannot prove a repeat.
+      repeatedReads: null,
+    };
   const starts = sessionExecutionStarts(events);
   // The scripted transport records responses once, independently of cumulative inputs.
   // Only correlate operands when every issued call was actually dispatched.
@@ -336,6 +374,18 @@ async function recordSessionGrade(row, result, home, provider) {
   }
   row.outcome = grade.passed ? "passed" : "failed";
   row.reason = grade.reason;
+  measurements.completeness = Object.fromEntries(
+    Object.entries(measurements)
+      .filter(([key]) => key !== "kind")
+      .map(([key, value]) => [
+        key,
+        value === null
+          ? "unavailable"
+          : events.length
+            ? "complete"
+            : "unavailable",
+      ]),
+  );
   row.measurements = measurements;
   row.finalAnswer = answer;
   delete row.stdout;

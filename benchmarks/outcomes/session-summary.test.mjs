@@ -86,3 +86,136 @@ test("execution counts ignore cumulative contexts and compare executed operands"
     assert.equal(sessionExecutionCounts(provider, []).repeatedReads, null);
   }
 });
+
+test("session report command selects both paths and compares measurements", async () => {
+  const { mkdtemp, readFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join, resolve } = await import("node:path");
+  const { runCommand, compareReports } = await import("./report.mjs");
+  const root = await mkdtemp(join(tmpdir(), "session-report-"));
+  try {
+    const output = join(root, "report.json");
+    await runCommand([
+      "run",
+      output,
+      "1",
+      "--workload",
+      "session-summary",
+      "--agent-bin",
+      resolve("bin/propio.cjs"),
+    ]);
+    const report = JSON.parse(await readFile(output, "utf8"));
+    assert.equal(report.taskSetVersion, 2);
+    assert.deepEqual(report.tasks, sessionTasks);
+    assert.match(report.binary.builtTreeSha256, /^[a-f0-9]{64}$/);
+    assert.match(report.binary.lockfileSha256, /^[a-f0-9]{64}$/);
+    assert.match(report.harnessSha256, /^[a-f0-9]{64}$/);
+    const compared = compareReports(report, report);
+    assert.equal(compared.compatible, true);
+    assert.equal(compared.measurements.aggregates.right.modelCalls.median, 2);
+    assert.equal(
+      compared.measurements.aggregates.right.approvalWaitMs.median,
+      0,
+    );
+    assert.match(compared.efficiencyVerdict, /unavailable/);
+    assert.equal(
+      compareReports(report, { ...report, workload: "other" }).compatible,
+      false,
+    );
+    await assert.rejects(
+      runCommand([
+        "run",
+        join(root, "unknown.json"),
+        "1",
+        "--workload",
+        "unknown",
+      ]),
+      /Unknown workload/,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("runner rejects wrong summary and missing execution journal", async () => {
+  const { readdir, rm } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { runReport } = await import("./report.mjs");
+  const wrong = await runReport({
+    workload: "session-summary",
+    repeats: 1,
+    scriptedMode: "noop",
+  });
+  assert.equal(wrong.summary.overall.passed, 0);
+  const missing = await runReport({
+    workload: "session-summary",
+    repeats: 1,
+    beforeGrade: async ({ home }) => {
+      const root = join(home, ".propio/sessions");
+      for (const name of await readdir(root, { recursive: true })) {
+        if (name.includes("traces/") && name.endsWith(".jsonl"))
+          await rm(join(root, name));
+      }
+    },
+  });
+  assert.equal(missing.summary.overall.passed, 0);
+  assert.equal(missing.summary.overall.scheduled, 2);
+});
+
+test("matched live metrics aggregate weighted cache reads and gate verdict", async () => {
+  const { compareReports } = await import("./report.mjs");
+  const report = (input) => ({
+    version: 1,
+    taskSetVersion: 2,
+    workload: "session-summary",
+    harnessSha256: "same",
+    configuration: { identity: "same" },
+    tasks: [sessionTasks[0]],
+    schedule: Array.from({ length: 5 }, (_, i) => ({
+      task: sessionTasks[0],
+      trial: i + 1,
+    })),
+    trials: Array.from({ length: 5 }, (_, i) => ({
+      task: sessionTasks[0],
+      trial: i + 1,
+      outcome: "passed",
+      durationMs: 10,
+      measurements: {
+        kind: "real-model",
+        modelCalls: 2,
+        toolCalls: 1,
+        completeness: { modelCalls: "complete", toolCalls: "complete" },
+      },
+      trace: {
+        completeness: "complete",
+        runs: [
+          {
+            usage: {
+              usage: { inputTokens: input, cacheReadInputTokens: 20 },
+              metricCompleteness: {
+                inputTokens: "complete",
+                cacheReadInputTokens: "complete",
+              },
+            },
+          },
+        ],
+      },
+    })),
+  });
+  const comparison = compareReports(report(100), report(80));
+  assert.equal(comparison.efficiencyVerdict, "improvement");
+  assert.equal(
+    comparison.measurements.aggregates.right.cacheHitRate.rate,
+    0.25,
+  );
+  assert.equal(
+    comparison.measurements.aggregates.right.cacheHitRate.eligibleInputTokens,
+    400,
+  );
+  const missing = report(80);
+  delete missing.trials[0].trace;
+  assert.match(
+    compareReports(report(100), missing).efficiencyVerdict,
+    /unavailable/,
+  );
+});

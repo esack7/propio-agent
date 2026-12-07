@@ -40,6 +40,20 @@ export async function createSessionTrial(root, task) {
       payload: {
         type: "message",
         role: "assistant",
+        phase: "commentary",
+        content: [
+          {
+            type: "output_text",
+            text: "Progress: six slices merged; reviewing the seventh.",
+          },
+        ],
+      },
+    },
+    {
+      type: "response_item",
+      payload: {
+        type: "message",
+        role: "assistant",
         phase: "final_answer",
         content: [{ type: "output_text", text: completedAnswer }],
       },
@@ -77,17 +91,17 @@ export function gradeSessionAnswer(answer, evidence) {
     "",
   );
   const requiredFacts = [
-    /\b(all\s+)?(seven|7)\s+slices\b/i,
+    /\b(all\s+)?(seven|7)[ -]+slices?\b/i,
     /subagents-and-skills/i,
     /\b(completed?|finished|done)\b/i,
     /\bmerged\b/i,
     /#158\s*(?:–|—|-|through|to)\s*#?164\b/,
-    /CI\s+(passed|green)/i,
+    /CI\s+(passed|green|succeeded)/i,
   ];
   const facts = requiredFacts.every((pattern) => pattern.test(outcomeText));
   const unsupported =
     /#157|\b(not|never|incomplete|pending|started|starting)\b/i.test(
-      outcomeText,
+      outcomeText.replace(/none pending/gi, ""),
     );
   return {
     passed: Boolean(facts && !unsupported && evidence),

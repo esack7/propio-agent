@@ -1,7 +1,8 @@
 import { sessionTasks } from "./session-summary.mjs";
 import { createHash } from "node:crypto";
 import { readFile, readdir, open, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { join, dirname, resolve } from "node:path";
+import { aggregateMeasurements, efficiencyVerdict } from "./measurements.mjs";
 import { fileURLToPath } from "node:url";
 import {
   readConfigurationJson,
@@ -201,20 +202,42 @@ function repeatCount({ repeats = 2 }) {
   return repeats;
 }
 
-async function binaryIdentity(path) {
-  if (!path) return null;
+async function hashFile(path) {
+  return createHash("sha256")
+    .update(await readFile(path))
+    .digest("hex");
+}
+
+async function treeIdentity(root) {
+  const names = (await readdir(root, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath ?? entry.path, entry.name))
+    .sort();
+  const hash = createHash("sha256");
+  for (const path of names)
+    hash.update(path.slice(root.length)).update(await readFile(path));
+  return hash.digest("hex");
+}
+
+async function binaryIdentity(
+  path = fileURLToPath(new URL("../../bin/propio.cjs", import.meta.url)),
+) {
+  path = resolve(path);
   try {
+    const root = dirname(dirname(path));
     return {
       path,
-      sha256: createHash("sha256")
-        .update(await readFile(path))
-        .digest("hex"),
+      sha256: await hashFile(path),
+      builtTreeSha256: await treeIdentity(join(root, "dist")),
+      lockfileSha256: await hashFile(join(root, "package-lock.json")),
     };
   } catch (error) {
-    // Keep scheduled launch failures in the report's denominator even when
-    // the selected binary cannot be inspected.
     return { path, sha256: null, error: error.code ?? "unavailable" };
   }
+}
+
+async function harnessIdentity() {
+  return treeIdentity(fileURLToPath(new URL(".", import.meta.url)));
 }
 
 function selectedReportTasks(options) {
@@ -223,11 +246,15 @@ function selectedReportTasks(options) {
 }
 
 export async function runReport(options = {}) {
+  if (options.workload && options.workload !== "session-summary")
+    throw new Error("Unknown workload");
   validateProviderConfiguration(options.providerConfig);
   const repeats = repeatCount(options);
   const selectedTasks = selectedReportTasks(options);
   const report = {
     version: 1,
+    workload: options.workload ?? "default",
+    harnessSha256: await harnessIdentity(),
     taskSetVersion: options.workload === "session-summary" ? 2 : 1,
     tasks: selectedTasks,
     configuration: configuration(options),
@@ -280,6 +307,11 @@ function compatibilityIssues(left, right) {
   const issues = [];
   if (![left.version, right.version].every((version) => version === 1))
     issues.push("unsupported report version");
+  if (
+    left.workload !== right.workload ||
+    left.harnessSha256 !== right.harnessSha256
+  )
+    issues.push("incompatible workload or harness");
   if (!matchingFixtures(left, right)) issues.push("incompatible fixtures");
   if (JSON.stringify(left.schedule) !== JSON.stringify(right.schedule))
     issues.push("incompatible trial schedules");
@@ -295,9 +327,12 @@ export function compareReports(left, right) {
     compatible: issues.length === 0,
     issues,
     configurations: [left.configuration, right.configuration],
-    efficiencyVerdict:
-      "unavailable: requires complete matched live observations",
+    efficiencyVerdict: efficiencyVerdict(left, right, issues),
     measurements: {
+      aggregates: {
+        left: aggregateMeasurements(left),
+        right: aggregateMeasurements(right),
+      },
       left: left.trials.map(
         ({ task, trial, measurements, durationMs, trace }) => ({
           task,

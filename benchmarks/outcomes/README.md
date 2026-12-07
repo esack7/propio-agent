@@ -134,3 +134,20 @@ and per-trial values. Weight cache hit rate by complete eligible input, not by
 averaging trial percentages. Claim improvement only when quality does not decline,
 median model calls do not increase and median uncached input decreases; disclose
 latency/cache regressions and decline a verdict on incompatible or missing data.
+
+Reports fingerprint the selected entry, its adjacent `dist` tree, the consumer
+lockfile and every outcome harness file. A missing build identity is recorded as
+unavailable. Workload and harness mismatches prevent comparison; differing binary
+identities are expected for baseline/candidate. Configuration mismatches withhold
+the efficiency verdict while retaining quality deltas.
+
+`measurements.aggregates` reports scheduled/observed coverage and completeness for
+each metric, medians, count/time totals, uncached input and weighted cache reads.
+Model attempts and executed tools are counted from standard journals on live runs.
+Standard journals omit read operands, so live repeated-read counts remain unknown;
+scripted transport operands provide that measurement only for scripted trials.
+Approval wait is zero with no approvals and unknown when no timed approval evidence
+is available. Token metrics keep their independent completeness. The verdict uses
+matched live quality, model calls and uncached input with at least five trials;
+latency and cache-rate aggregates remain visible alongside it. The harness does
+not orchestrate alternation or certify operator-controlled cold/warm conditions.
