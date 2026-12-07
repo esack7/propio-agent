@@ -246,3 +246,65 @@ test("revocation and cancellation invalidate admitted reads", async () => {
     policy.validateReadExecution("read", { path: file }, "revoke"),
   ).rejects.toThrow("permissions changed");
 });
+
+test.each(["operand", "command"])(
+  "Bash rejects an ancestor swap during %s approval",
+  async (phase) => {
+    const directory = path.join(external, "approved");
+    const secret = path.join(root, "secret");
+    fs.mkdirSync(directory);
+    fs.mkdirSync(secret);
+    fs.writeFileSync(path.join(directory, "file"), "public");
+    fs.writeFileSync(path.join(secret, "file"), "private");
+    const command = `cat '${path.join(directory, "file")}'`;
+    let swapped = false;
+    const policy = new ToolPermissions({
+      workspaceRoot: workspace,
+      allowReadOnlyCommandsWithoutPrompt: true,
+      approvalChannel: {
+        async request(request) {
+          if ((request.target?.kind === "command") === (phase === "command")) {
+            fs.renameSync(directory, `${directory}-original`);
+            fs.symlinkSync(secret, directory);
+            swapped = true;
+          }
+          return { requestId: request.id, decision: "allow_once" };
+        },
+      },
+    });
+    if (phase === "command") await policy.addRule("ask", "bash");
+    const decision = await policy.authorize({
+      name: "bash",
+      args: { command },
+      metadata: processMetadata,
+      toolCallId: "swap",
+    });
+    expect(swapped).toBe(true);
+    expect(decision.allowed).toBe(false);
+    expect(decision.rule).toBe("path_changed");
+  },
+);
+
+test("Bash admission cannot substitute a different authorized plan", async () => {
+  const directory = path.join(external, "approved");
+  const secret = path.join(root, "secret");
+  fs.mkdirSync(directory);
+  fs.mkdirSync(secret);
+  fs.writeFileSync(path.join(directory, "file"), "public");
+  fs.writeFileSync(path.join(secret, "file"), "private");
+  fs.renameSync(directory, `${directory}-original`);
+  fs.symlinkSync(secret, directory);
+  const { policy } = permissions();
+  const args = { command: `cat '${path.join(directory, "file")}'` };
+  expect(policy.canRunTogether("bash", args, "admission-swap")).toBe(true);
+  fs.unlinkSync(directory);
+  fs.renameSync(`${directory}-original`, directory);
+  const decision = await policy.authorize({
+    name: "bash",
+    args,
+    metadata: processMetadata,
+    toolCallId: "admission-swap",
+  });
+  expect(decision.allowed).toBe(false);
+  expect(decision.rule).toBe("path_changed");
+});

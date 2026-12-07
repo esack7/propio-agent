@@ -420,12 +420,24 @@ export class ToolPermissions {
     const admittedPlan = this.consumeAdmittedRead(input);
     const target = JSON.stringify(this.policyRequest(input).target);
     const paths = await this.authorizeReadOperands(input);
-    if (paths && !paths.allowed) return paths;
+    if (paths && typeof paths !== "string") return paths;
+    if (admittedPlan && admittedPlan !== paths)
+      return {
+        allowed: false,
+        actor: "application",
+        rule: "path_changed",
+        reason: "Read operands changed since admission",
+      };
     const decision = await this.decideAndNotify(input);
     input.signal?.throwIfAborted();
     if (
       decision.allowed &&
-      target !== JSON.stringify(this.policyRequest(input).target)
+      (target !== JSON.stringify(this.policyRequest(input).target) ||
+        (typeof paths === "string" &&
+          paths !==
+            JSON.stringify(
+              classifyReadCommands(input.args, this.toolWorkspaceRoot),
+            )))
     )
       return {
         allowed: false,
@@ -434,7 +446,7 @@ export class ToolPermissions {
         reason: "Read target changed during authorization",
       };
     if (decision.allowed) {
-      this.approveRead(input, admittedPlan);
+      this.approveRead(input, paths);
       this.rememberPathRead(input, target);
     }
     this.lastDecision = {
@@ -494,7 +506,7 @@ export class ToolPermissions {
 
   private async authorizeReadOperands(
     input: ToolAuthorizationInput,
-  ): Promise<AgentToolPolicyDecision | undefined> {
+  ): Promise<AgentToolPolicyDecision | string | undefined> {
     if (!this.readApproval(input)) return;
     const commands = classifyReadCommands(input.args, this.toolWorkspaceRoot);
     if (!commands) return;
@@ -529,7 +541,7 @@ export class ToolPermissions {
         rule: "path_changed",
         reason: "Read operands changed during authorization",
       };
-    return undefined;
+    return fingerprint;
   }
 
   /** Examine every operand for hard constraints before opening any approval. */
@@ -589,19 +601,15 @@ export class ToolPermissions {
 
   private approveRead(
     input: ToolAuthorizationInput,
-    admittedPlan: string | undefined,
+    plan: string | undefined,
   ): void {
-    if (!admittedPlan && !this.readApproval(input)) return;
+    if (!plan) return;
     const key = input.toolCallId ?? this.readKey(input.args);
     const plans = this.approvedReads.get(key) ?? [];
     // Keep cancelled entries until consumed so execution cannot fall back to
     // the shell, including for legacy callers without a tool-call ID.
     plans.push({
-      plan:
-        admittedPlan ??
-        JSON.stringify(
-          classifyReadCommands(input.args, this.toolWorkspaceRoot),
-        ),
+      plan,
       signal: input.signal,
       policy: this.readPolicyIdentity(),
     });

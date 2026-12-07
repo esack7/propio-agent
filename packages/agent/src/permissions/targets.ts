@@ -21,11 +21,12 @@ export interface PolicyTargetContext {
   readonly resolvePath: (rawPath: unknown) => string;
   /** Set for an MCP tool: the configured name of its server. */
   readonly mcpServerName?: string;
+  /** Directory containing this workspace’s saved history. */
+  readonly sessionHistoryDir?: string;
   /**
    * Renames a resolved path into the terms the rules are written in, when
    * those differ from this process's own (a sandbox mount, for example).
    */
-  readonly sessionHistoryDir?: string;
   readonly translatePath?: (resolvedPath: string) => string;
 }
 
