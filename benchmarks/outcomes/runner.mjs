@@ -244,13 +244,7 @@ function eventMetrics(events) {
   const terminals = events.filter((event) =>
     ["tool_execution_completed", "tool_execution_failed"].includes(event.type),
   );
-  const failed = terminals.filter(
-    (event) =>
-      event.payload.status !== "success" ||
-      /nonzero|launch_failure|timed_out/.test(
-        event.payload.outcome?.classification ?? "",
-      ),
-  );
+  const failed = terminals.filter(isFailedExecution);
   const known = events.length > 0;
   return {
     failedCalls: known ? failed.length : null,
@@ -262,7 +256,7 @@ function eventMetrics(events) {
           ["grep", "find", "bash"].includes(event.payload.toolName),
         ).length
       : null,
-    approvalWaitMs: known && !events.some(isApproval) ? 0 : null,
+    approvalWaitMs: approvalWait(events, known),
   };
 }
 
@@ -320,21 +314,7 @@ function issuedCallsWereDispatched(starts, issued) {
 }
 
 export function sessionExecutionCounts(provider, events) {
-  if (!provider)
-    return {
-      modelCalls: events.some(
-        (event) => event.type === "provider_attempt_started",
-      )
-        ? new Set(
-            events
-              .filter((event) => event.type === "provider_attempt_started")
-              .map((event) => event.identity.attemptId),
-          ).size
-        : null,
-      toolCalls: events.length ? sessionExecutionStarts(events).size : null,
-      // Standard journals omit operands; identical argument keys cannot prove a repeat.
-      repeatedReads: null,
-    };
+  if (!provider) return liveExecutionCounts(events);
   const starts = sessionExecutionStarts(events);
   // The scripted transport records responses once, independently of cumulative inputs.
   // Only correlate operands when every issued call was actually dispatched.
@@ -543,4 +523,30 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(error.message);
     process.exitCode = 1;
   });
+}
+
+function isFailedExecution(event) {
+  if (event.payload.status !== "success") return true;
+  return /nonzero|launch_failure|timed_out/.test(
+    event.payload.outcome?.classification ?? "",
+  );
+}
+
+function approvalWait(events, known) {
+  if (!known || events.some(isApproval)) return null;
+  return 0;
+}
+
+function liveExecutionCounts(events) {
+  const attempts = events.filter(
+    (event) => event.type === "provider_attempt_started",
+  );
+  return {
+    modelCalls: attempts.length
+      ? new Set(attempts.map((event) => event.identity.attemptId)).size
+      : null,
+    toolCalls: events.length ? sessionExecutionStarts(events).size : null,
+    // Standard journals omit operands and cannot establish repeated reads.
+    repeatedReads: null,
+  };
 }

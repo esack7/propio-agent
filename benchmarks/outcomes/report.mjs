@@ -2,7 +2,11 @@ import { sessionTasks } from "./session-summary.mjs";
 import { createHash } from "node:crypto";
 import { readFile, readdir, open, rm } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
-import { aggregateMeasurements, efficiencyVerdict } from "./measurements.mjs";
+import {
+  aggregateMeasurements,
+  efficiencyVerdict,
+  scheduledRows,
+} from "./measurements.mjs";
 import { fileURLToPath } from "node:url";
 import {
   readConfigurationJson,
@@ -173,9 +177,7 @@ export async function observeTrial(home) {
 }
 
 export function summarize(report) {
-  const rows = report.schedule.map(({ task, trial }) =>
-    report.trials.find((row) => row.task === task && row.trial === trial),
-  );
+  const rows = scheduledRows(report);
   const count = (items) => ({
     scheduled: items.length,
     passed: items.filter((row) => row?.outcome === "passed").length,
@@ -246,16 +248,15 @@ function selectedReportTasks(options) {
 }
 
 export async function runReport(options = {}) {
-  if (options.workload && options.workload !== "session-summary")
-    throw new Error("Unknown workload");
+  validateWorkload(options.workload);
   validateProviderConfiguration(options.providerConfig);
   const repeats = repeatCount(options);
   const selectedTasks = selectedReportTasks(options);
   const report = {
     version: 1,
-    workload: options.workload ?? "default",
+    workload: workloadName(options),
     harnessSha256: await harnessIdentity(),
-    taskSetVersion: options.workload === "session-summary" ? 2 : 1,
+    taskSetVersion: taskSetVersion(options),
     tasks: selectedTasks,
     configuration: configuration(options),
     binary: await binaryIdentity(options.cliPath),
@@ -307,10 +308,7 @@ function compatibilityIssues(left, right) {
   const issues = [];
   if (![left.version, right.version].every((version) => version === 1))
     issues.push("unsupported report version");
-  if (
-    left.workload !== right.workload ||
-    left.harnessSha256 !== right.harnessSha256
-  )
+  if (!matchingHarness(left, right))
     issues.push("incompatible workload or harness");
   if (!matchingFixtures(left, right)) issues.push("incompatible fixtures");
   if (JSON.stringify(left.schedule) !== JSON.stringify(right.schedule))
@@ -467,3 +465,23 @@ if (process.argv[1] === fileURLToPath(import.meta.url))
     );
     process.exitCode = 1;
   });
+
+function validateWorkload(workload) {
+  if (workload && workload !== "session-summary")
+    throw new Error("Unknown workload");
+}
+
+function workloadName(options) {
+  return options.workload ?? "default";
+}
+
+function taskSetVersion(options) {
+  return options.workload === "session-summary" ? 2 : 1;
+}
+
+function matchingHarness(left, right) {
+  return (
+    left.workload === right.workload &&
+    left.harnessSha256 === right.harnessSha256
+  );
+}
