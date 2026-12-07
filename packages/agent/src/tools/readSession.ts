@@ -19,6 +19,7 @@ interface Message {
 }
 interface Candidate {
   file: string;
+  recordDigest: string;
   messages: Message[];
   warnings?: string[];
 }
@@ -479,10 +480,11 @@ async function codex(
   const fd = openRecord(file, false);
   const stream = fs.createReadStream(file, {
     fd,
-    encoding: "utf8",
     end: budget - 1,
     highWaterMark: 4096,
   });
+  const digest = createHash("sha256");
+  stream.on("data", (chunk: Buffer) => digest.update(chunk));
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
   const messages: Message[] = [];
   let matches = false;
@@ -504,7 +506,9 @@ async function codex(
     lines.close();
     stream.destroy();
   }
-  return matches ? { file, messages, warnings } : undefined;
+  return matches
+    ? { file, messages, warnings, recordDigest: digest.digest("hex") }
+    : undefined;
 }
 function validateCodexMetadata(item: RecordValue, line: number): void {
   if ((line === 1) !== (item.type === "session_meta"))
@@ -555,7 +559,8 @@ function injectedCodexContext(text: string): boolean {
 }
 
 function propio(file: string, id: string): Candidate | undefined {
-  const snapshot = record(JSON.parse(readRecord(file)));
+  const raw = readRecord(file);
+  const snapshot = record(JSON.parse(raw));
   if (
     record(snapshot.metadata).sessionId !== id &&
     path.basename(file, ".json") !== id
@@ -585,7 +590,11 @@ function propio(file: string, id: string): Candidate | undefined {
         reference: `${path.basename(file)}:turn:${index}:final`,
       });
   });
-  return { file, messages };
+  return {
+    file,
+    messages,
+    recordDigest: createHash("sha256").update(raw).digest("hex"),
+  };
 }
 
 function assertUnlinkedAncestors(filename: string): void {

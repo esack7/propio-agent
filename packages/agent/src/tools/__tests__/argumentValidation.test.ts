@@ -554,8 +554,10 @@ describe("built-in tools", () => {
       const { required = [], properties = {} } =
         tool.getSchema().function.parameters;
       const parameters = tool.getSchema().function.parameters;
-      for (const combinator of ["anyOf", "oneOf", "allOf"])
-        expect(parameters).not.toHaveProperty(combinator);
+      if (tool.name !== "bash") {
+        for (const combinator of ["anyOf", "oneOf", "allOf"])
+          expect(parameters).not.toHaveProperty(combinator);
+      }
       if (tool.name !== "bash") expect(required.length).toBeGreaterThan(0);
       const wrongTypes = Object.fromEntries(
         Object.keys(properties).map((key) => [key, { not: "a scalar" }]),

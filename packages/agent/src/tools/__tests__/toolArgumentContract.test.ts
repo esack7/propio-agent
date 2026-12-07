@@ -236,7 +236,16 @@ test.each(["openai", "meta", "plan"] as const)(
     } catch {
       /* Deliberately refused by the deterministic transport. */
     }
-    expect(body.tools).toEqual(
+    const emittedTools =
+      type === "plan"
+        ? (body.tools as { type: string; name: string; tools: unknown[] }[])[0]
+            ?.tools
+        : body.tools;
+    if (type === "plan")
+      expect(body.tools).toEqual([
+        expect.objectContaining({ type: "namespace", name: "functions" }),
+      ]);
+    expect(emittedTools).toEqual(
       schemas.map((schema) =>
         expect.objectContaining({
           type: "function",
