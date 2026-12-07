@@ -54,15 +54,17 @@ function inspectPaths(
   cwd: string,
   root: string,
   recursive: boolean,
+  external = false,
 ): string[] {
   const found: string[] = [];
   let bytes = 0;
   const deadline = performance.now() + 200;
+  let ceiling = root;
   function visit(candidate: string, descend: boolean): void {
     if (found.length >= 2000 || performance.now() > deadline)
       throw new Error("Read traversal limit");
     const actual = fs.realpathSync(candidate);
-    if (!inside(actual, root) || fs.lstatSync(candidate).isSymbolicLink())
+    if (!inside(actual, ceiling) || fs.lstatSync(candidate).isSymbolicLink())
       throw new Error("Read outside root or symlink");
     const stat = fs.statSync(actual);
     bytes += inspectedSize(stat);
@@ -73,7 +75,11 @@ function inspectPaths(
         visit(path.join(actual, child), recursive);
     }
   }
-  for (const operand of operands) visit(path.resolve(cwd, operand), true);
+  for (const operand of operands) {
+    const resolved = path.resolve(cwd, operand);
+    ceiling = external ? fs.realpathSync(resolved) : root;
+    visit(resolved, true);
+  }
   return found;
 }
 
@@ -166,6 +172,7 @@ function fileInvocation(
   args: string[],
   cwd: string,
   root: string,
+  external = false,
 ): Invocation | undefined {
   let operands: string[];
   let argv: string[];
@@ -184,7 +191,7 @@ function fileInvocation(
       ...operands.map((arg) => path.resolve(cwd, arg)),
     ];
   }
-  const paths = inspectPaths(operands, cwd, root, false);
+  const paths = inspectPaths(operands, cwd, root, false, external);
   if (name === "cat" && paths.some((item) => !fs.statSync(item).isFile()))
     return;
   return { executable: executable(name), argv, paths };
@@ -217,13 +224,20 @@ function searchInvocation(
   args: string[],
   cwd: string,
   root: string,
+  external = false,
 ): Invocation | undefined {
   const flags = searchFlags(args);
   if (!flags) return;
   const pattern = args.shift();
   if (pattern === undefined || pattern.length > 1000) return;
   if (args.some((arg) => arg.startsWith("-"))) return;
-  const paths = inspectPaths(args.length ? args : ["."], cwd, root, true);
+  const paths = inspectPaths(
+    args.length ? args : ["."],
+    cwd,
+    root,
+    true,
+    external,
+  );
   const files = paths.filter((item) => fs.statSync(item).isFile());
   if (!files.length) return;
   return {
@@ -246,6 +260,7 @@ function findInvocation(
   args: string[],
   cwd: string,
   root: string,
+  external = false,
 ): Invocation | undefined {
   const validName =
     args.length === 3 && args[1] === "-name" && /^[\w.*?-]+$/.test(args[2]!);
@@ -254,7 +269,7 @@ function findInvocation(
   return {
     executable: executable("find"),
     argv: [path.resolve(cwd, args[0]), ...args.slice(1)],
-    paths: inspectPaths([args[0]], cwd, root, true),
+    paths: inspectPaths([args[0]], cwd, root, true, external),
   };
 }
 
@@ -323,16 +338,17 @@ function invocation(
   tokens: string[],
   cwd: string,
   root: string,
+  external = false,
 ): Invocation | undefined {
   const [name, ...args] = tokens;
   switch (name) {
     case "cat":
     case "ls":
-      return fileInvocation(name, args, cwd, root);
+      return fileInvocation(name, args, cwd, root, external);
     case "rg":
-      return searchInvocation(args, cwd, root);
+      return searchInvocation(args, cwd, root, external);
     case "find":
-      return findInvocation(args, cwd, root);
+      return findInvocation(args, cwd, root, external);
     case "sqlite3":
       return sqliteInvocation(args, cwd, root);
     case "git": {
@@ -354,6 +370,7 @@ function invocation(
 export function classifyReadCommands(
   args: Readonly<Record<string, unknown>>,
   workspace: string,
+  external = false,
 ): ReadCommand[] | undefined {
   if (
     typeof args.command !== "string" ||
@@ -374,7 +391,7 @@ export function classifyReadCommands(
     for (const command of segments) {
       const tokens = words(command);
       if (!tokens) return;
-      const parsed = invocation(tokens, cwd, root);
+      const parsed = invocation(tokens, cwd, root, external);
       if (!parsed) return;
       result.push({ command: command.trim(), ...parsed });
     }

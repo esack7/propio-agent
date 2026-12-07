@@ -666,6 +666,7 @@ export class Agent {
       options.configurationOrigins,
     );
     this.toolPermissions = new ToolPermissions({
+      sessionHistoryDir: options.sessionsDir,
       ...options.permissions,
       workspaceRoot: options.configurationSnapshot?.workspace,
       store: Agent.resolvePermissionStore(
@@ -693,11 +694,22 @@ export class Agent {
         this.runtimeConfig.pinnedMemoryMaxContentLength,
     });
     this.toolRegistry = createDefaultToolRegistry({
+      beforeReadExecution: (name, args, toolCallId) =>
+        this.toolPermissions.validateReadExecution(name, args, toolCallId),
       sessionHistoryDir: options.sessionsDir,
-      codexSessionRoots:
-        process.env.IS_SANDBOX === "true"
-          ? []
-          : this.runtimeConfig.codexSessionRoots,
+      validateSessionHistoryRoot: (root) => {
+        if (process.env.IS_SANDBOX !== "true") return;
+        const workspace = fs.realpathSync(
+          options.configurationSnapshot?.workspace ?? process.cwd(),
+        );
+        const relative = path.relative(workspace, fs.realpathSync(root));
+        if (
+          relative === ".." ||
+          relative.startsWith(`..${path.sep}`) ||
+          path.isAbsolute(relative)
+        )
+          throw new Error("History root is outside sandbox workspace");
+      },
       taskList: this.taskList,
       taskToolInvoker: (instruction, context) => {
         if (!this.delegationRuntime || !this.activeTurn)

@@ -2,6 +2,7 @@ import type { ToolMetadata } from "@propio-ai/tools";
 import type { PathToolOptions } from "./localOptions.js";
 import type { ToolExecutionContext } from "@propio-ai/tools/execution";
 import * as fsPromises from "fs/promises";
+import * as fs from "node:fs";
 import { PresentedTool } from "@propio-ai/tools/interface";
 import {
   displayTitle,
@@ -222,12 +223,14 @@ export class ReadTool implements PresentedTool {
     const limit = args.limit as number | undefined;
 
     try {
-      const stats = await fsPromises.stat(path);
-      if (stats.isDirectory()) {
+      const canonical = fs.realpathSync(path);
+      const stats = await fsPromises.stat(canonical);
+      if (stats.isDirectory())
         throw new Error(`Path is a directory, not a file: ${rawPath}`);
-      }
+      if (!stats.isFile())
+        throw new Error(`Path is not a regular file: ${rawPath}`);
 
-      const content = await readUtf8TextFile(path);
+      const content = await readUtf8TextFile(path, canonical);
 
       if (startLine !== undefined || lineCount !== undefined) {
         return this.sliceByLines(content, startLine, lineCount);

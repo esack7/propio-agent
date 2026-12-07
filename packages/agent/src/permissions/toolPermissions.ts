@@ -1,5 +1,5 @@
 import {
-  classifyReadCommands,
+  classifyReadCommands as classifyCommands,
   executeReadCommands,
   type ShellExecutionOptions,
   type ShellExecutor,
@@ -38,6 +38,15 @@ import {
 } from "./sandboxPaths.js";
 import { resolvePolicyTarget } from "./targets.js";
 
+// Only this policy owner may classify external operands; standalone executors
+// keep their workspace-only default.
+function classifyReadCommands(
+  args: Readonly<Record<string, unknown>>,
+  workspace: string,
+) {
+  return classifyCommands(args, workspace, true);
+}
+
 /** The single owner of rules in the CLI. A server would pass its own. */
 export const LOCAL_PERMISSION_OWNER: OwnerScope = "local";
 
@@ -45,6 +54,7 @@ export const NON_INTERACTIVE_RULE = "non_interactive";
 export const GLOBAL_INSTALL_ENV_RULE = "env:PROPIO_ALLOW_GLOBAL_INSTALLS";
 
 export interface ToolPermissionsOptions {
+  readonly sessionHistoryDir?: string;
   readonly store?: PermissionStore;
   readonly owner?: OwnerScope;
   /** Defaults to the process working directory, as the built-in tools do. */
@@ -252,6 +262,7 @@ export class ToolPermissions {
   beginTurn(): void {
     this.admittedReads.clear();
     this.approvedReads.clear();
+    this.pathReads.clear();
   }
 
   /** Read stored rules again without invalidating in-flight audited intent. */
@@ -367,7 +378,11 @@ export class ToolPermissions {
     const decision = this.evaluatePolicy(input, engine);
     if (decision.outcome === "ask") {
       engine.abandon(decision.request.id);
-      if (decision.source === "mode" && this.readApproval(input)) {
+      if (
+        decision.source === "mode" &&
+        decision.request.target?.kind !== "path" &&
+        this.readApproval(input)
+      ) {
         return {
           outcome: "allow",
           rule: "settings:read_only_commands",
@@ -384,8 +399,33 @@ export class ToolPermissions {
     input: ToolAuthorizationInput,
   ): Promise<AgentToolPolicyDecision> {
     const admittedPlan = this.consumeAdmittedRead(input);
+    const target = JSON.stringify(this.policyRequest(input).target);
+    const paths = await this.authorizeReadOperands(input);
+    if (paths && !paths.allowed) return paths;
     const decision = await this.decideAndNotify(input);
-    if (decision.allowed) this.approveRead(input, admittedPlan);
+    input.signal?.throwIfAborted();
+    if (
+      decision.allowed &&
+      target !== JSON.stringify(this.policyRequest(input).target)
+    )
+      return {
+        allowed: false,
+        actor: "application",
+        rule: "path_changed",
+        reason: "Read target changed during authorization",
+      };
+    if (decision.allowed) {
+      this.approveRead(input, admittedPlan);
+      if (
+        input.toolCallId &&
+        input.metadata.readOnly &&
+        this.policyRequest(input).target?.kind === "path"
+      )
+        this.pathReads.set(input.toolCallId, {
+          target,
+          policy: this.readPolicyIdentity(),
+        });
+    }
     this.lastDecision = {
       toolName: input.name,
       allowed: decision.allowed,
@@ -394,6 +434,96 @@ export class ToolPermissions {
       ...(decision.reason === undefined ? {} : { reason: decision.reason }),
     };
     return decision;
+  }
+
+  private readonly pathReads = new Map<
+    string,
+    { target: string | undefined; policy: string }
+  >();
+
+  /** Consume the same call's path approval at the local implementation boundary. */
+  async validateReadExecution(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    toolCallId?: string,
+  ): Promise<void> {
+    // Explicit registry consumers own their authorization; runtime calls have IDs.
+    if (!toolCallId) return;
+    const proof = this.pathReads.get(toolCallId);
+    this.pathReads.delete(toolCallId);
+    if (!proof) throw new Error("Missing path read authorization");
+    await this.refresh();
+    const input = {
+      name,
+      args,
+      metadata: {
+        capabilities: ["read"] as const,
+        readOnly: true,
+        concurrencySafe: true,
+      },
+    };
+    if (
+      proof.policy !== this.readPolicyIdentity() ||
+      proof.target !== JSON.stringify(this.policyRequest(input).target)
+    )
+      throw new Error("Read path or permissions changed after authorization");
+  }
+
+  private async authorizeReadOperands(
+    input: ToolAuthorizationInput,
+  ): Promise<AgentToolPolicyDecision | undefined> {
+    if (!this.readApproval(input)) return;
+    const commands = classifyReadCommands(input.args, this.toolWorkspaceRoot);
+    if (!commands) return;
+    const fingerprint = JSON.stringify(commands);
+    const engine = await this.loadEngine();
+    const original = engine.evaluate(this.policyRequest(input));
+    if (original.outcome === "ask") engine.abandon(original.request.id);
+    if (original.outcome === "deny")
+      return denied(input.name, original, engine.mode);
+    const requests = commands.flatMap((command) => [
+      ...(commands.length > 1
+        ? [
+            {
+              ...this.policyRequest(input),
+              target: { kind: "command" as const, command: command.command },
+            },
+          ]
+        : []),
+      ...this.readPathRequests(command.command, command.paths),
+    ]);
+    // Examine every operand for hard constraints before opening any approval.
+    for (const request of requests) {
+      const decision = engine.evaluate(request);
+      if (decision.outcome === "ask") engine.abandon(decision.request.id);
+      if (decision.outcome === "deny")
+        return denied(input.name, decision, engine.mode);
+    }
+    for (const request of requests) {
+      input.signal?.throwIfAborted();
+      const decision = engine.evaluate(request);
+      if (decision.outcome === "deny")
+        return denied(input.name, decision, engine.mode);
+      if (decision.outcome !== "ask") continue;
+      const answer = await this.ask(
+        engine,
+        input,
+        decision.request,
+        decision.source === "mode" ? undefined : decision.rule,
+      );
+      if (!answer.allowed) return answer;
+    }
+    if (
+      fingerprint !==
+      JSON.stringify(classifyReadCommands(input.args, this.toolWorkspaceRoot))
+    )
+      return {
+        allowed: false,
+        actor: "application",
+        rule: "path_changed",
+        reason: "Read operands changed during authorization",
+      };
+    return undefined;
   }
 
   private consumeAdmittedRead(
@@ -426,6 +556,7 @@ export class ToolPermissions {
           classifyReadCommands(input.args, this.toolWorkspaceRoot),
         ),
       signal: input.signal,
+      policy: this.readPolicyIdentity(),
     });
     this.approvedReads.set(key, plans);
   }
@@ -445,7 +576,9 @@ export class ToolPermissions {
   ): Promise<AgentToolPolicyDecision> {
     const engine = await this.loadEngine();
     const request = this.policyRequest(input);
-    const decision = this.evaluatePolicy(input, engine);
+    const decision = this.readApproval(input)
+      ? engine.evaluate(request)
+      : this.evaluatePolicy(input, engine);
     const mode = engine.mode;
     if (decision.outcome !== "ask") {
       return decision.outcome === "allow"
@@ -487,8 +620,12 @@ export class ToolPermissions {
 
   private readonly approvedReads = new Map<
     string,
-    { plan: string; signal?: AbortSignal }[]
+    { plan: string; signal?: AbortSignal; policy: string }[]
   >();
+
+  private readPolicyIdentity(): string {
+    return JSON.stringify([this.engine?.describe(), this.listSessionGrants()]);
+  }
 
   private readKey(args: Readonly<Record<string, unknown>>): string {
     return JSON.stringify([
@@ -557,7 +694,22 @@ export class ToolPermissions {
           durationMs: 0,
         };
       }
-      return executeReadCommands(options, commands, fallback);
+      const identity = this.readPolicyIdentity();
+      return executeReadCommands(options, commands, async (nativeOptions) => {
+        options.abortSignal?.throwIfAborted();
+        await this.refresh();
+        if (
+          identity !== this.readPolicyIdentity() ||
+          approved !==
+            JSON.stringify(
+              classifyReadCommands(executionArgs, this.toolWorkspaceRoot),
+            )
+        )
+          throw new Error(
+            "Read operands or permissions changed before native execution",
+          );
+        return fallback(nativeOptions);
+      });
     };
   }
 
@@ -585,6 +737,8 @@ export class ToolPermissions {
       throw new Error("Missing audited read authorization");
     }
     approved?.signal?.throwIfAborted();
+    if (approved && approved.policy !== this.readPolicyIdentity())
+      throw new Error("Read permissions changed after authorization");
     return approved?.plan;
   }
 
@@ -651,6 +805,7 @@ export class ToolPermissions {
           },
           target: {
             kind: "path",
+            ...(fs.statSync(operand).isDirectory() ? { directory: true } : {}),
             path: this.translatePath?.(operand) ?? operand,
           },
         });
@@ -671,9 +826,17 @@ export class ToolPermissions {
         return decision;
       }
       if (decision.outcome !== "ask") continue;
-      if (decision.source === "mode" || pending)
-        engine.abandon(decision.request.id);
-      else pending = decision;
+      if (!pending) pending = decision;
+      else if (
+        pending.outcome === "ask" &&
+        pending.source === "mode" &&
+        (decision.source !== "mode" ||
+          (decision.request.target?.kind === "path" &&
+            pending.request.target?.kind !== "path"))
+      ) {
+        engine.abandon(pending.request.id);
+        pending = decision;
+      } else engine.abandon(decision.request.id);
     }
     return pending;
   }
@@ -710,6 +873,7 @@ export class ToolPermissions {
       args: input.args as JsonObject,
       metadata: input.metadata,
       target: resolvePolicyTarget(input.name, input.args, {
+        sessionHistoryDir: this.options.sessionHistoryDir,
         workspaceRoot: this.workspaceRoot,
         resolvePath: (rawPath) =>
           resolveToolPath(rawPath, this.toolWorkspaceRoot),

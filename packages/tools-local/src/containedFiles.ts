@@ -1,6 +1,6 @@
 /// <reference types="node" preserve="true" />
 
-import type { Dirent } from "fs";
+import { realpathSync, lstatSync, type Dirent } from "fs";
 import * as fsPromises from "fs/promises";
 import * as path from "path";
 import { Minimatch } from "minimatch";
@@ -34,7 +34,7 @@ export async function listContainedFiles(
   });
   const walk = new ContainedWalk(
     matcher,
-    await fsPromises.realpath(rootPath),
+    realpathSync(rootPath),
     readDirectory,
   );
   await walk.directory(rootPath, "");
@@ -55,6 +55,15 @@ class ContainedWalk {
   ) {}
 
   async directory(directory: string, relative: string): Promise<void> {
+    const actual = realpathSync(directory);
+    const resolvedRelative = path.relative(this.realRoot, actual);
+    if (
+      resolvedRelative === ".." ||
+      resolvedRelative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(resolvedRelative) ||
+      (relative !== "" && lstatSync(directory).isSymbolicLink())
+    )
+      throw new Error("Search directory escaped authorized root");
     const entries = await this.list(directory, relative);
     for (const entry of entries.sort(byName)) {
       const entryRelative = relative ? `${relative}/${entry.name}` : entry.name;

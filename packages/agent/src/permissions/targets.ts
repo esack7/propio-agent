@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import type { PolicyTarget } from "../policy/index.js";
+import { getWorkspaceSessionsDir } from "../sessions/sessionHistory.js";
 import { normalizeMcpNameSegment } from "../mcp/toolName.js";
 
 /** Built-in tools that act on the file named by their `path` argument. */
@@ -24,6 +25,7 @@ export interface PolicyTargetContext {
    * Renames a resolved path into the terms the rules are written in, when
    * those differ from this process's own (a sandbox mount, for example).
    */
+  readonly sessionHistoryDir?: string;
   readonly translatePath?: (resolvedPath: string) => string;
 }
 
@@ -112,8 +114,15 @@ export function resolvePolicyTarget(
     };
   }
   if (toolName === "bash") return commandTarget(args, context);
-  if (PATH_TOOLS.has(toolName)) {
-    const resolved = resolveSymbolicLinks(context.resolvePath(args.path));
+  if (PATH_TOOLS.has(toolName) || toolName === "read_session") {
+    const raw =
+      toolName === "read_session"
+        ? args.source === "propio"
+          ? (context.sessionHistoryDir ??
+            getWorkspaceSessionsDir(context.workspaceRoot))
+          : (args.root ?? ".")
+        : args.path;
+    const resolved = resolveSymbolicLinks(context.resolvePath(raw));
     return {
       kind: "path",
       ...(fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()

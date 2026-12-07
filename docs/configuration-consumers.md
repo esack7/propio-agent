@@ -267,30 +267,21 @@ the runtime ID, the result is `ambiguous`; use the saved snapshot ID to select o
 References identify the snapshot filename and turn, or the rollout filename and
 line. Repeated messages in different turns remain separate.
 
-Codex lookup defaults to workspace-local roots. To select an external rollout
-root, put absolute paths in **user** `~/.propio/settings.json`:
+Codex lookup accepts an explicit file or directory `root` through the same
+path-scoped read permissions as `read`, `grep`, `find`, `ls` and audited read-only
+Bash. For example, request `read_session` with `source: "codex"`, an exact
+`session_id`, and `root: "/absolute/path/to/synthetic/rollouts"`. Interactive
+approval can cover this call once, or the explicitly selected scope for the
+session or workspace. An exact file grant never authorizes its siblings.
+Explicit ask/deny rules and mode restrictions still apply.
 
-```json
-{
-  "runtime": {
-    "codexSessionRoots": ["/absolute/path/to/selected/codex/rollouts"]
-  }
-}
-```
+There is no format-specific root setting or ambient home scan. Legacy
+`runtime.codexSessionRoots` is rejected with migration guidance; previous roots
+are never converted into grants. Remove that setting and approve a shared read
+scope explicitly. Project content cannot confer read access.
 
-This setting is rejected in project settings. There is no environment override,
-ambient home scan, or automatic selection of `~/.codex`. The model supplies
-`source: "codex"`, an exact `session_id`, and `root` selecting the workspace or
-a directory within a configured root. Roots and records must be owned by the
-current user; linked roots, ancestors and records are refused. Discovery remains
-bounded and reports incomplete discovery when its budget is exhausted.
-
-Hosts can supply `runtimeConfig.codexSessionRoots` to `Agent`, or
-`codexSessionRoots` to `createDefaultToolRegistry` / `createBuiltinToolManifest`
-(or the third argument of `createReadSessionTool`). These are trusted host inputs,
-never model arguments. Authorization of a root does not grant tool execution:
-normal read/external permission rules still apply, including explicit ask/deny.
-Foreground children do not receive `read_session`. The CLI ignores external
-Codex roots in sandbox mode; it adds no mounts or broader home access. Restart
-after changing root configuration. Pagination cursors are bound to source,
-selected root, session ID and the observed record contents.
+Roots and records must be owned by the current user; linked roots, ancestors
+and records are refused. Discovery stays bounded. Foreground children do not
+receive `read_session`. Sandbox reads remain within existing mounts and the
+session reader's workspace ceiling; permissions add no mounts. Pagination cursors
+bind the source, selected root, session ID and observed contents.

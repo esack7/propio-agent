@@ -23,11 +23,11 @@ interface Candidate {
   warnings?: string[];
 }
 
-/** Host-selected roots grant discovery scope, never execution permission. */
+/** Format parsing is independent of the host permission policy. */
 export function createReadSessionTool(
   workspaceRoot: string,
   sessionsDir?: string,
-  codexSessionRoots: readonly string[] = [],
+  validateRoot?: (root: string) => void,
 ): PresentedTool {
   return {
     name: "read_session",
@@ -43,7 +43,7 @@ export function createReadSessionTool(
       function: {
         name: "read_session",
         description:
-          "Read exact Propio workspace session or Codex rollout history. Codex requires a workspace-local or host-authorized root. Returns explicit discovery and pagination status.",
+          "Read exact Propio workspace session or Codex rollout history. Codex requires a read-authorized file or directory root. Returns explicit discovery and pagination status.",
         parameters: {
           type: "object",
           additionalProperties: false,
@@ -67,8 +67,9 @@ export function createReadSessionTool(
           args,
           workspaceRoot,
           sessionsDir,
-          codexSessionRoots,
         );
+        if (source === "codex") validateRoot?.(root);
+        context?.signal?.throwIfAborted();
         const discovery = await discover(root, source, id, context?.signal);
         return renderLookup(discovery, { source, id, limit, binding, cursor });
       } catch (error) {
@@ -112,7 +113,6 @@ function prepareLookup(
   args: Record<string, unknown>,
   workspaceRoot: string,
   sessionsDir?: string,
-  codexSessionRoots: readonly string[] = [],
 ) {
   const { source, id, limit } = lookupArguments(args);
   const workspace = fs.realpathSync(workspaceRoot);
@@ -122,21 +122,6 @@ function prepareLookup(
       : path.resolve(workspace, String(args.root ?? "."));
   if (source === "propio" && args.root !== undefined)
     throw new Error("invalid_arguments");
-  if (source === "codex") {
-    const realRoot = fs.realpathSync(root);
-    const allowed = [workspace, ...codexSessionRoots];
-    if (
-      !allowed.some((allowedRoot) => {
-        try {
-          assertUnlinkedAncestors(allowedRoot);
-          return within(fs.realpathSync(allowedRoot), realRoot);
-        } catch {
-          return false;
-        }
-      })
-    )
-      throw new Error("inaccessible");
-  }
   assertUnlinkedAncestors(root);
   const binding = createHash("sha256")
     .update(JSON.stringify([source, root, id]))
