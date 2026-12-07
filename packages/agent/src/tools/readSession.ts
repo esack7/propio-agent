@@ -92,28 +92,11 @@ export function createReadSessionTool(
         );
         if (source === "codex") validateRoot?.(root);
         context?.signal?.throwIfAborted();
-        const scanOptions = {
-          root,
-          id,
-          binding,
-          limit,
-          signal: context?.signal,
-          validate: validateDiscoveredFile,
-          parse: parseCodexLine,
-          message: codexMessage,
-        };
-        if (source === "codex" && isScanCursor(args.cursor))
-          return await scanHistory({ ...scanOptions, cursor: args.cursor });
-        const discovery = await discover(root, source, id, context?.signal);
-        if (source === "codex" && !discoveryFailure(discovery)) {
-          if (args.cursor !== undefined) throw new Error("invalid_cursor");
-          return await scanHistory({
-            ...scanOptions,
-            file: discovery.candidates[0]!.file,
-            warnings: discovery.warnings,
-          });
-        }
-        return renderLookup(discovery, { source, id, limit, binding, cursor });
+        return await executeLookup(
+          { source, id, limit, root, binding, cursor },
+          args.cursor,
+          context?.signal,
+        );
       } catch (error) {
         return renderLookupError(error);
       }
@@ -652,4 +635,34 @@ function renderLookupError(error: unknown): string {
         ? error.message
         : "History could not be read within the authorized scope.",
   });
+}
+
+async function executeLookup(
+  lookup: ReturnType<typeof prepareLookup>,
+  scanCursor: unknown,
+  signal?: AbortSignal,
+): Promise<string> {
+  const { source, id, limit, root, binding, cursor } = lookup;
+  const scanOptions = {
+    root,
+    id,
+    binding,
+    limit,
+    signal: signal,
+    validate: validateDiscoveredFile,
+    parse: parseCodexLine,
+    message: codexMessage,
+  };
+  if (source === "codex" && isScanCursor(scanCursor))
+    return await scanHistory({ ...scanOptions, cursor: scanCursor });
+  const discovery = await discover(root, source, id, signal);
+  if (source === "codex" && !discoveryFailure(discovery)) {
+    if (scanCursor !== undefined) throw new Error("invalid_cursor");
+    return await scanHistory({
+      ...scanOptions,
+      file: discovery.candidates[0]!.file,
+      warnings: discovery.warnings,
+    });
+  }
+  return renderLookup(discovery, { source, id, limit, binding, cursor });
 }

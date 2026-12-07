@@ -139,18 +139,11 @@ async function scan(
     Date.now() < deadline
   ) {
     options.signal?.throwIfAborted();
-    const { bytesRead } = await new Promise<{ bytesRead: number }>(
-      (resolve, reject) => {
-        fs.read(
-          fd,
-          buffer,
-          0,
-          Math.min(buffer.length, BYTE_LIMIT - bytes),
-          state.offset,
-          (error, count) =>
-            error ? reject(error) : resolve({ bytesRead: count }),
-        );
-      },
+    const bytesRead = await readChunk(
+      fd,
+      buffer,
+      state.offset,
+      BYTE_LIMIT - bytes,
     );
     options.signal?.throwIfAborted();
     bytes += bytesRead;
@@ -166,10 +159,7 @@ async function scan(
       messages,
     );
   }
-  if (eof && (state.pending.length || state.skipping)) {
-    const message = finishLine(state, options, warnings);
-    if (message) messages.push(message);
-  }
+  if (eof) finishPendingLine(state, options, warnings, messages);
   validateVersion(fd, state, options);
   return JSON.stringify({
     status: !eof || warnings.length ? "partial" : "success",
@@ -216,4 +206,32 @@ function validateVersion(fd: number, state: Position, options: Options): void {
     state.version
   )
     throw new Error("invalid_cursor");
+}
+
+function readChunk(
+  fd: number,
+  buffer: Buffer,
+  offset: number,
+  remaining: number,
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    fs.read(
+      fd,
+      buffer,
+      0,
+      Math.min(buffer.length, remaining),
+      offset,
+      (error, count) => (error ? reject(error) : resolve(count)),
+    );
+  });
+}
+function finishPendingLine(
+  state: Position,
+  options: Options,
+  warnings: string[],
+  messages: Message[],
+): void {
+  if (!state.pending.length && !state.skipping) return;
+  const message = finishLine(state, options, warnings);
+  if (message) messages.push(message);
 }
