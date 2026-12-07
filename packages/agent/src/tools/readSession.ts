@@ -156,10 +156,9 @@ function prepareLookup(
   const binding = createHash("sha256")
     .update(JSON.stringify([source, root, id]))
     .digest("hex");
-  const cursor =
-    isCodexCursor(args.cursor)
-      ? undefined
-      : decodeCursor(args.cursor, binding);
+  const cursor = isCodexCursor(args.cursor)
+    ? undefined
+    : decodeCursor(args.cursor, binding);
   return {
     source: source as "codex" | "propio",
     id,
