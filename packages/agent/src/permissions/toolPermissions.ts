@@ -430,15 +430,7 @@ export class ToolPermissions {
       };
     const decision = await this.decideAndNotify(input);
     input.signal?.throwIfAborted();
-    if (
-      decision.allowed &&
-      (target !== JSON.stringify(this.policyRequest(input).target) ||
-        (typeof paths === "string" &&
-          paths !==
-            JSON.stringify(
-              classifyReadCommands(input.args, this.toolWorkspaceRoot),
-            )))
-    )
+    if (decision.allowed && this.readTargetsChanged(input, target, paths))
       return {
         allowed: false,
         actor: "application",
@@ -457,6 +449,19 @@ export class ToolPermissions {
       ...(decision.reason === undefined ? {} : { reason: decision.reason }),
     };
     return decision;
+  }
+
+  private readTargetsChanged(
+    input: ToolAuthorizationInput,
+    target: string | undefined,
+    paths: string | undefined,
+  ): boolean {
+    if (target !== JSON.stringify(this.policyRequest(input).target)) return true;
+    return (
+      paths !== undefined &&
+      paths !==
+        JSON.stringify(classifyReadCommands(input.args, this.toolWorkspaceRoot))
+    );
   }
 
   private rememberPathRead(
