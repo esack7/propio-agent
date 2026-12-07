@@ -507,6 +507,16 @@ function readCodexMetadata(
 ): string {
   // Discovery inspects only the bounded metadata record, never the payload.
   const buffer = Buffer.alloc(Math.min(MAX_LINE + 1, budget));
+  const count = fillMetadataBuffer(fd, buffer);
+  const newline = buffer.subarray(0, count).indexOf(10);
+  consumed(count);
+  if (newline < 0 && count === budget && fs.fstatSync(fd).size > count)
+    throw new Error("incomplete_discovery");
+  if (newline < 0 && count > MAX_LINE) throw new Error("unsupported metadata");
+  return buffer.subarray(0, newline < 0 ? count : newline).toString("utf8");
+}
+
+function fillMetadataBuffer(fd: number, buffer: Buffer): number {
   let count = 0;
   while (count < buffer.length) {
     const read = fs.readSync(
@@ -520,12 +530,7 @@ function readCodexMetadata(
     count += read;
     if (buffer.subarray(0, count).includes(10)) break;
   }
-  const newline = buffer.subarray(0, count).indexOf(10);
-  consumed(count);
-  if (newline < 0 && count === budget && fs.fstatSync(fd).size > count)
-    throw new Error("incomplete_discovery");
-  if (newline < 0 && count > MAX_LINE) throw new Error("unsupported metadata");
-  return buffer.subarray(0, newline < 0 ? count : newline).toString("utf8");
+  return count;
 }
 
 function validateCodexMetadata(item: RecordValue, line: number): void {
