@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
-import { createInterface } from "node:readline";
+import { scanHistory, isScanCursor } from "./historyScanner.js";
 import type { PresentedTool } from "./interface.js";
 import { getWorkspaceSessionsDir } from "../sessions/sessionHistory.js";
 
@@ -92,23 +92,17 @@ export function createReadSessionTool(
         );
         if (source === "codex") validateRoot?.(root);
         context?.signal?.throwIfAborted();
-        const discovery = await discover(root, source, id, context?.signal);
-        return renderLookup(discovery, { source, id, limit, binding, cursor });
+        return await executeLookup(
+          { source, id, limit, root, binding, cursor },
+          args.cursor,
+          context?.signal,
+        );
       } catch (error) {
-        const status =
-          error instanceof Error &&
-          ["invalid_cursor", "invalid_arguments"].includes(error.message)
-            ? error.message
-            : "inaccessible";
-        return JSON.stringify({
-          status,
-          messages: [],
-          error:
-            error instanceof Error &&
-            ["invalid_cursor", "invalid_arguments"].includes(error.message)
-              ? error.message
-              : "History could not be read within the authorized scope.",
-        });
+        // Abort reasons can be DOMExceptions from another realm or arbitrary
+        // caller values; cancellation must not depend on instanceof Error.
+        if (context?.signal?.aborted)
+          return JSON.stringify({ status: "cancelled", messages: [] });
+        return renderLookupError(error);
       }
     },
   };
@@ -158,7 +152,11 @@ function prepareLookup(
   const binding = createHash("sha256")
     .update(JSON.stringify([source, root, id]))
     .digest("hex");
-  const cursor = decodeCursor(args.cursor, binding);
+  if (source !== "codex" && isScanCursor(args.cursor))
+    throw new Error("invalid_cursor");
+  const cursor = isScanCursor(args.cursor)
+    ? undefined
+    : decodeCursor(args.cursor, binding);
   return {
     source: source as "codex" | "propio",
     id,
@@ -369,7 +367,9 @@ async function collectCandidate(
       candidates.push(candidate);
       warnings.push(...(candidate.warnings ?? []));
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === "incomplete_discovery")
+      return MAX_BYTES;
     warnings.push(
       `Unsupported or corrupt record: ${path.relative(root, file).slice(0, 200)}`,
     );
@@ -478,38 +478,30 @@ async function codex(
   consumed: (bytes: number) => void,
 ): Promise<Candidate | undefined> {
   const fd = openRecord(file, false);
-  const stream = fs.createReadStream(file, {
-    fd,
-    end: budget - 1,
-    highWaterMark: 4096,
-  });
-  const digest = createHash("sha256");
-  stream.on("data", (chunk: Buffer) => digest.update(chunk));
-  const lines = createInterface({ input: stream, crlfDelay: Infinity });
-  const messages: Message[] = [];
-  let matches = false;
-  const warnings: string[] = [];
-  let line = 0;
   try {
-    for await (const raw of lines) {
-      line++;
-      const item = parseCodexLine(raw, line, warnings);
-      if (!item) continue;
-      validateCodexMetadata(item, line);
-      if (line === 1) matches = record(item.payload).id === id;
-      if (!matches) break;
-      const message = codexMessage(item, file, line);
-      if (message) messages.push(message);
-    }
+    // Discovery inspects only the bounded metadata record, never the payload.
+    const buffer = Buffer.alloc(Math.min(MAX_LINE + 1, budget));
+    const count = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    const newline = buffer.subarray(0, count).indexOf(10);
+    consumed(count);
+    if (newline < 0 && count === budget && fs.fstatSync(fd).size > count)
+      throw new Error("incomplete_discovery");
+    if (newline < 0 && count > MAX_LINE)
+      throw new Error("unsupported metadata");
+    const item = record(
+      JSON.parse(
+        buffer.subarray(0, newline < 0 ? count : newline).toString("utf8"),
+      ),
+    );
+    validateCodexMetadata(item, 1);
+    return record(item.payload).id === id
+      ? { file, messages: [], recordDigest: "" }
+      : undefined;
   } finally {
-    consumed(stream.bytesRead);
-    lines.close();
-    stream.destroy();
+    fs.closeSync(fd);
   }
-  return matches
-    ? { file, messages, warnings, recordDigest: digest.digest("hex") }
-    : undefined;
 }
+
 function validateCodexMetadata(item: RecordValue, line: number): void {
   if ((line === 1) !== (item.type === "session_meta"))
     throw new Error("unsupported metadata");
@@ -636,4 +628,53 @@ function readRecord(filename: string): string {
   } finally {
     fs.closeSync(fd);
   }
+}
+
+function renderLookupError(error: unknown): string {
+  const status =
+    error instanceof Error && error.name === "AbortError"
+      ? "cancelled"
+      : error instanceof Error &&
+          ["invalid_cursor", "invalid_arguments"].includes(error.message)
+        ? error.message
+        : "inaccessible";
+  return JSON.stringify({
+    status,
+    messages: [],
+    error:
+      error instanceof Error &&
+      ["invalid_cursor", "invalid_arguments"].includes(error.message)
+        ? error.message
+        : "History could not be read within the authorized scope.",
+  });
+}
+
+async function executeLookup(
+  lookup: ReturnType<typeof prepareLookup>,
+  scanCursor: unknown,
+  signal?: AbortSignal,
+): Promise<string> {
+  const { source, id, limit, root, binding, cursor } = lookup;
+  const scanOptions = {
+    root,
+    id,
+    binding,
+    limit,
+    signal: signal,
+    validate: validateDiscoveredFile,
+    parse: parseCodexLine,
+    message: codexMessage,
+  };
+  if (source === "codex" && isScanCursor(scanCursor))
+    return await scanHistory({ ...scanOptions, cursor: scanCursor });
+  const discovery = await discover(root, source, id, signal);
+  if (source === "codex" && !discoveryFailure(discovery)) {
+    if (scanCursor !== undefined) throw new Error("invalid_cursor");
+    return await scanHistory({
+      ...scanOptions,
+      file: discovery.candidates[0]!.file,
+      warnings: discovery.warnings,
+    });
+  }
+  return renderLookup(discovery, { source, id, limit, binding, cursor });
 }

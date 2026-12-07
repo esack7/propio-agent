@@ -84,10 +84,17 @@ describe("exact bounded session history", () => {
   test("preserves identical turns, selects finals and skips event mirrors across pages", async () => {
     rollout();
     const first = await read({ limit: 1 });
-    expect(first.status).toBe("success");
+    expect(first.status).toBe("partial");
+    expect(first.truncated).toBe(true);
+    expect(first.next_cursor).toEqual(expect.any(String));
+    expect(first.progress.eof).toBe(false);
     const second = await read({ cursor: first.next_cursor, limit: 1 });
+    expect(second.status).toBe("partial");
+    expect(second.progress.next_byte).toBeGreaterThan(first.progress.next_byte);
     expect(second.messages[0].text).toBe("same");
     const third = await read({ cursor: second.next_cursor });
+    expect(third.status).toBe("success");
+    expect(third.progress.eof).toBe(true);
     expect(third.messages).toHaveLength(1);
     expect(third.messages[0].text).toContain("seven");
     expect(third.next_cursor).toBeNull();
@@ -154,7 +161,8 @@ describe("exact bounded session history", () => {
     );
     const first = await read({ limit: 1 });
     expect(first.status).toBe("partial");
-    expect(first.warnings).toHaveLength(2);
+    expect(first.warnings).toHaveLength(0);
+    // Later malformed entries are reported only when their page is scanned.
     const rest = await read({ cursor: first.next_cursor });
     expect(rest.status).toBe("partial");
     expect(
@@ -197,12 +205,12 @@ describe("exact bounded session history", () => {
     // Parent traversal is a host permission decision, separate from parsing.
     expect((await read({ session_id: "missing" })).status).toBe("unrecognized");
   });
-  test("exhausted discovery never claims absence", async () => {
+  test("oversized invalid metadata is unrecognized without scanning its payload", async () => {
     fs.writeFileSync(
       path.join(root, "large.jsonl"),
       " ".repeat(9 * 1024 * 1024),
     );
-    expect((await read()).status).toBe("incomplete_discovery");
+    expect((await read()).status).toBe("unrecognized");
   });
   test("reads workspace Propio snapshots, preserves repeated turns and rejects unsupported versions", async () => {
     const snapshots = path.join(fs.realpathSync(root), "snapshots");

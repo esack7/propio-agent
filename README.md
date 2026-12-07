@@ -2754,3 +2754,26 @@ argument, cursor, and released-provider Responses schema capture coverage.
 These offline captures do not establish server-side schema normalization.
 
 Bash accepts null optional placeholders; empty `action` and `job_id` strings also mean absent. Meaningful command/control conflicts are rejected before execution.
+
+Codex content pages scan at most 8 MiB with a three-second streaming deadline,
+checking cancellation between 64 KiB reads. Pages return accumulated messages and
+`progress` (`bytes_read`, `next_byte`, `eof`); follow `next_cursor` even when a
+page has no messages. Incomplete records carry at most 256 KiB of raw UTF-8 bytes;
+oversized records are skipped through their newline without buffering the body.
+Codex pages report `partial` until EOF is observed, including small files stopped
+at the message limit; this replaces the earlier pre-scanned page's `success` status.
+Both statuses remain successful tool outcomes. Propio pagination is unchanged.
+Warnings describe records encountered on that page. Discovery probes only bounded
+metadata; directory discovery retains its separate entry ceiling. Initial lookup
+may spend up to three seconds in discovery plus three seconds scanning. Cancellation
+returns `cancelled` (a failed tool outcome), separately from inaccessible history.
+
+Codex continuation tokens are opaque process-local receipts bound to the source,
+canonical authorized root, session ID, selected file and device/inode/size/nanosecond
+mtime/ctime version. Each page revalidates the path and open file. Same-size edits
+with restored mtime and rotation invalidate continuation. Receipts expire after
+five minutes, with at most 32 retained across all sessions in the process (oldest evicted); process restart also
+invalidates them. `invalid_cursor` requires restarting without a cursor. No state
+is written to disk. Legacy Codex pagination tokens require the same explicit
+restart; Propio tokens retain their existing format. Every page requires fresh
+host authorization; a receipt grants no filesystem access.
