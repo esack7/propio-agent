@@ -146,6 +146,12 @@ each metric, medians, count/time totals, uncached input and weighted cache reads
 Model attempts and executed tools are counted from standard journals on live runs.
 Standard journals omit read operands, so live repeated-read counts remain unknown;
 scripted transport operands provide that measurement only for scripted trials.
+Failed calls count reported tool failures and unsuccessful native command statuses,
+including nonzero exits. Empty calls count zero-character results. A nonzero Bash
+exit alone cannot identify a search failure or distinguish a no-match search from
+an unrelated failed command. Search failures are therefore unavailable when failed
+Bash calls lack search attribution; failures of dedicated `grep`/`find` tools are
+counted directly.
 Approval wait is zero with no approvals and unknown when no timed approval evidence
 is available. Token metrics keep their independent completeness. The verdict uses
 matched live quality, model calls and uncached input with at least five matched pairs for each selected task/path;

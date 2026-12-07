@@ -236,11 +236,11 @@ function sessionMeasurements(provider, events) {
     ...sessionExecutionCounts(provider, events),
     deniedCalls: events.filter(isDenied).length,
     approvalCalls: events.filter(isApproval).length,
-    ...eventMetrics(events),
+    ...sessionEventMetrics(events),
   };
 }
 
-function eventMetrics(events) {
+export function sessionEventMetrics(events) {
   const terminals = events.filter((event) =>
     ["tool_execution_completed", "tool_execution_failed"].includes(event.type),
   );
@@ -251,13 +251,18 @@ function eventMetrics(events) {
     emptyCalls: known
       ? terminals.filter((event) => event.payload.resultChars === 0).length
       : null,
-    searchFailures: known
-      ? failed.filter((event) =>
-          ["grep", "find", "bash"].includes(event.payload.toolName),
-        ).length
-      : null,
+    searchFailures: known ? searchFailureCount(failed) : null,
     approvalWaitMs: approvalWait(events, known),
   };
+}
+
+function searchFailureCount(failed) {
+  // Standard traces do not identify a Bash command's search semantics. A
+  // nonzero exit can mean no matches, or a failure in an unrelated command.
+  if (failed.some((event) => event.payload.toolName === "bash")) return null;
+  return failed.filter((event) =>
+    ["grep", "find"].includes(event.payload.toolName),
+  ).length;
 }
 
 function isApproval(event) {
@@ -527,7 +532,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 
 function isFailedExecution(event) {
   if (event.payload.status !== "success") return true;
-  return /nonzero|launch_failure|timed_out/.test(
+  return /^(nonzero_exit|launch_failed|timed_out|cancelled|output_limit)$/.test(
     event.payload.outcome?.classification ?? "",
   );
 }

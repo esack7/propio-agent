@@ -5,8 +5,43 @@ import {
   gradeSessionAnswer,
   sessionTasks,
 } from "./session-summary.mjs";
-import { runTrials, sessionExecutionCounts } from "./runner.mjs";
+import {
+  runTrials,
+  sessionExecutionCounts,
+  sessionEventMetrics,
+} from "./runner.mjs";
 import { summarize } from "./report.mjs";
+
+test("native failure classifications do not fabricate Bash search failures", () => {
+  const event = (classification, toolName = "bash", status = "success") => ({
+    type: "tool_execution_completed",
+    payload: {
+      toolName,
+      status,
+      resultChars: 80,
+      outcome: { kind: "command", classification },
+    },
+  });
+  for (const classification of [
+    "launch_failed",
+    "timed_out",
+    "nonzero_exit",
+    "cancelled",
+    "output_limit",
+  ]) {
+    const measured = sessionEventMetrics([event(classification)]);
+    assert.equal(measured.failedCalls, 1, classification);
+    assert.equal(measured.searchFailures, null, classification);
+  }
+  assert.equal(sessionEventMetrics([event("succeeded")]).failedCalls, 0);
+  assert.equal(sessionEventMetrics([event("succeeded")]).searchFailures, 0);
+  assert.equal(
+    sessionEventMetrics([event("nonzero_exit", "grep", "error")])
+      .searchFailures,
+    1,
+  );
+  assert.equal(sessionEventMetrics([]).searchFailures, null);
+});
 
 test("external rubric requires outcome and evidence", () => {
   assert.equal(gradeSessionAnswer(completedAnswer, true).passed, true);
