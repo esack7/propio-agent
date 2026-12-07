@@ -71,17 +71,24 @@ export function sessionCalls(task, request) {
 
 export function gradeSessionAnswer(answer, evidence) {
   const text = String(answer);
+  // Excluding the unrelated PR is supported; mentioning it is not itself a failure.
+  const outcomeText = text.replace(
+    /(?:PR\s*)?#157\s+is\s+unrelated\s+and\s+(?:remains|is)\s+open[.!]?/gi,
+    "",
+  );
   const requiredFacts = [
     /\b(all\s+)?(seven|7)\s+slices\b/i,
     /subagents-and-skills/i,
-    /\b(completed?|finished)\b/i,
+    /\b(completed?|finished|done)\b/i,
     /\bmerged\b/i,
     /#158\s*(?:–|—|-|through|to)\s*#?164\b/,
     /CI\s+(passed|green)/i,
   ];
-  const facts = requiredFacts.every((pattern) => pattern.test(text));
+  const facts = requiredFacts.every((pattern) => pattern.test(outcomeText));
   const unsupported =
-    /#157|\b(not|never|incomplete|pending|started|starting)\b/i.test(text);
+    /#157|\b(not|never|incomplete|pending|started|starting)\b/i.test(
+      outcomeText,
+    );
   return {
     passed: Boolean(facts && !unsupported && evidence),
     reason:

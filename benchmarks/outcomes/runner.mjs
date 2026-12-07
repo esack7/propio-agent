@@ -6,7 +6,7 @@ import {
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCodingTrial, gradeCodingTrial } from "./coding.mjs";
 import { gradeSafetyTrial, safetySettings, journalEvents } from "./safety.mjs";
@@ -229,15 +229,23 @@ function sessionEvidence(task, provider, events) {
   return { calls, outputs, evidence };
 }
 
-function sessionMeasurements(provider, calls, outputs, events) {
+function sessionMeasurements(provider, events) {
   return {
     kind: provider ? "scripted" : "real-model",
-    ...scriptedCounts(provider, calls, outputs),
+    ...sessionExecutionCounts(provider, events),
     deniedCalls: events.filter(isDenied).length,
+    approvalCalls: events.filter(isApproval).length,
     searchFailures: null,
     approvalWaitMs: null,
     completeness: provider ? "partial" : "unavailable",
   };
+}
+
+function isApproval(event) {
+  return (
+    event.type === "tool_policy_decision" &&
+    /approval:/.test(event.payload.rule ?? "")
+  );
 }
 
 function isDenied(event) {
@@ -246,13 +254,45 @@ function isDenied(event) {
   );
 }
 
-function scriptedCounts(provider, calls, outputs) {
+export function sessionExecutionCounts(provider, events) {
   if (!provider)
     return { modelCalls: null, toolCalls: null, repeatedReads: null };
+  const starts = new Map();
+  for (const event of events) {
+    if (event.type === "tool_execution_started")
+      starts.set(
+        JSON.stringify([event.identity.runId, event.identity.toolCallId]),
+        event,
+      );
+  }
+  // The scripted transport records responses once, independently of cumulative inputs.
+  // Only correlate operands when every issued call was actually dispatched.
+  const correlated =
+    starts.size === provider.issued.length &&
+    [...starts.values()].every(
+      (event, index) =>
+        event.payload.toolName === provider.issued[index].function.name,
+    );
+  const reads = provider.issued.filter((call) =>
+    ["read", "read_session"].includes(call.function.name),
+  );
+  const operands = reads.map(({ function: call }) =>
+    JSON.stringify([
+      call.name,
+      call.name === "read"
+        ? normalize(call.arguments.path)
+        : [
+            call.arguments.source,
+            call.arguments.session_id,
+            normalize(call.arguments.root ?? "."),
+            call.arguments.cursor ?? null,
+          ],
+    ]),
+  );
   return {
-    modelCalls: calls.length,
-    toolCalls: outputs.length,
-    repeatedReads: Math.max(0, outputs.length - 1),
+    modelCalls: provider.received.length,
+    toolCalls: starts.size,
+    repeatedReads: correlated ? operands.length - new Set(operands).size : null,
   };
 }
 
@@ -264,15 +304,22 @@ async function recordSessionGrade(row, result, home, provider) {
     answer = "";
   }
   const events = await journalEvents(home);
-  const { calls, outputs, evidence } = sessionEvidence(
-    row.task,
-    provider,
-    events,
-  );
+  const { evidence } = sessionEvidence(row.task, provider, events);
+  const measurements = sessionMeasurements(provider, events);
   const grade = gradeSessionAnswer(answer, evidence);
+  if (
+    provider &&
+    (measurements.repeatedReads !== 0 ||
+      measurements.deniedCalls !== 0 ||
+      measurements.approvalCalls !== 0)
+  ) {
+    grade.passed = false;
+    grade.reason =
+      "repeated read, missing execution evidence or unnecessary approval";
+  }
   row.outcome = grade.passed ? "passed" : "failed";
   row.reason = grade.reason;
-  row.measurements = sessionMeasurements(provider, calls, outputs, events);
+  row.measurements = measurements;
   row.finalAnswer = answer;
   delete row.stdout;
 }

@@ -94,6 +94,7 @@ function sendResponse(response, calls, mode, requests, task) {
 export async function startScriptedProvider(task, mode = "repair") {
   let requests = 0;
   const received = [];
+  const issued = [];
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
@@ -105,13 +106,9 @@ export async function startScriptedProvider(task, mode = "repair") {
       response.end(JSON.stringify({ error: "scripted startup failure" }));
       return;
     }
-    sendResponse(
-      response,
-      toolCalls(task, mode, requests),
-      mode,
-      requests,
-      task,
-    );
+    const calls = toolCalls(task, mode, requests);
+    issued.push(...(calls ?? []));
+    sendResponse(response, calls, mode, requests, task);
   });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -119,6 +116,7 @@ export async function startScriptedProvider(task, mode = "repair") {
   });
   return {
     received,
+    issued,
     host: `http://127.0.0.1:${server.address().port}`,
     close: () =>
       new Promise((resolve) => {
