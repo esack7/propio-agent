@@ -80,6 +80,36 @@ test("directory subtree is explicit, session restore and revocation retain scope
   ).toBe(true);
 });
 
+test("directory reads require an explicit subtree grant, including for hand-written rules", async () => {
+  const engine = await create();
+  const path = "/external/logs";
+  const directory = { ...request(path, true), toolName: "ls" };
+  const decision = engine.evaluate(directory);
+  if (decision.outcome !== "ask") throw new Error("expected approval");
+  expect(decision.request.suggestions.map((s) => s.scope)).toEqual(["subtree"]);
+  await engine.answer({
+    requestId: decision.request.id,
+    decision: "allow_once",
+  });
+  for (const toolName of ["grep", "find"]) {
+    expect(engine.evaluate({ ...directory, toolName }).outcome).toBe("ask");
+  }
+
+  // An exact file approval cannot become recursive authority if its target
+  // subsequently denotes a directory. The same holds for manually saved rules.
+  const rule = await approve(engine, request(path), "allow_session");
+  expect(engine.evaluate(directory).outcome).toBe("ask");
+  engine.revokeSessionGrant(rule);
+  await engine.addRule("allow", rule);
+  for (const toolName of ["ls", "grep", "find"]) {
+    expect(engine.evaluate({ ...directory, toolName }).outcome).toBe("ask");
+  }
+  await approve(engine, directory, "allow_session", true);
+  for (const toolName of ["grep", "find"]) {
+    expect(engine.evaluate({ ...directory, toolName }).outcome).toBe("allow");
+  }
+});
+
 test("read grants never confer mutation, process or network authority; constraints win", async () => {
   const engine = await create();
   await approve(engine, request(), "allow_session");

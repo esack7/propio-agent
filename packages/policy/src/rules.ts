@@ -205,6 +205,7 @@ function pathReadMatches(
   if (context.workspaceRoot !== rule.workspace) return false;
   if (!isReadResource(input)) return false;
   if (input.target?.kind !== "path") return false;
+  if (!rule.subtree && input.target.directory === true) return false;
   if (input.target.path === rule.path) return true;
   const prefix = rule.path === "/" ? "/" : `${rule.path}/`;
   return rule.subtree && input.target.path.startsWith(prefix);

@@ -710,7 +710,7 @@ export class PolicyEngine {
       metadata.capabilities.includes("read") &&
       metadata.capabilities.every((c) => c === "read" || c === "external")
     ) {
-      return [false, ...(target.directory ? [true] : [])].map((subtree) => ({
+      return (target.directory ? [true] : [false]).map((subtree) => ({
         rule: `path-read(${JSON.stringify([this.workspaceRoot, target.path, subtree])})`,
         scope: subtree ? "subtree" : "exact",
         description: `read ${subtree ? "this directory subtree" : "only this exact path"}: ${target.path} (workspace: ${this.workspaceRoot})`,
