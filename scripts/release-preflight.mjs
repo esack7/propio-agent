@@ -18,15 +18,45 @@ export function ownsPackage(owners, owner) {
       (typeof value === "string" ? value.split(/\s/)[0] : value.name) === owner,
   );
 }
-function assertReleaseVersion(artifact, baseline, nextMajor) {
-  const expectedMajor =
-    artifact.version === baseline.version
-      ? Number(baseline.version.split(".")[0])
-      : nextMajor;
-  assert.equal(
-    Number(artifact.version.split(".")[0]),
-    expectedMajor,
-    "CLI major must follow actual npm baseline",
+export function stableVersion(version) {
+  assert(
+    typeof version === "string" &&
+      /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?![\s\S])/.test(version),
+    `Invalid stable version: ${version}`,
+  );
+  return version.split(".").map(BigInt);
+}
+export function coordinatedVersion(manifests) {
+  assert(manifests.length > 0, "Empty release candidate");
+  const version = manifests[0].version;
+  stableVersion(version);
+  const names = new Set(manifests.map((manifest) => manifest.name));
+  assert.equal(names.size, manifests.length, "Duplicate release package");
+  for (const manifest of manifests) {
+    assert.equal(manifest.version, version, "Coordinated version skew");
+    for (const section of [
+      "dependencies",
+      "devDependencies",
+      "optionalDependencies",
+      "peerDependencies",
+    ]) {
+      for (const [name, declared] of Object.entries(manifest[section] ?? {})) {
+        if (names.has(name))
+          assert.equal(declared, version, "Sibling dependency must be exact");
+      }
+    }
+  }
+  return version;
+}
+function assertReleaseVersion(artifact, baseline) {
+  const candidate = stableVersion(artifact.version);
+  const previous = stableVersion(baseline.version);
+  const difference = candidate.findIndex(
+    (part, index) => part !== previous[index],
+  );
+  assert(
+    difference === -1 || candidate[difference] > previous[difference],
+    "Release downgrade refused",
   );
 }
 function assertExistingArtifact(artifact, existing, baseline) {
@@ -47,8 +77,8 @@ function assertOwnership(metadata, owner, name) {
     );
 }
 function inspectPackage(artifact, view, context) {
-  const { owner, nextMajor, baseline, mode } = context;
-  if (mode === "publish") assertReleaseVersion(artifact, baseline, nextMajor);
+  const { owner, baseline, mode } = context;
+  if (mode === "publish") assertReleaseVersion(artifact, baseline);
   const metadata = view([artifact.name, "maintainers", "dist-tags"]);
   assertOwnership(metadata, owner, artifact.name);
   const existing = view([`${artifact.name}@${artifact.version}`, "dist"]);
@@ -94,13 +124,14 @@ function registryBaseline(view) {
 }
 export function registryPreflight(artifacts, view, owner, mode = "archive") {
   assert(["archive", "publish"].includes(mode));
+  coordinatedVersion(artifacts);
   const baseline = registryBaseline(view);
-  const nextMajor = Number(baseline.version.split(".")[0]) + 1;
-  const context = { owner, nextMajor, baseline, mode };
+  stableVersion(baseline.version);
+  const context = { owner, baseline, mode };
   const packages = artifacts.map((artifact) =>
     inspectPackage(artifact, view, context),
   );
-  return { baseline, nextMajor, owner, mode, packages };
+  return { baseline, owner, mode, packages };
 }
 function tagArguments(name, tag, version) {
   if (version === null) return ["dist-tag", "rm", name, tag];
@@ -124,7 +155,7 @@ export function assertBaselineTag(baseline, git) {
 
 export function recordReleaseTag(version, revision, git) {
   assert(/^[a-f0-9]{40}$/.test(revision));
-  assert(/^\d+\.\d+\.\d+$/.test(version));
+  stableVersion(version);
   const tag = `v${version}`;
   const existing = git(["tag", "--list", tag]).trim();
   if (existing) {

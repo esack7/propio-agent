@@ -1,6 +1,6 @@
 {
   "name": "@propio-ai/agent-core",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -104,10 +104,10 @@
     }
   },
   "dependencies": {
-    "@propio-ai/context": "2.0.0",
-    "@propio-ai/tools": "2.0.0",
-    "@propio-ai/policy": "2.0.0",
-    "@propio-ai/trace": "2.0.0",
+    "@propio-ai/context": "2.1.0",
+    "@propio-ai/tools": "2.1.0",
+    "@propio-ai/policy": "2.1.0",
+    "@propio-ai/trace": "2.1.0",
     "@propio-ai/providers": "0.10.0",
     "zod": "4.4.3"
   },

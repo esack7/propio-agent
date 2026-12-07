@@ -23,7 +23,10 @@ const temporary = mkdtempSync(path.join(tmpdir(), "propio-mcp-feasibility-"));
 const consumer = path.join(temporary, "consumer");
 const tooling = path.join(temporary, "tooling");
 const npmVersion = "10.9.9";
-const candidate = "@propio-ai/mcp@2.0.0";
+const candidateVersion = JSON.parse(
+  readFileSync(path.join(root, "packages/mcp/package.json")),
+).version;
+const candidate = `@propio-ai/mcp@${candidateVersion}`;
 const env = {
   ...process.env,
   NODE_PATH: "",
@@ -104,7 +107,7 @@ try {
     ),
   );
   const artifact = installedArtifact(lock, "@propio-ai/mcp");
-  assert.equal(artifact.version, "2.0.0");
+  assert.equal(artifact.version, candidateVersion);
   assert.equal(artifact.integrity, packed.integrity);
   assert(
     !installed.some(([location]) =>

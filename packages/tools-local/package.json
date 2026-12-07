@@ -1,6 +1,6 @@
 {
   "name": "@propio-ai/tools-local",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -114,7 +114,7 @@
     }
   },
   "dependencies": {
-    "@propio-ai/tools": "2.0.0",
+    "@propio-ai/tools": "2.1.0",
     "minimatch": "^10.2.5",
     "@types/node": "26.1.0"
   },

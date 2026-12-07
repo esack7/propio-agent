@@ -20,6 +20,7 @@ import { disposableRegistry } from "./release-registry.mjs";
 
 import {
   assertRepository,
+  coordinatedVersion,
   assertBaselineTag,
   registryPreflight,
   npmTagAdapter,
@@ -133,6 +134,14 @@ const adapter = {
   ),
 };
 try {
+  const candidateVersion = coordinatedVersion([
+    JSON.parse(readFileSync(path.join(root, "package.json"))),
+    ...order.map((suffix) =>
+      JSON.parse(
+        readFileSync(path.join(root, "packages", suffix, "package.json")),
+      ),
+    ),
+  ]);
   // Bootstrap only with the host npm; all artifact and consumer operations use
   // the exact tool version independently of the runner's global npm version.
   await run(
@@ -178,8 +187,8 @@ try {
     }
     assert.equal(
       manifest.version,
-      "2.0.0",
-      "Coordinated first-release version required",
+      candidateVersion,
+      "Coordinated release version required",
     );
     for (const dependency of order) {
       const declared = manifest.dependencies?.[`@propio-ai/${dependency}`];
@@ -333,7 +342,7 @@ try {
   );
   const priorPackage = registry.packages.get(artifacts[0].name);
   priorPackage.versions["1.0.0"] = {
-    ...structuredClone(priorPackage.versions["2.0.0"]),
+    ...structuredClone(priorPackage.versions[artifacts[0].version]),
     version: "1.0.0",
   };
   priorPackage["dist-tags"].latest = "1.0.0";
@@ -477,8 +486,7 @@ try {
     dependencyOrder: artifacts.map((a) => `${a.name}@${a.version}`),
     artifacts,
     migrationNotes: "docs/primitive-packages-migration.md",
-    compatibility:
-      "Node >=22; coordinated 2.0.0; exact initial siblings; incompatible public changes require a major; providers independent",
+    compatibility: `Node >=22; coordinated ${candidateVersion}; exact siblings; incompatible public changes require a major; providers independent`,
     bootstrapPrerequisite:
       "New names require a separate owner-approved first-publication authentication plan using these exact bytes and provenance; automated OIDC publication is blocked until names exist and trusted publishers are configured",
     publication:
