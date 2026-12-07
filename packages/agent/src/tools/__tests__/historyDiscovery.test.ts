@@ -128,7 +128,8 @@ test("small directory discovery completes both passes in one bounded call", asyn
     expect(JSON.parse(await lookup()).status).toBe("absent");
     fs.writeFileSync(
       path.join(root, "legacy.jsonl"),
-      JSON.stringify({ type: "session_meta", payload: { id: "wanted" } }) + "\n",
+      JSON.stringify({ type: "session_meta", payload: { id: "wanted" } }) +
+        "\n",
     );
     expect(JSON.parse(await lookup()).status).toBe("success");
   } finally {
