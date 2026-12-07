@@ -1,9 +1,11 @@
-import { scriptedResponse } from "../external-read/responses.mjs";
+import {
+  captureResponses,
+  scriptedResponse,
+} from "../external-read/responses.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const scenario = JSON.parse(readFileSync(process.env.EXTERNAL_READ_SCENARIO));
-const requests = [];
 let next = {
   source: "codex",
   session_id: scenario.id,
@@ -48,19 +50,27 @@ function verifyPreviousResult(body, index) {
     ["success", "partial", "incomplete_discovery"].includes(page.status),
     result.output,
   );
+  verifyProgress(page);
+  collectMessages(page);
+  advanceSource(page);
+  assert.ok(index <= 12, "discovery/read round-trip budget exceeded");
+  recordReceipt(index);
+}
+
+function verifyProgress(page) {
   if (page.progress) {
     assert.ok(page.progress.bytes_read <= 8 * 1024 * 1024);
     assert.ok(page.progress.next_byte > lastByte, "no forward progress");
     lastByte = page.progress.next_byte;
     readBytes += page.progress.bytes_read;
   }
-  collectMessages(page);
+}
+
+function advanceSource(page) {
   if (page.status === "incomplete_discovery" && page.candidate_paths?.length) {
     next = { ...next, root: page.candidate_paths[0], cursor: null };
   } else if (page.next_cursor) next = { ...next, cursor: page.next_cursor };
   else finishSource();
-  assert.ok(index <= 12, "discovery/read round-trip budget exceeded");
-  recordReceipt(index);
 }
 
 function collectMessages(page) {
@@ -105,23 +115,11 @@ function finishSource() {
   next = controls.shift();
 }
 
-globalThis.fetch = async (url, init) => {
-  assert.equal(
-    typeof url === "string" ? url : url.url,
-    "https://api.openai.com/v1/responses",
-  );
-  const body = JSON.parse(
-    typeof init?.body === "string"
-      ? init.body
-      : await new Response(url.body).text(),
-  );
-  requests.push(body);
-  writeFileSync(scenario.capture, JSON.stringify(requests));
-  const index = requests.length - 1;
+captureResponses(scenario, (body, index) => {
   verifyPreviousResult(body, index);
   return scriptedResponse(
     next ? { name: "read_session", args: next } : null,
     index,
     12,
   );
-};
+});

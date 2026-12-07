@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 
 function scriptedOutput(step, index) {
   return step
@@ -58,4 +59,23 @@ export function scriptedResponse(step, index, maxRequests) {
       .join(""),
     { headers: { "content-type": "text/event-stream" } },
   );
+}
+
+// Both CLI controls reject every endpoint except the synthetic Responses route.
+export function captureResponses(scenario, respond) {
+  const requests = [];
+  globalThis.fetch = async (url, init) => {
+    assert.equal(
+      typeof url === "string" ? url : url.url,
+      "https://api.openai.com/v1/responses",
+    );
+    const body = JSON.parse(
+      typeof init?.body === "string"
+        ? init.body
+        : await new Response(url.body).text(),
+    );
+    requests.push(body);
+    writeFileSync(scenario.capture, JSON.stringify(requests));
+    return respond(body, requests.length - 1);
+  };
 }
