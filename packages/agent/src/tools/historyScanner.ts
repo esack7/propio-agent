@@ -161,6 +161,17 @@ async function scan(
   }
   if (eof) finishPendingLine(state, options, warnings, messages);
   validateVersion(fd, state, options);
+  return scanResult(state, options, messages, warnings, bytes, eof);
+}
+
+function scanResult(
+  state: Position,
+  options: Options,
+  messages: Message[],
+  warnings: string[],
+  bytes: number,
+  eof: boolean,
+): string {
   return JSON.stringify({
     status: !eof || warnings.length ? "partial" : "success",
     source: "codex",
