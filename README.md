@@ -2710,10 +2710,12 @@ Requests therefore contain a function and cannot be passed directly to
 
 `read_session` accepts an exact `session_id` and `source` (`propio` or `codex`).
 Propio reads the current workspace's saved snapshot directory without changing
-its index. Codex accepts a workspace-local `root` or an absolute external rollout root
-authorized by user `runtime.codexSessionRoots`; pass that same absolute path as
-the tool root. Project settings cannot widen roots, children do not receive this
-tool, and sandbox mode withholds external roots. See the
+its index. Codex accepts an explicit file or directory `root`, authorized through the same
+path-scoped read permissions as ordinary local reads and audited read-only Bash.
+No format-specific root configuration is required. Legacy `runtime.codexSessionRoots`
+is rejected; remove it and explicitly approve the selected shared read scope.
+Project content cannot grant access, children do not receive this tool, and
+sandbox mode retains its workspace history ceiling and existing mounts. See the
 [session-summary benchmark](benchmarks/outcomes/README.md#session-summary-workload-task-set-version-2)
 for configuration and reproducible comparison commands. Normal tool permission, mode and child-scope restrictions apply; this
 tool declares both read and external access.

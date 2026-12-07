@@ -83,7 +83,6 @@ function validateRuntimeField(
   if (
     project &&
     [
-      "codexSessionRoots",
       "mcpSchemaBudgetBytes",
       "rewind",
       "traceCaptureLevel",
@@ -93,21 +92,12 @@ function validateRuntimeField(
   )
     fail(source, field, "use user settings or explicit run controls");
   const defaultValue = DEFAULTS[key as keyof RuntimeConfig];
-  if (key === "codexSessionRoots") {
-    validateSessionRoots(entry, source, field);
-  } else if (key === "traceCaptureLevel") {
+  if (key === "traceCaptureLevel") {
     if (entry !== "standard" && entry !== "full")
       fail(source, field, "must be standard or full");
   } else if (typeof defaultValue === "boolean") {
     if (typeof entry !== "boolean") fail(source, field, "expected boolean");
   } else validateRuntimeNumber(key, entry, source);
-}
-function validateSessionRoots(entry: unknown, source: string, field: string) {
-  if (
-    !Array.isArray(entry) ||
-    entry.some((root) => typeof root !== "string" || !path.isAbsolute(root))
-  )
-    fail(source, field, "expected absolute root paths");
 }
 function validateRuntimeNumber(key: string, entry: unknown, source: string) {
   const minimum = positive.has(key) ? 1 : 0;
@@ -131,6 +121,12 @@ function runtime(
   project = false,
 ): Partial<RuntimeConfig> {
   const fields = record(value, source, "/runtime");
+  if ("codexSessionRoots" in fields)
+    fail(
+      source,
+      "/runtime/codexSessionRoots",
+      "removed; approve shared path-scoped read access through permissions instead",
+    );
   known(fields, RUNTIME_CONFIG_KEYS, source, "/runtime");
   for (const [key, entry] of Object.entries(fields)) {
     validateRuntimeField(key, entry, source, project);
@@ -286,7 +282,6 @@ function environmentValues(
 ): Partial<RuntimeConfig> {
   const values: Record<string, unknown> = {};
   for (const key of RUNTIME_CONFIG_KEYS) {
-    if (key === "codexSessionRoots") continue;
     const name = envName(key);
     const text = environment?.[name];
     if (text === undefined) continue;

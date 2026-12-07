@@ -1,3 +1,4 @@
+import * as realFs from "node:fs";
 let resolveToolPath: (raw: unknown, root: string) => string;
 let executeNodeShell: import("../nodeShell.js").ShellExecutor;
 const pathOptions = {
@@ -30,6 +31,20 @@ jest.unstable_mockModule("fs/promises", () => ({
   realpath: jest.fn(async (value: string) => value),
 }));
 
+const mockStatSync = jest.fn(() => ({
+  isDirectory: () => true,
+  isFile: () => true,
+}));
+const mockReaddirSync = jest.fn();
+const fsMock = {
+  ...realFs,
+  realpathSync: jest.fn((value: string) => value),
+  statSync: mockStatSync,
+  readdirSync: mockReaddirSync,
+};
+jest.unstable_mockModule("node:fs", () => fsMock);
+jest.unstable_mockModule("fs", () => fsMock);
+
 jest.unstable_mockModule("child_process", () => ({
   execSync: jest.fn(),
   execFile: jest.fn(),
@@ -52,6 +67,10 @@ let mockFsPromises: jest.Mocked<any>;
 const mockExecFileAsync = jest.fn();
 
 function mockFileStat(isDirectory: boolean): void {
+  mockStatSync.mockReturnValue({
+    isDirectory: () => isDirectory,
+    isFile: () => true,
+  });
   // The search root is the directory; every entry beneath it is a file.
   jest.mocked(mockFsPromises.stat).mockResolvedValue({
     isDirectory: () => isDirectory,
@@ -96,6 +115,7 @@ function mockGlobFiles(paths: string[]): void {
 }
 
 function mockDirectoryEntries(entries: unknown[]): void {
+  mockReaddirSync.mockReturnValue(entries);
   jest.mocked(mockFsPromises.readdir).mockResolvedValue(entries as any);
 }
 
@@ -137,6 +157,12 @@ describe("Tool Implementations", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockFileStat(false);
+    jest.mocked(mockFsPromises.open).mockImplementation(async (filePath) => ({
+      stat: async () => ({ isFile: () => true }),
+      readFile: () => mockFsPromises.readFile(filePath),
+      close: async () => {},
+    }));
     process.cwd = jest.fn(() => "/test");
   });
 
@@ -149,6 +175,7 @@ describe("Tool Implementations", () => {
       const tool = new ReadTool(pathOptions);
       jest.mocked(mockFsPromises.stat).mockResolvedValue({
         isDirectory: () => false,
+        isFile: () => true,
       } as any);
       jest
         .mocked(mockFsPromises.readFile)
@@ -195,6 +222,7 @@ describe("Tool Implementations", () => {
       const content = "x".repeat(60 * 1024);
       jest.mocked(mockFsPromises.stat).mockResolvedValue({
         isDirectory: () => false,
+        isFile: () => true,
       } as any);
       jest
         .mocked(mockFsPromises.readFile)
@@ -648,7 +676,7 @@ describe("Tool Implementations", () => {
 
       expect(result).toContain("directory: a-dir/");
       expect(result).toContain("file: b.txt");
-      expect(mockFsPromises.readdir).toHaveBeenCalledWith("/test", {
+      expect(mockReaddirSync).toHaveBeenCalledWith("/test", {
         withFileTypes: true,
       });
     });
@@ -667,6 +695,7 @@ describe("Tool Implementations", () => {
       const tool = new LsTool(pathOptions);
       jest.mocked(mockFsPromises.stat).mockResolvedValue({
         isDirectory: () => false,
+        isFile: () => true,
       } as any);
 
       await expect(tool.execute({ path: "/test/file.txt" })).rejects.toThrow(
@@ -722,6 +751,7 @@ describe("Tool Implementations", () => {
     it("executes enabled built-ins", async () => {
       jest.mocked(mockFsPromises.stat).mockResolvedValue({
         isDirectory: () => false,
+        isFile: () => true,
       } as any);
       jest
         .mocked(mockFsPromises.readFile)

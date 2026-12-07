@@ -1,7 +1,7 @@
 import type { ToolMetadata } from "@propio-ai/tools";
 import type { PathToolOptions } from "./localOptions.js";
 import type { ToolExecutionContext } from "@propio-ai/tools/execution";
-import * as fsPromises from "fs/promises";
+import * as fs from "node:fs";
 import { PresentedTool } from "@propio-ai/tools/interface";
 import type { SearchDisplay, ToolDisplay } from "@propio-ai/tools/display";
 import { describeSearchCall, describeSearchResult } from "./searchDisplay.js";
@@ -77,12 +77,12 @@ export class LsTool implements PresentedTool {
     const path = this.resolvePath(rawPath);
 
     try {
-      const stats = await fsPromises.stat(path);
+      const stats = fs.statSync(path);
       if (!stats.isDirectory()) {
         throw new Error(`Path is not a directory: ${rawPath}`);
       }
 
-      const entries = await fsPromises.readdir(path, { withFileTypes: true });
+      const entries = fs.readdirSync(path, { withFileTypes: true });
       if (entries.length === 0) {
         return "Directory is empty";
       }

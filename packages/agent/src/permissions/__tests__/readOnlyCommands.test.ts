@@ -311,6 +311,8 @@ it("falls back to approval for a promisor repository without launching its helpe
     "user.name=Fixture",
     "-c",
     "user.email=fixture@example.invalid",
+    "-c",
+    "commit.gpgsign=false",
     "commit",
     "-m",
     "fixture",

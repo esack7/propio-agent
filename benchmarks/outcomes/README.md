@@ -113,16 +113,14 @@ explicitly unavailable when unobserved. Unknown token/cache counters are not zer
 An efficiency verdict requires complete matched live measurements and is withheld
 by this deterministic comparison. No live calls are required by the regression.
 
-For real external history configure the **user** `~/.propio/settings.json`:
-
-```json
-{ "runtime": { "codexSessionRoots": ["/absolute/authorized/codex/rollouts"] } }
-```
-
-Then call `read_session` with `source: "codex"`, the exact `session_id`, and
-`root: "/absolute/authorized/codex/rollouts"`. Project settings cannot widen these
-roots. Children do not receive this tool; sandbox mode withholds external roots.
-The benchmark uses isolated synthetic workspace records, never personal history.
+For external synthetic history call `read_session` with `source: "codex"`, the
+exact `session_id`, and `root: "/absolute/synthetic/rollouts"`. Approve that file
+or explicitly selected directory through shared path-scoped read permissions.
+The same scope can authorize ordinary log reads and audited read-only Bash;
+explicit ask/deny and mode restrictions still apply. No Codex-specific settings
+are needed; legacy root settings fail closed and never become grants. Children
+do not receive this tool and sandbox permissions add no mounts. The benchmark
+uses isolated synthetic workspace records, never personal history.
 
 Live comparisons require separate authorization. Alternate at least five matched
 baseline/candidate pairs on one selected route with identical model, authentication,

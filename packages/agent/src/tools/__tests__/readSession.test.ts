@@ -162,7 +162,7 @@ describe("exact bounded session history", () => {
     ).toEqual(["same", "All seven slices merged #158–#164"]);
     expect(JSON.stringify(rest)).not.toContain("xxxxx");
   });
-  test("stale and linked configured roots do not block a valid later root", async () => {
+  test("explicit external roots need no format-specific configuration", async () => {
     rollout();
     const workspace = path.join(root, "workspace");
     fs.mkdirSync(workspace);
@@ -174,11 +174,7 @@ describe("exact bounded session history", () => {
     );
     const linked = path.join(root, "linked-root");
     fs.symlinkSync(allowed, linked);
-    const tool = createReadSessionTool(workspace, undefined, [
-      path.join(root, "missing"),
-      linked,
-      allowed,
-    ]);
+    const tool = createReadSessionTool(workspace);
     const args = { source: "codex", session_id: "wanted", root: allowed };
     expect(JSON.parse(await tool.execute(args)).status).toBe("success");
     expect(
@@ -198,7 +194,7 @@ describe("exact bounded session history", () => {
     fs.rmSync(path.join(root, "duplicate.jsonl"));
     fs.writeFileSync(path.join(root, "broken.jsonl"), "{");
     expect((await read()).status).toBe("partial");
-    expect((await read({ root: ".." })).status).toBe("inaccessible");
+    // Parent traversal is a host permission decision, separate from parsing.
     expect((await read({ session_id: "missing" })).status).toBe("unrecognized");
   });
   test("exhausted discovery never claims absence", async () => {
@@ -254,7 +250,7 @@ describe("exact bounded session history", () => {
       ).status,
     ).toBe("unrecognized");
   });
-  test("host-selected external roots are scoped, unlinked and still require permission", async () => {
+  test("external format parsing is separate from registry permission and rejects links", async () => {
     rollout();
     const workspace = path.join(root, "workspace");
     const allowed = path.join(root, "allowed");
@@ -266,15 +262,15 @@ describe("exact bounded session history", () => {
         path.join(root, "rollout.jsonl"),
         path.join(directory, "rollout.jsonl"),
       );
-    const tool = createReadSessionTool(workspace, undefined, [allowed]);
+    const tool = createReadSessionTool(workspace);
     const args = { source: "codex", session_id: "wanted", root: allowed };
     expect(JSON.parse(await tool.execute(args)).status).toBe("success");
     expect(
       JSON.parse(await createReadSessionTool(workspace).execute(args)).status,
-    ).toBe("inaccessible");
+    ).toBe("success");
     expect(
       JSON.parse(await tool.execute({ ...args, root: sibling })).status,
-    ).toBe("inaccessible");
+    ).toBe("success");
     fs.symlinkSync(allowed, path.join(workspace, "linked"));
     expect(
       JSON.parse(await tool.execute({ ...args, root: "linked" })).status,
@@ -285,15 +281,12 @@ describe("exact bounded session history", () => {
       (await registry.executeWithStatus("read_session", args)).status,
     ).toBe("tool_disabled");
   });
-  test("CLI composition wires user roots but withholds external scope in sandbox and history from children", async () => {
+  test("CLI composition needs no configured roots and withholds sandbox and child history scope", async () => {
     rollout();
     const workspace = path.join(root, "workspace");
     fs.mkdirSync(workspace);
     const userSettingsPath = path.join(root, "settings.json");
-    fs.writeFileSync(
-      userSettingsPath,
-      JSON.stringify({ runtime: { codexSessionRoots: [root] } }),
-    );
+    fs.writeFileSync(userSettingsPath, JSON.stringify({}));
     const configurationSnapshot = loadConfigurationSnapshot({
       workspace,
       home: root,
@@ -337,29 +330,19 @@ describe("exact bounded session history", () => {
       else process.env.IS_SANDBOX = previous;
     }
   });
-  test("user configuration selects roots and project configuration cannot widen them", () => {
+  test("legacy roots fail closed with shared permission migration guidance", () => {
     const userSettingsPath = path.join(root, "user.json");
-    const projectSettingsPath = path.join(root, "project.json");
     fs.writeFileSync(
       userSettingsPath,
       JSON.stringify({ runtime: { codexSessionRoots: [root] } }),
     );
-    const inputs = {
-      workspace: root,
-      home: root,
-      userSettingsPath,
-      projectSettingsPath,
-    };
-    expect(loadConfigurationSnapshot(inputs).runtime.codexSessionRoots).toEqual(
-      [root],
-    );
-    fs.writeFileSync(
-      projectSettingsPath,
-      JSON.stringify({ runtime: { codexSessionRoots: [root] } }),
-    );
-    expect(() => loadConfigurationSnapshot(inputs)).toThrow(
-      "use user settings",
-    );
+    expect(() =>
+      loadConfigurationSnapshot({
+        workspace: root,
+        home: root,
+        userSettingsPath,
+      }),
+    ).toThrow("shared path-scoped read access");
   });
   test("real snapshot writer supports exact saved and runtime IDs with attributable repeated turns", async () => {
     const sessions = path.join(fs.realpathSync(root), "sessions");

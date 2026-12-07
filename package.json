@@ -116,7 +116,8 @@
     "verify:primitive-packages": "node scripts/verify-primitive-packages.mjs",
     "release:preview": "node scripts/release-workspace.mjs",
     "release:publish": "node scripts/publish-workspace.mjs",
-    "verify:session-efficiency-packages": "node scripts/verify-session-efficiency-packages.mjs"
+    "verify:session-efficiency-packages": "node scripts/verify-session-efficiency-packages.mjs",
+    "test:external-read-routing": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest \"externalReadRouting|readSession|readOnlyCommands|toolPermissions|targets\" --runInBand"
   },
   "devDependencies": {
     "@jest/globals": "30.4.1",
