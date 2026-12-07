@@ -136,8 +136,12 @@ median model calls do not increase and median uncached input decreases; disclose
 latency/cache regressions and decline a verdict on incompatible or missing data.
 
 Reports fingerprint the selected entry, its adjacent `dist` tree, the consumer
-lockfile and every outcome harness file. A missing build identity is recorded as
-unavailable. Workload and harness mismatches prevent comparison; differing binary
+lockfile and every outcome harness file. `lockfileName` records the selected
+`npm-shrinkwrap.json` or `package-lock.json`, with npm shrinkwrap precedence.
+Only an absent shrinkwrap permits package-lock fallback. Each digest is collected
+independently; unavailable metadata retains a null digest and its filesystem error
+code (`error`, `builtTreeError`, or `lockfileError`), preserving available identities.
+When neither lockfile exists, `lockfileName` is null and `lockfileError` is `ENOENT`. Workload and harness mismatches prevent comparison; differing binary
 identities are expected for baseline/candidate. Configuration mismatches withhold
 the efficiency verdict while retaining quality deltas.
 
