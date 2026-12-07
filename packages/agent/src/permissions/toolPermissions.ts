@@ -47,6 +47,25 @@ function classifyReadCommands(
   return classifyCommands(args, workspace, true);
 }
 
+function readOperandTool(command: string): string {
+  const family = command.match(/^\w+/)?.[0];
+  if (family === "rg") return "grep";
+  if (family === "ls" || family === "find") return family;
+  return "read";
+}
+
+function preferReadConstraint(
+  pending: PolicyDecision,
+  decision: Extract<PolicyDecision, { outcome: "ask" }>,
+): boolean {
+  if (pending.outcome !== "ask" || pending.source !== "mode") return false;
+  if (decision.source !== "mode") return true;
+  return (
+    decision.request.target?.kind === "path" &&
+    pending.request.target?.kind !== "path"
+  );
+}
+
 /** The single owner of rules in the CLI. A server would pass its own. */
 export const LOCAL_PERMISSION_OWNER: OwnerScope = "local";
 
@@ -416,15 +435,7 @@ export class ToolPermissions {
       };
     if (decision.allowed) {
       this.approveRead(input, admittedPlan);
-      if (
-        input.toolCallId &&
-        input.metadata.readOnly &&
-        this.policyRequest(input).target?.kind === "path"
-      )
-        this.pathReads.set(input.toolCallId, {
-          target,
-          policy: this.readPolicyIdentity(),
-        });
+      this.rememberPathRead(input, target);
     }
     this.lastDecision = {
       toolName: input.name,
@@ -434,6 +445,18 @@ export class ToolPermissions {
       ...(decision.reason === undefined ? {} : { reason: decision.reason }),
     };
     return decision;
+  }
+
+  private rememberPathRead(
+    input: ToolAuthorizationInput,
+    target: string | undefined,
+  ): void {
+    if (!input.toolCallId || !input.metadata.readOnly) return;
+    if (this.policyRequest(input).target?.kind !== "path") return;
+    this.pathReads.set(input.toolCallId, {
+      target,
+      policy: this.readPolicyIdentity(),
+    });
   }
 
   private readonly pathReads = new Map<
@@ -492,13 +515,43 @@ export class ToolPermissions {
         : []),
       ...this.readPathRequests(command.command, command.paths),
     ]);
-    // Examine every operand for hard constraints before opening any approval.
+    const constraint = this.deniedReadOperand(engine, input, requests);
+    if (constraint) return constraint;
+    const answer = await this.approveReadOperands(engine, input, requests);
+    if (answer) return answer;
+    if (
+      fingerprint !==
+      JSON.stringify(classifyReadCommands(input.args, this.toolWorkspaceRoot))
+    )
+      return {
+        allowed: false,
+        actor: "application",
+        rule: "path_changed",
+        reason: "Read operands changed during authorization",
+      };
+    return undefined;
+  }
+
+  /** Examine every operand for hard constraints before opening any approval. */
+  private deniedReadOperand(
+    engine: PolicyEngine,
+    input: ToolAuthorizationInput,
+    requests: PolicyRequest[],
+  ): AgentToolPolicyDecision | undefined {
     for (const request of requests) {
       const decision = engine.evaluate(request);
       if (decision.outcome === "ask") engine.abandon(decision.request.id);
       if (decision.outcome === "deny")
         return denied(input.name, decision, engine.mode);
     }
+    return undefined;
+  }
+
+  private async approveReadOperands(
+    engine: PolicyEngine,
+    input: ToolAuthorizationInput,
+    requests: PolicyRequest[],
+  ): Promise<AgentToolPolicyDecision | undefined> {
     for (const request of requests) {
       input.signal?.throwIfAborted();
       const decision = engine.evaluate(request);
@@ -513,16 +566,6 @@ export class ToolPermissions {
       );
       if (!answer.allowed) return answer;
     }
-    if (
-      fingerprint !==
-      JSON.stringify(classifyReadCommands(input.args, this.toolWorkspaceRoot))
-    )
-      return {
-        allowed: false,
-        actor: "application",
-        rule: "path_changed",
-        reason: "Read operands changed during authorization",
-      };
     return undefined;
   }
 
@@ -721,8 +764,18 @@ export class ToolPermissions {
     const plans = this.approvedReads.get(key);
     const approved = plans?.shift();
     if (plans?.length === 0) this.approvedReads.delete(key);
+    if (!approved) this.requireReadAuthorization(options, executionArgs);
+    approved?.signal?.throwIfAborted();
+    if (approved && approved.policy !== this.readPolicyIdentity())
+      throw new Error("Read permissions changed after authorization");
+    return approved?.plan;
+  }
+
+  private requireReadAuthorization(
+    options: ShellExecutionOptions,
+    executionArgs: Readonly<Record<string, unknown>>,
+  ): void {
     if (
-      !approved &&
       options.toolCallId &&
       this.readApproval({
         name: "bash",
@@ -736,10 +789,6 @@ export class ToolPermissions {
     ) {
       throw new Error("Missing audited read authorization");
     }
-    approved?.signal?.throwIfAborted();
-    if (approved && approved.policy !== this.readPolicyIdentity())
-      throw new Error("Read permissions changed after authorization");
-    return approved?.plan;
   }
 
   private evaluatePolicy(
@@ -787,13 +836,7 @@ export class ToolPermissions {
   private readPathRequests(command: string, paths: string[]): PolicyRequest[] {
     const requests: PolicyRequest[] = [];
     for (const operand of paths) {
-      const family = command.match(/^\w+/)?.[0];
-      const toolName =
-        family === "rg"
-          ? "grep"
-          : family === "ls" || family === "find"
-            ? family
-            : "read";
+      const toolName = readOperandTool(command);
       for (const name of new Set(["read", toolName])) {
         requests.push({
           toolName: name,
@@ -827,14 +870,8 @@ export class ToolPermissions {
       }
       if (decision.outcome !== "ask") continue;
       if (!pending) pending = decision;
-      else if (
-        pending.outcome === "ask" &&
-        pending.source === "mode" &&
-        (decision.source !== "mode" ||
-          (decision.request.target?.kind === "path" &&
-            pending.request.target?.kind !== "path"))
-      ) {
-        engine.abandon(pending.request.id);
+      else if (preferReadConstraint(pending, decision)) {
+        if (pending.outcome === "ask") engine.abandon(pending.request.id);
         pending = decision;
       } else engine.abandon(decision.request.id);
     }
