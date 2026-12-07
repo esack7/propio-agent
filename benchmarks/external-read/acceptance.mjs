@@ -22,7 +22,11 @@ const other = join(root, "other-workspace");
 const external = join(root, "external");
 const file = join(external, "rollout*.jsonl");
 const log = join(external, "claude-gemini.log");
-const cli = fileURLToPath(new URL("../../dist/index.js", import.meta.url));
+const cli = join(
+  fileURLToPath(new URL("../../", import.meta.url)),
+  "dist",
+  "index.js",
+);
 const preload = fileURLToPath(new URL("./transport.mjs", import.meta.url));
 const driver = fileURLToPath(new URL("./terminal.py", import.meta.url));
 const read = (path, expect = "SYNTHETIC_EVIDENCE", status = "success") => ({
