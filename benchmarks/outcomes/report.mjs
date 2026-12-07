@@ -221,21 +221,49 @@ async function treeIdentity(root) {
   return hash.digest("hex");
 }
 
-async function binaryIdentity(
+function identityError(error) {
+  return error.code ?? "unavailable";
+}
+
+async function lockfileIdentity(root) {
+  for (const lockfileName of ["npm-shrinkwrap.json", "package-lock.json"]) {
+    try {
+      return {
+        lockfileName,
+        lockfileSha256: await hashFile(join(root, lockfileName)),
+      };
+    } catch (error) {
+      // Only absence permits fallback: an unreadable shrinkwrap still takes precedence.
+      if (error.code !== "ENOENT")
+        return {
+          lockfileName,
+          lockfileSha256: null,
+          lockfileError: identityError(error),
+        };
+    }
+  }
+  return { lockfileName: null, lockfileSha256: null, lockfileError: "ENOENT" };
+}
+
+export async function binaryIdentity(
   path = fileURLToPath(new URL("../../bin/propio.cjs", import.meta.url)),
 ) {
   path = resolve(path);
-  try {
-    const root = dirname(dirname(path));
-    return {
-      path,
-      sha256: await hashFile(path),
-      builtTreeSha256: await treeIdentity(join(root, "dist")),
-      lockfileSha256: await hashFile(join(root, "package-lock.json")),
-    };
-  } catch (error) {
-    return { path, sha256: null, error: error.code ?? "unavailable" };
+  const root = dirname(dirname(path));
+  const identity = { path };
+  for (const [field, read] of [
+    ["sha256", () => hashFile(path)],
+    ["builtTreeSha256", () => treeIdentity(join(root, "dist"))],
+  ]) {
+    try {
+      identity[field] = await read();
+    } catch (error) {
+      identity[field] = null;
+      identity[field === "sha256" ? "error" : "builtTreeError"] =
+        identityError(error);
+    }
   }
+  return { ...identity, ...(await lockfileIdentity(root)) };
 }
 
 async function harnessIdentity() {

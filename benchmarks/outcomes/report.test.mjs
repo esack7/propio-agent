@@ -60,6 +60,11 @@ test("failed and errored trials remain in denominators and configurations differ
     path: "/nonexistent/cli.cjs",
     sha256: null,
     error: "ENOENT",
+    builtTreeSha256: null,
+    builtTreeError: "ENOENT",
+    lockfileName: null,
+    lockfileSha256: null,
+    lockfileError: "ENOENT",
   });
   assert.ok(errored.trials.every((row) => row.reason));
   const comparison = compareReports(failed, errored);
