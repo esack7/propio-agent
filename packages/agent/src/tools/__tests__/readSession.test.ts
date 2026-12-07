@@ -53,6 +53,7 @@ describe("exact bounded session history", () => {
     return JSON.parse(
       await createReadSessionTool(root).execute({
         source: "codex",
+        root,
         session_id: "wanted",
         ...extra,
       }),

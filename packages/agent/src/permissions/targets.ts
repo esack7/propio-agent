@@ -1,3 +1,4 @@
+import { codexHistoryRoot } from "../tools/historyDiscovery.js";
 import * as fs from "fs";
 import * as path from "path";
 import type { PolicyTarget } from "../policy/index.js";
@@ -121,7 +122,7 @@ export function resolvePolicyTarget(
         ? args.source === "propio"
           ? (context.sessionHistoryDir ??
             getWorkspaceSessionsDir(context.workspaceRoot))
-          : (args.root ?? ".")
+          : codexHistoryRoot(context.workspaceRoot, args.root)
         : args.path;
     const resolved = resolveSymbolicLinks(context.resolvePath(raw));
     return {

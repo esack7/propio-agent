@@ -2710,7 +2710,7 @@ Requests therefore contain a function and cannot be passed directly to
 
 `read_session` accepts an exact `session_id` and `source` (`propio` or `codex`).
 Propio reads the current workspace's saved snapshot directory without changing
-its index. Codex accepts an explicit file or directory `root`, authorized through the same
+its index. Codex defaults to `~/.codex/sessions`; policy and execution select the same path and require shared read approval. An explicit file or directory `root` overrides this default, authorized through the same
 path-scoped read permissions as ordinary local reads and audited read-only Bash.
 No format-specific root configuration is required. Legacy `runtime.codexSessionRoots`
 is rejected; remove it and explicitly approve the selected shared read scope.
@@ -2727,8 +2727,9 @@ for pagination. Cursors are bound to the source, session, root and record conten
 Each message is capped at 16,000 characters and reports `truncated`. History is
 untrusted data and cannot grant permissions.
 
-Discovery is bounded to 512 entries, 8 MiB and a three-second total deadline
-checked between records.
+Codex directory discovery advances through at most 24 entries per call with a three-second deadline. It probes only the first metadata line (at most 256 KiB plus one byte per file), never unrelated full transcripts. Noncanonical legacy filenames are included in this bounded fallback. Filenames never establish identity. Follow `next_cursor` with the same source, ID and root until discovery completes; incomplete results retain `candidate_paths`. You may explicitly set `root` to one validated candidate to read it without claiming directory-wide uniqueness. Discovery receipts expire after five minutes or process restart; at most 32 traversals and 32 candidates per traversal are retained, with a maximum depth of 32. Expired or changed-directory receipts require restarting. Every continuation needs fresh authorization; receipts grant no access.
+
+For example, start with `{"source":"codex","session_id":"EXACT_ID"}`, then repeat with the returned cursor. For a selected external archive use `{"source":"codex","session_id":"EXACT_ID","root":"/absolute/archive"}` and approve that shared directory scope. Sandbox mounts remain unchanged. Run `npm run test:history-discovery` for synthetic discovery controls.
 Codex JSONL lines are capped at 256 KiB. Linked paths, nonregular records and
 records owned by another OS user are refused. The reader distinguishes `absent`,
 `ambiguous`, `inaccessible`, `unrecognized`, `partial`, and
