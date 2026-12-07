@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { resolvePolicyTarget } from "../../permissions/targets.js";
 import { createReadSessionTool } from "../readSession.js";
-import { codexHistoryRoot } from "../historyDiscovery.js";
+import { codexHistoryRoot, discoverCodex } from "../historyDiscovery.js";
 
 test("bounded discovery retains validated legacy candidates and rejects filename identity", async () => {
   const root = fs.realpathSync(
@@ -74,6 +75,18 @@ test("Codex default is intentional and explicit roots override it", () => {
     path.join(os.homedir(), ".codex", "sessions"),
   );
   expect(codexHistoryRoot("/workspace", "history")).toBe("/workspace/history");
+  for (const root of [undefined, "history"]) {
+    expect(
+      resolvePolicyTarget(
+        "read_session",
+        { source: "codex", root },
+        {
+          workspaceRoot: "/workspace",
+          resolvePath: (raw) => path.resolve("/workspace", String(raw)),
+        },
+      ),
+    ).toMatchObject({ path: codexHistoryRoot("/workspace", root) });
+  }
 });
 
 test("hint candidates survive legacy fallback, duplicates and unsafe entries", async () => {
@@ -101,7 +114,8 @@ test("hint candidates survive legacy fallback, duplicates and unsafe entries", a
     const linked = JSON.parse(
       await tool.execute({ source: "codex", session_id: "wanted", root }),
     );
-    expect(linked.status).toBe("inaccessible");
+    expect(linked.status).toBe("incomplete_discovery");
+    expect(linked.candidate_paths).toEqual(first.candidate_paths);
     const controller = new AbortController();
     controller.abort();
     expect(
@@ -133,6 +147,140 @@ test("small directory discovery completes both passes in one bounded call", asyn
     );
     expect(JSON.parse(await lookup()).status).toBe("success");
   } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Propio rejects nonempty discovery cursors before discovery", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "discovery-cursor-"));
+  try {
+    const tool = createReadSessionTool(root, root);
+    expect(
+      JSON.parse(
+        await tool.execute({
+          source: "propio",
+          session_id: "wanted",
+          cursor: "discovery:invalid",
+        }),
+      ).status,
+    ).toBe("invalid_cursor");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.each(["directory", "candidate"])(
+  "%s changes invalidate traversal receipts",
+  async (change) => {
+    const root = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "discovery-change-")),
+    );
+    try {
+      const candidate = path.join(root, "wanted.jsonl");
+      fs.writeFileSync(
+        candidate,
+        JSON.stringify({ type: "session_meta", payload: { id: "wanted" } }) +
+          "\n",
+      );
+      // Hints complete before the legacy pass, which must preserve this candidate.
+      for (let i = 0; i < 540; i++)
+        fs.writeFileSync(path.join(root, `decoy-${i}.jsonl`), "{}\n");
+      const tool = createReadSessionTool(root);
+      const first = JSON.parse(
+        await tool.execute({ source: "codex", session_id: "wanted", root }),
+      );
+      expect(first.status).toBe("incomplete_discovery");
+      if (change === "directory")
+        fs.writeFileSync(path.join(root, "new.jsonl"), "{}\n");
+      else fs.appendFileSync(candidate, "{}\n");
+      expect(
+        JSON.parse(
+          await tool.execute({
+            source: "codex",
+            session_id: "wanted",
+            root,
+            cursor: first.next_cursor,
+          }),
+        ).status,
+      ).toBe("invalid_cursor");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test("metadata probing leaves huge unrelated bodies unread", async () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "discovery-bytes-")),
+  );
+  try {
+    for (let i = 0; i < 540; i++) {
+      const file = path.join(root, `decoy-${i}.jsonl`);
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          type: "session_meta",
+          payload: { id: `other-${i}` },
+        }) + "\n",
+      );
+      fs.truncateSync(file, 32 * 1024 * 1024); // sparse synthetic payload
+    }
+    const tool = createReadSessionTool(root);
+    let cursor: string | undefined;
+    let totalBytes = 0;
+    let pages = 0;
+    do {
+      const result = JSON.parse(
+        await tool.execute({
+          source: "codex",
+          session_id: "missing",
+          root,
+          cursor,
+        }),
+      );
+      totalBytes += result.metadata_bytes_read;
+      cursor = result.next_cursor;
+      pages++;
+      expect(result.status).toBe(cursor ? "incomplete_discovery" : "absent");
+    } while (cursor && pages < 10);
+    expect(cursor).toBeFalsy();
+    expect(pages).toBeGreaterThan(1);
+    expect(totalBytes).toBeGreaterThan(540 * 40);
+    expect(totalBytes).toBeLessThan(540 * 2048);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("permission failures during metadata open cannot establish uniqueness", async () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "discovery-denied-")),
+  );
+  try {
+    const readable = path.join(root, "wanted.jsonl");
+    const denied = path.join(root, "legacy.jsonl");
+    fs.writeFileSync(readable, "{}\n");
+    fs.writeFileSync(denied, "{}\n");
+    fs.chmodSync(denied, 0);
+    const result = await discoverCodex({
+      root,
+      id: "wanted",
+      binding: "permission-control",
+      validate: (_root, file) => fs.lstatSync(file),
+      matches: async (file) => {
+        // Deterministic open-time denial also works when tests run as root.
+        if ((fs.statSync(file).mode & 0o444) === 0)
+          throw Object.assign(new Error("permission denied"), {
+            code: "EACCES",
+          });
+        return true;
+      },
+    });
+    expect(result.incomplete).toBe(true);
+    expect(result.candidates).toEqual([readable]);
+    expect(result.warnings).toContain("Skipped inaccessible metadata");
+  } finally {
+    fs.chmodSync(path.join(root, "legacy.jsonl"), 0o600);
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

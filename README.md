@@ -2727,9 +2727,6 @@ for pagination. Cursors are bound to the source, session, root and record conten
 Each message is capped at 16,000 characters and reports `truncated`. History is
 untrusted data and cannot grant permissions.
 
-Codex directory discovery advances through at most 24 entries per call with a three-second deadline. It probes only the first metadata line (at most 256 KiB plus one byte per file), never unrelated full transcripts. Noncanonical legacy filenames are included in this bounded fallback. Filenames never establish identity. Follow `next_cursor` with the same source, ID and root until discovery completes; incomplete results retain `candidate_paths`. You may explicitly set `root` to one validated candidate to read it without claiming directory-wide uniqueness. Discovery receipts expire after five minutes or process restart; at most 32 traversals and 32 candidates per traversal are retained, with a maximum depth of 32. Expired or changed-directory receipts require restarting. Every continuation needs fresh authorization; receipts grant no access.
-
-For example, start with `{"source":"codex","session_id":"EXACT_ID"}`, then repeat with the returned cursor. For a selected external archive use `{"source":"codex","session_id":"EXACT_ID","root":"/absolute/archive"}` and approve that shared directory scope. Sandbox mounts remain unchanged. Run `npm run test:history-discovery` for synthetic discovery controls.
 Codex JSONL lines are capped at 256 KiB. Linked paths, nonregular records and
 records owned by another OS user are refused. The reader distinguishes `absent`,
 `ambiguous`, `inaccessible`, `unrecognized`, `partial`, and
@@ -2790,15 +2787,12 @@ bounded warnings and leave discovery incomplete, even after traversal ends.
 
 Discovery receipts retain at most 32 traversals of depth 32 (at most 1024 directory
 handles). Expiry timers close handles after five minutes even without another call;
-completion, failure and eviction close them earlier. Restart invalidates receipts.
+completion, failure and eviction close them earlier. Restart invalidates receipts. Directory changes (including new rollouts during traversal)
+invalidate receipts and require restarting without a cursor. Changed candidate files
+also invalidate receipts. Every continuation requires fresh authorization.
 For example, start with `{"source":"codex","session_id":"EXACT_ID"}` to request
 shared read approval for the standard `~/.codex/sessions` location. An explicit
-`root` overrides that location and uses the same shared permissions.
-
-Directory discovery shares its per-call entry, byte and time budgets across the
-filename-hint pass and the legacy metadata fallback. Small directories can finish
-both passes in one call. Larger searches return an opaque `discovery:` cursor;
-repeat the same source, session ID and root with that cursor. Until discovery
-finishes, candidate paths are validated lookup targets but do not establish
-uniqueness. Set `root` to a returned candidate path for an explicit file lookup.
-Linked entries fail as inaccessible rather than proving absence.
+`root` overrides that location and uses the same shared permissions. For example,
+use `{"source":"codex","session_id":"EXACT_ID","root":"/absolute/archive"}`
+and approve the selected shared scope. Sandbox mounts remain unchanged. Run
+`npm run test:history-discovery` for synthetic discovery controls.

@@ -19,6 +19,7 @@ interface State {
   expires: number;
   stack: Frame[];
   candidates: string[];
+  candidateVersions: Map<string, string>;
   warnings: string[];
   phase: "hints" | "legacy";
   skipped: boolean;
@@ -61,6 +62,7 @@ export async function discoverCodex(options: DiscoveryOptions) {
     const incomplete = pending || state.skipped;
     const next_cursor = pending ? retainState(state) : null;
     return {
+      metadata_bytes_read: options.bytesRead?.() ?? 0,
       candidates: [...state.candidates],
       warnings,
       incomplete,
@@ -95,6 +97,7 @@ async function startDiscovery(options: DiscoveryOptions) {
       expires: Date.now() + 300000,
       stack: [],
       candidates: [],
+      candidateVersions: new Map(),
       warnings: [],
       phase: "hints",
       skipped: false,
@@ -139,7 +142,11 @@ async function revalidate(state: State, options: DiscoveryOptions) {
   }
   for (const file of state.candidates) {
     options.validate(options.root, file);
-    if (!(await options.matches(file))) throw new Error("invalid_cursor");
+    if (
+      version(file) !== state.candidateVersions.get(file) ||
+      !(await options.matches(file))
+    )
+      throw new Error("invalid_cursor");
   }
 }
 
@@ -155,7 +162,7 @@ async function visitEntry(state: State, options: DiscoveryOptions) {
   const file = path.join(frame.file, entry.name);
   if (entry.isSymbolicLink()) {
     if (entry.name.endsWith(".jsonl"))
-      throw new Error("Symbolic links are inaccessible history entries");
+      warn(state, "Skipped linked history entry");
     return;
   }
   let stat: fs.Stats;
@@ -166,7 +173,11 @@ async function visitEntry(state: State, options: DiscoveryOptions) {
     return;
   }
   if (stat.isDirectory()) {
-    descend(state, file);
+    try {
+      descend(state, file);
+    } catch {
+      warn(state, "Skipped inaccessible directory");
+    }
   } else if (stat.isFile()) {
     await visitFile(state, options, file, entry.name);
   }
@@ -209,9 +220,23 @@ async function probeCandidate(
         warn(state, "Candidate limit reached");
         return;
       }
-      if (!state.candidates.includes(file)) state.candidates.push(file);
+      if (!state.candidates.includes(file)) {
+        state.candidates.push(file);
+        state.candidateVersions.set(file, version(file));
+      }
     }
   } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message === "inaccessible" ||
+        error.message === "incomplete_discovery" ||
+        ["EACCES", "EPERM", "ENOENT", "ELOOP"].includes(
+          String((error as NodeJS.ErrnoException).code),
+        ))
+    ) {
+      warn(state, "Skipped inaccessible metadata");
+      return;
+    }
     if (state.warnings.length < 10)
       state.warnings.push(`Unsupported metadata: ${name.slice(0, 100)}`);
   }

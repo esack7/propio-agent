@@ -153,12 +153,15 @@ function prepareLookup(
       : codexHistoryRoot(workspace, args.root);
   if (source === "propio" && args.root !== undefined)
     throw new Error("invalid_arguments");
+  if (
+    source !== "codex" &&
+    (isScanCursor(args.cursor) || isDiscoveryCursor(args.cursor))
+  )
+    throw new Error("invalid_cursor");
   assertUnlinkedAncestors(root);
   const binding = createHash("sha256")
     .update(JSON.stringify([source, root, id]))
     .digest("hex");
-  if (source !== "codex" && isScanCursor(args.cursor))
-    throw new Error("invalid_cursor");
   const cursor =
     isScanCursor(args.cursor) || isDiscoveryCursor(args.cursor)
       ? undefined
@@ -178,6 +181,10 @@ function discoveryFailure(discovery: Awaited<ReturnType<typeof discover>>) {
       status: "incomplete_discovery",
       messages: [],
       warnings: discovery.warnings,
+      metadata_bytes_read:
+        "metadata_bytes_read" in discovery
+          ? discovery.metadata_bytes_read
+          : undefined,
       candidate_paths: discovery.candidates.map((candidate) => candidate.file),
       next_cursor: "next_cursor" in discovery ? discovery.next_cursor : null,
       guidance:
@@ -194,6 +201,10 @@ function discoveryFailure(discovery: Awaited<ReturnType<typeof discover>>) {
   if (!candidate)
     return JSON.stringify({
       status: discovery.warnings.length ? "unrecognized" : "absent",
+      metadata_bytes_read:
+        "metadata_bytes_read" in discovery
+          ? discovery.metadata_bytes_read
+          : undefined,
       messages: [],
       warnings: discovery.warnings,
     });
@@ -515,9 +526,9 @@ function readCodexMetadata(
   const count = fillMetadataBuffer(fd, buffer);
   const newline = buffer.subarray(0, count).indexOf(10);
   consumed(count);
+  if (newline < 0 && count > MAX_LINE) throw new Error("unsupported metadata");
   if (newline < 0 && count === budget && fs.fstatSync(fd).size > count)
     throw new Error("incomplete_discovery");
-  if (newline < 0 && count > MAX_LINE) throw new Error("unsupported metadata");
   return buffer.subarray(0, newline < 0 ? count : newline).toString("utf8");
 }
 
