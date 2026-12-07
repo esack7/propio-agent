@@ -236,39 +236,49 @@ test.each(["openai", "meta", "plan", "anthropic", "gemini"] as const)(
     } catch {
       /* Deliberately refused by the deterministic transport. */
     }
-    const emittedTools =
-      type === "plan"
-        ? (body.tools as { type: string; name: string; tools: unknown[] }[])[0]
-            ?.tools
-        : body.tools;
-    if (type === "plan")
-      expect(body.tools).toEqual([
-        expect.objectContaining({ type: "namespace", name: "functions" }),
-      ]);
-    // This captures serialization only: the offline transport rejects every request.
-    if (type === "anthropic") {
-      expect(emittedTools).toEqual(
-        schemas.map((schema) =>
-          expect.objectContaining({
-            name: schema.function.name,
-            input_schema: schema.function.parameters,
-          }),
-        ),
-      );
-      return;
-    }
-    if (type === "gemini") {
-      expect(emittedTools).toEqual(schemas);
-      return;
-    }
+    expectEmittedSchemas(type, body, schemas);
+  },
+);
+
+type CaptureRoute = "openai" | "meta" | "plan" | "anthropic" | "gemini";
+
+function expectEmittedSchemas(
+  type: CaptureRoute,
+  body: Record<string, unknown>,
+  schemas: ReturnType<BashTool["getSchema"]>[],
+): void {
+  const emittedTools =
+    type === "plan"
+      ? (body.tools as { type: string; name: string; tools: unknown[] }[])[0]
+          ?.tools
+      : body.tools;
+  if (type === "plan")
+    expect(body.tools).toEqual([
+      expect.objectContaining({ type: "namespace", name: "functions" }),
+    ]);
+  // This captures serialization only: the offline transport rejects every request.
+  if (type === "anthropic") {
     expect(emittedTools).toEqual(
       schemas.map((schema) =>
         expect.objectContaining({
-          type: "function",
           name: schema.function.name,
-          parameters: schema.function.parameters,
+          input_schema: schema.function.parameters,
         }),
       ),
     );
-  },
-);
+    return;
+  }
+  if (type === "gemini") {
+    expect(emittedTools).toEqual(schemas);
+    return;
+  }
+  expect(emittedTools).toEqual(
+    schemas.map((schema) =>
+      expect.objectContaining({
+        type: "function",
+        name: schema.function.name,
+        parameters: schema.function.parameters,
+      }),
+    ),
+  );
+}
