@@ -22,6 +22,7 @@ interface State {
   stack: Frame[];
   candidates: string[];
   candidateVersions: Map<string, string>;
+  candidateOffset: number;
   warnings: string[];
   phase: "hints" | "legacy";
   skipped: boolean;
@@ -61,11 +62,15 @@ export async function discoverCodex(options: DiscoveryOptions) {
     await revalidate(state, options);
     await scanEntries(state, options);
     const pending = state.stack.length > 0 || state.phase === "hints";
-    const incomplete = pending || state.skipped;
-    const next_cursor = pending ? retainState(state) : null;
+    const projection = candidatePage(state, pending);
+    const incomplete = pending || state.skipped || projection.remaining > 0;
+    const next_cursor =
+      pending || projection.remaining > 0 ? retainState(state) : null;
     return {
       metadata_bytes_read: options.bytesRead?.() ?? 0,
-      candidates: [...state.candidates],
+      candidates: projection.paths,
+      candidate_count: state.candidates.length,
+      candidate_paths_remaining: projection.remaining,
       warnings,
       incomplete,
       next_cursor,
@@ -94,6 +99,7 @@ async function startDiscovery(options: DiscoveryOptions) {
       stack: [],
       candidates: [],
       candidateVersions: new Map(),
+      candidateOffset: 0,
       warnings: [],
       phase: "hints",
       skipped: false,
@@ -294,4 +300,17 @@ function retainState(state: State): string {
   state.timer.unref();
   states.set(cursor, state);
   return cursor;
+}
+
+function candidatePage(state: State, pending: boolean) {
+  const paths: string[] = [];
+  const offset = pending ? 0 : state.candidateOffset;
+  for (const file of state.candidates.slice(offset)) {
+    if (JSON.stringify([...paths, file]).length > 7000) break;
+    paths.push(file);
+  }
+  const remaining = state.candidates.length - offset - paths.length;
+  if (!paths.length && remaining) throw new Error("inaccessible");
+  if (!pending) state.candidateOffset = offset + paths.length;
+  return { paths, remaining };
 }

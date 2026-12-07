@@ -2798,3 +2798,15 @@ shared read approval for the standard `~/.codex/sessions` location. An explicit
 use `{"source":"codex","session_id":"EXACT_ID","root":"/absolute/archive"}`
 and approve the selected shared scope. Sandbox mounts remain unchanged. Run
 `npm run test:history-discovery` for synthetic discovery controls.
+
+History pages pack messages and complete candidate paths below the ordinary inline
+result cap so JSON continuation data survives prompt projection. A page may return
+fewer than `limit` messages and further shorten message text (with `truncated: true`)
+to reserve protocol space. Follow every returned cursor. Discovery exposes
+`candidate_count` and `candidate_paths_remaining` when candidate paths span pages;
+paths are never shortened. Warnings omitted from a page are counted explicitly.
+Discovery with a usable continuation or validated narrowing target is a successful
+partial tool operation; terminal failures retain failed journal outcomes.
+Run `npm run test:large-history-acceptance` after building for the synthetic
+large-history CLI capture and existing two-path session-summary gate. It makes no
+live inference requests; see `benchmarks/large-history/README.md` for scope.

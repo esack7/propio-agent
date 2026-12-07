@@ -1,3 +1,8 @@
+import {
+  projectHistoryWarnings,
+  historyMessageSize as messageSize,
+  projectHistoryMessage as projectMessage,
+} from "./historyProjection.js";
 import * as fs from "node:fs";
 import { randomBytes } from "node:crypto";
 
@@ -141,6 +146,7 @@ async function scan(
   while (
     bytes < BYTE_LIMIT &&
     messages.length < options.limit &&
+    messageSize(messages) < 7000 &&
     Date.now() < deadline
   ) {
     options.signal?.throwIfAborted();
@@ -184,7 +190,7 @@ function scanResult(
     historicalData: true,
     messageTextLimit: 16000,
     messages,
-    warnings,
+    ...projectHistoryWarnings(warnings),
     truncated: !eof,
     next_cursor: eof ? null : retain(state),
     progress: { bytes_read: bytes, next_byte: state.offset, eof },
@@ -199,7 +205,11 @@ function consumeChunk(
   messages: Message[],
 ): void {
   let start = 0;
-  while (start < buffer.length && messages.length < options.limit) {
+  while (
+    start < buffer.length &&
+    messages.length < options.limit &&
+    messageSize(messages) < 7000
+  ) {
     const found = buffer.subarray(0, buffer.length).indexOf(10, start);
     const end = found < 0 ? buffer.length : found;
     append(state, buffer.subarray(start, end));
@@ -207,7 +217,8 @@ function consumeChunk(
     start = end + 1;
     if (found >= 0) {
       const message = finishLine(state, options, warnings);
-      if (message) messages.push(message);
+      if (message)
+        messages.push(projectMessage(message, 8000 - messageSize(messages)));
     }
   }
 }
@@ -249,5 +260,6 @@ function finishPendingLine(
 ): void {
   if (!state.pending.length && !state.skipping) return;
   const message = finishLine(state, options, warnings);
-  if (message) messages.push(message);
+  if (message)
+    messages.push(projectMessage(message, 8000 - messageSize(messages)));
 }

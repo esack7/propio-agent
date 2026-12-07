@@ -1,3 +1,8 @@
+import {
+  projectHistoryWarnings,
+  historyMessageSize,
+  projectHistoryMessage,
+} from "./historyProjection.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
@@ -50,13 +55,22 @@ export function createReadSessionTool(
         normalizeHistoryArguments(args),
         context,
       );
-      const semantic = JSON.parse(content).status as string;
+      const page = JSON.parse(content) as {
+        status: string;
+        next_cursor?: string;
+        candidate_paths?: string[];
+      };
+      const semantic = page.status;
+      const progress =
+        semantic === "incomplete_discovery" &&
+        Boolean(page.next_cursor || page.candidate_paths?.length);
       return {
-        status: ["success", "partial"].includes(semantic)
-          ? "success"
-          : semantic === "invalid_arguments"
-            ? "invalid_arguments"
-            : "error",
+        status:
+          ["success", "partial"].includes(semantic) || progress
+            ? "success"
+            : semantic === "invalid_arguments"
+              ? "invalid_arguments"
+              : "error",
         content,
       };
     },
@@ -187,22 +201,42 @@ function discoveryFailure(discovery: Awaited<ReturnType<typeof discover>>) {
     return JSON.stringify({
       status: "incomplete_discovery",
       messages: [],
-      warnings: discovery.warnings,
+      ...projectHistoryWarnings(discovery.warnings),
       metadata_bytes_read:
         "metadata_bytes_read" in discovery
           ? discovery.metadata_bytes_read
           : undefined,
       candidate_paths: discovery.candidates.map((candidate) => candidate.file),
+      candidate_count:
+        "candidate_count" in discovery
+          ? discovery.candidate_count
+          : discovery.candidates.length,
+      candidate_paths_remaining:
+        "candidate_paths_remaining" in discovery
+          ? discovery.candidate_paths_remaining
+          : 0,
       next_cursor: "next_cursor" in discovery ? discovery.next_cursor : null,
       guidance:
         "Follow next_cursor with the same root, or explicitly set root to a validated candidate path. Uniqueness is unresolved.",
     });
-  if (discovery.candidates.length > 1)
+  if (
+    ("candidate_count" in discovery
+      ? Number(discovery.candidate_count)
+      : discovery.candidates.length) > 1
+  )
     return JSON.stringify({
       status: "ambiguous",
       messages: [],
       candidate_paths: discovery.candidates.map((candidate) => candidate.file),
-      warnings: discovery.warnings,
+      candidate_count:
+        "candidate_count" in discovery
+          ? discovery.candidate_count
+          : discovery.candidates.length,
+      candidate_paths_remaining:
+        "candidate_paths_remaining" in discovery
+          ? discovery.candidate_paths_remaining
+          : 0,
+      ...projectHistoryWarnings(discovery.warnings),
     });
   const candidate = discovery.candidates[0];
   if (!candidate)
@@ -213,7 +247,7 @@ function discoveryFailure(discovery: Awaited<ReturnType<typeof discover>>) {
           ? discovery.metadata_bytes_read
           : undefined,
       messages: [],
-      warnings: discovery.warnings,
+      ...projectHistoryWarnings(discovery.warnings),
     });
   return undefined;
 }
@@ -232,7 +266,15 @@ function renderLookup(
     throw new Error("invalid_cursor");
   const offset = cursor?.offset ?? 0;
   if (offset > candidate.messages.length) throw new Error("invalid_cursor");
-  const messages = candidate.messages.slice(offset, offset + limit);
+  const messages: Message[] = [];
+  for (const original of candidate.messages.slice(offset, offset + limit)) {
+    if (JSON.stringify(messages).length >= 7000) break;
+    const message = projectHistoryMessage(
+      original,
+      8000 - historyMessageSize(messages),
+    );
+    messages.push(message);
+  }
   const next = offset + messages.length;
   return JSON.stringify({
     status: discovery.warnings.length ? "partial" : "success",
@@ -242,7 +284,7 @@ function renderLookup(
     messageTextLimit: 16000,
 
     messages,
-    warnings: discovery.warnings,
+    ...projectHistoryWarnings(discovery.warnings),
     truncated: next < candidate.messages.length,
     next_cursor:
       next < candidate.messages.length
@@ -753,7 +795,7 @@ async function executeLookup(
     return await scanHistory({
       ...scanOptions,
       file: discovery.candidates[0]!.file,
-      warnings: discovery.warnings,
+      ...projectHistoryWarnings(discovery.warnings),
     });
   }
   return renderLookup(discovery, { source, id, limit, binding, cursor });

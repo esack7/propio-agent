@@ -121,7 +121,8 @@
     "test:external-read-routing": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest \"externalReadRouting|readSession|readOnlyCommands|toolPermissions|targets\" --runInBand",
     "test:external-read-acceptance": "node benchmarks/external-read/acceptance.mjs && npm run test:external-path-policy && npm run test:external-read-routing && npm run test:tool-argument-contract && npm run test:outcomes:runner",
     "test:history-discovery": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest \"historyDiscovery|readSession\" --runInBand",
-    "test:history-streaming": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest \"historyStreaming|readSession\" --runInBand"
+    "test:history-streaming": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest \"historyStreaming|readSession\" --runInBand",
+    "test:large-history-acceptance": "node benchmarks/large-history/acceptance.mjs && npm run test:history-streaming && NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest historyProjection --runInBand && npm run test:history-discovery && npm run test:external-read-acceptance && node --test benchmarks/outcomes/session-summary.test.mjs"
   },
   "devDependencies": {
     "@jest/globals": "30.4.1",
