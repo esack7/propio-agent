@@ -2752,3 +2752,5 @@ tool outcome; partial history remains a successful bounded result.
 Run `npm run test:tool-argument-contract` after building for deterministic
 argument, cursor, and released-provider Responses schema capture coverage.
 These offline captures do not establish server-side schema normalization.
+
+Bash accepts null optional placeholders; empty `action` and `job_id` strings also mean absent. Meaningful command/control conflicts are rejected before execution.

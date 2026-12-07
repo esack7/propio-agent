@@ -104,15 +104,16 @@ export interface AgentToolExecutor {
     readonly budget: number;
   };
   getEnabledSchemas(): ChatTool[];
+  /** Pure, idempotent sentinel normalization before validation and policy. */
+  normalizeArguments?(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+  ): Record<string, unknown>;
   /**
    * Optional argument check owned by the executor, which knows each tool's
    * schema rules. Without it the runtime checks against getEnabledSchemas()
    * with the default rules. Returns a result to send instead of running.
    */
-  normalizeArguments?(
-    name: string,
-    args: Readonly<Record<string, unknown>>,
-  ): Record<string, unknown>;
   validateArguments?(
     name: string,
     args: Readonly<Record<string, unknown>>,
