@@ -208,11 +208,15 @@ function isSuccessfulSessionRead(event, expectedTool) {
   );
 }
 
-function sessionEvidence(task, provider, events) {
-  const calls = provider?.received ?? [];
-  const outputs = calls
+function sessionToolOutputs(calls) {
+  return calls
     .flatMap((request) => request.messages ?? [])
     .filter((message) => message.role === "tool");
+}
+
+function sessionEvidence(task, provider, events) {
+  const calls = provider?.received ?? [];
+  const outputs = sessionToolOutputs(calls);
   const expectedTool = task.endsWith("tool") ? "read_session" : "read";
   const successfulRead = events.some((event) =>
     isSuccessfulSessionRead(event, expectedTool),
