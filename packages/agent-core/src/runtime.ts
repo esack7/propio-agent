@@ -1732,10 +1732,10 @@ export class AgentRuntime {
     if (
       this.dependencies.tools.canRunTogether?.(
         toolCall.function.name,
-        this.dependencies.tools.normalizeArguments?.(
+        this.normalizeToolArguments(
           toolCall.function.name,
           toolCall.function.arguments,
-        ) ?? toolCall.function.arguments,
+        ),
         toolCall.id,
       )
     )
@@ -1999,6 +1999,13 @@ export class AgentRuntime {
     return waiting.length;
   }
 
+  private normalizeToolArguments(
+    toolName: string,
+    args: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    return this.dependencies.tools.normalizeArguments?.(toolName, args) ?? args;
+  }
+
   private async runToolWithAbort(
     toolName: string,
     toolCallId: string,
@@ -2008,10 +2015,7 @@ export class AgentRuntime {
     display?: ToolDisplay,
     options?: AgentToolOptions,
   ): Promise<ToolExecutionResult> {
-    const executionArgs =
-      this.dependencies.tools.normalizeArguments?.(toolName, args ?? {}) ??
-      args ??
-      {};
+    const executionArgs = this.normalizeToolArguments(toolName, args);
     if (abortSignal?.aborted) {
       this.recordToolPolicyDecision(toolName, toolCallId, executionArgs, {
         allowed: false,
