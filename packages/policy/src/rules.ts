@@ -8,7 +8,11 @@ export type RuleEffect = "allow" | "ask" | "deny";
  * are absolute, normalized, and already resolved through symbolic links.
  */
 export type PolicyTarget =
-  | { readonly kind: "path"; readonly path: string }
+  | {
+      readonly kind: "path";
+      readonly path: string;
+      readonly directory?: boolean;
+    }
   | {
       readonly kind: "command";
       readonly command: string;
@@ -23,6 +27,12 @@ export type PolicyTarget =
   | { readonly kind: "mcp"; readonly serverPrefix: string };
 
 export type ParsedRule =
+  | {
+      readonly kind: "path-read";
+      readonly workspace: string;
+      readonly path: string;
+      readonly subtree: boolean;
+    }
   | { readonly kind: "capability"; readonly capability: Capability }
   | {
       readonly kind: "tool";
@@ -73,6 +83,10 @@ export function parseRule(input: unknown): PolicyRule {
     return { text, parsed: { kind: "capability", capability } };
   }
 
+  if (text.startsWith("path-read(")) {
+    return parsePathReadRule(text);
+  }
+
   const name = TOOL_NAME.exec(text)?.[0] ?? "";
   if (name.length === 0) {
     throw new PolicyRuleError(text, 0, "expected a tool name");
@@ -101,9 +115,40 @@ export function parseRule(input: unknown): PolicyRule {
   return { text, parsed: { kind: "tool", name, pattern } };
 }
 
+function parsePathReadRule(text: string): PolicyRule {
+  try {
+    const value: unknown = JSON.parse(text.slice(10, -1));
+    if (
+      !text.endsWith(")") ||
+      !Array.isArray(value) ||
+      value.length !== 3 ||
+      !canonicalPath(value[0]) ||
+      !canonicalPath(value[1]) ||
+      typeof value[2] !== "boolean"
+    )
+      throw new Error();
+    return {
+      text,
+      parsed: {
+        kind: "path-read",
+        workspace: value[0],
+        path: value[1],
+        subtree: value[2],
+      },
+    };
+  } catch {
+    throw new PolicyRuleError(
+      text,
+      10,
+      "expected [canonical workspace, canonical path, subtree boolean]",
+    );
+  }
+}
+
 export interface RuleMatchInput {
   readonly toolName: string;
   readonly capabilities: readonly Capability[];
+  readonly readOnly?: boolean;
   readonly target?: PolicyTarget;
 }
 
@@ -125,6 +170,10 @@ export function ruleMatches(
   context: RuleMatchContext,
 ): boolean {
   const parsed = rule.parsed;
+  if (parsed.kind === "path-read") {
+    return pathReadMatches(parsed, input, context);
+  }
+
   if (parsed.kind === "capability") {
     return input.capabilities.includes(parsed.capability);
   }
@@ -146,6 +195,37 @@ export function ruleMatches(
   // No target to compare against. A deny or ask rule still applies, so a
   // pattern can never be the reason a restricted tool runs unasked.
   return effect !== "allow";
+}
+
+function pathReadMatches(
+  rule: Extract<ParsedRule, { kind: "path-read" }>,
+  input: RuleMatchInput,
+  context: RuleMatchContext,
+): boolean {
+  if (context.workspaceRoot !== rule.workspace) return false;
+  if (!isReadResource(input)) return false;
+  if (input.target?.kind !== "path") return false;
+  return pathReadScopeMatches(rule, input.target);
+}
+
+function pathReadScopeMatches(
+  rule: Extract<ParsedRule, { kind: "path-read" }>,
+  target: Extract<PolicyTarget, { kind: "path" }>,
+): boolean {
+  if (!rule.subtree && target.directory === true) return false;
+  if (target.path === rule.path) return true;
+  const prefix = rule.path === "/" ? "/" : `${rule.path}/`;
+  return rule.subtree && target.path.startsWith(prefix);
+}
+
+function isReadResource(input: RuleMatchInput): boolean {
+  return (
+    input.readOnly === true &&
+    input.capabilities.includes("read") &&
+    input.capabilities.every(
+      (capability) => capability === "read" || capability === "external",
+    )
+  );
 }
 
 function pathMatches(
@@ -228,4 +308,17 @@ export function isCompoundCommand(command: string): boolean {
  */
 export function literalPathPattern(path: string): string {
   return escape(path).replace(/[{}]/g, "\\$&");
+}
+
+function canonicalPath(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.startsWith("/") &&
+    !value.includes("\0") &&
+    (value === "/" || !value.endsWith("/")) &&
+    !value
+      .split("/")
+      .slice(1)
+      .some((part) => part === "." || part === ".." || part === "")
+  );
 }

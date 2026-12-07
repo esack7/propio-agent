@@ -116,7 +116,8 @@ describe("stable agent prefix", () => {
             ? { contextWindowTokens: 32000 }
             : native.getCapabilities("unknown"),
         async *streamChat(request): AsyncIterable<ChatStreamEvent> {
-          requests.push(structuredClone(request));
+          const { onTraceEvent: _observer, ...payload } = request;
+          requests.push(structuredClone(payload));
           if (requests.length === 1)
             yield {
               type: "tool_calls",

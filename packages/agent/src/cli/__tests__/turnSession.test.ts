@@ -382,6 +382,14 @@ describe("answering approvals through the session", () => {
 });
 
 describe("a real turn stopped before the model answers", () => {
+  let sessionsDir: string;
+  beforeEach(() => {
+    sessionsDir = fs.mkdtempSync(path.join(os.tmpdir(), "turn-sessions-"));
+  });
+  afterEach(() => {
+    fs.rmSync(sessionsDir, { recursive: true, force: true });
+  });
+
   /** A provider that says nothing until its request is aborted. */
   const silentProvider = (onRequest: () => void) => ({
     name: "silent",
@@ -405,6 +413,7 @@ describe("a real turn stopped before the model answers", () => {
       const controller = new AbortController();
       const agent = createTestAgent(
         silentProvider(() => controller.abort(reason)) as never,
+        { sessionsDir },
       );
       const turns = createCliTurnSession(agent, createUi(), visibility);
 
@@ -450,7 +459,10 @@ describe("a real turn approved from the terminal prompt, through commands", () =
         content: "changed",
       });
       // As the CLI builds it: ask mode, no channel until the session's is set.
-      const agent = createTestAgent(provider, { permissions: undefined });
+      const agent = createTestAgent(provider, {
+        permissions: undefined,
+        sessionsDir: path.join(workspace, ".sessions"),
+      });
       const ui = createUi();
       const rendered = jest.spyOn(ui, "renderToolCall");
       const turns = createCliTurnSession(agent, ui, () => ({

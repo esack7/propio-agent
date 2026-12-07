@@ -1204,7 +1204,11 @@ describe("Agent with Multi-Provider Configuration", () => {
         agent.streamChat(userSubmission("Keep going"), () => {}),
       ).resolves.toBe("Mock response");
       expect(close).toHaveBeenCalledTimes(1);
-      expect(mockProvider.streamChatCalls[0].trace).toBeUndefined();
+      // Usage attribution retains a request identity even without a journal.
+      expect(mockProvider.streamChatCalls[0].trace).toMatchObject({
+        requestId: expect.any(String),
+        purpose: "answer",
+      });
     });
 
     it("records between-turn configuration changes in the next trace run", async () => {
@@ -3514,8 +3518,13 @@ describe("Agent with Multi-Provider Configuration", () => {
       expect(snapshot!.plan.messages.length).toBeGreaterThan(0);
       expect(snapshot!.plan.retryLevel).toBe(0);
       expect(snapshot!.plan.reservedOutputTokens).toBeGreaterThan(0);
+      const schemaTokens = Math.ceil(
+        JSON.stringify(mockProvider.streamChatCalls[0].tools ?? []).length / 4,
+      );
       expect(snapshot!.availableInputBudget).toBe(
-        snapshot!.contextWindowTokens - snapshot!.plan.reservedOutputTokens,
+        snapshot!.contextWindowTokens -
+          snapshot!.plan.reservedOutputTokens -
+          schemaTokens,
       );
     });
 

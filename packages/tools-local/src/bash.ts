@@ -42,6 +42,30 @@ function classifyCommandResult(
   return result.exitCode === 0 ? "succeeded" : "nonzero_exit";
 }
 
+function formatCommandContent(
+  result: Awaited<ReturnType<ShellExecutor>>,
+): string {
+  return JSON.stringify(
+    {
+      stdout: result.stdout,
+      stderr: result.stderr,
+      exit_code: result.exitCode,
+      outcome: classifyCommandResult(result),
+      status_scope: result.readSegments
+        ? "structured_segments"
+        : "shell_aggregate",
+      ...(result.readSegments ? { segments: result.readSegments } : {}),
+      ...(result.exitCode !== 0 && !result.stderr
+        ? {
+            diagnostic: `Command exited with status ${result.exitCode}; no stderr was captured. Cause unavailable.`,
+          }
+        : {}),
+    },
+    null,
+    2,
+  );
+}
+
 function parseBashToolResult(content: string): BashToolResult | undefined {
   try {
     const parsed: unknown = JSON.parse(content);
@@ -110,24 +134,62 @@ export class BashTool implements PresentedTool {
   ): ToolExecutionResult | undefined {
     const schemaError = this.argumentValidator.check(
       this.name,
-      this.getSchema().function.parameters,
-      args,
+      {
+        ...this.getSchema().function.parameters,
+        oneOf: [
+          {
+            required: ["command"],
+            properties: {
+              command: { type: "string", minLength: 1 },
+              job_id: { enum: [null, ""] },
+              action: { type: "null" },
+            },
+          },
+          {
+            required: ["job_id", "action"],
+            properties: {
+              job_id: { type: "string", minLength: 1 },
+              action: { enum: ["status", "stop"] },
+              command: { type: "null" },
+              cwd: { type: "null" },
+              env: { type: "null" },
+              timeout: { type: "null" },
+              background: { enum: [false, null] },
+            },
+          },
+        ],
+      },
+      this.normalizeArguments(args),
     );
-    if (schemaError) return schemaError;
-    const job = typeof args.job_id === "string" && args.job_id.length > 0;
-    const valid = job
-      ? ["status", "stop"].includes(String(args.action)) &&
-        Object.keys(args).every((key) => ["job_id", "action"].includes(key))
-      : typeof args.command === "string" &&
-        args.action === undefined &&
-        args.job_id === undefined;
-    return valid
-      ? undefined
-      : {
-          status: "invalid_arguments",
-          content:
-            "Supply command (optionally background), or only job_id and action (status/stop); do not mix forms.",
-        };
+    if (schemaError)
+      return {
+        ...schemaError,
+        content:
+          "Supply a command or only job_id and action (status/stop); do not mix forms. Use null for unused optional fields. " +
+          schemaError.content,
+      };
+    return undefined;
+  }
+
+  normalizeArguments(
+    args: Readonly<Record<string, unknown>>,
+  ): Record<string, unknown> {
+    const normalized = { ...args };
+    for (const key of [
+      "command",
+      "cwd",
+      "env",
+      "timeout",
+      "background",
+      "job_id",
+      "action",
+    ]) {
+      if (normalized[key] === null) delete normalized[key];
+    }
+    if (normalized.job_id === "") delete normalized.job_id;
+    if (normalized.action === "") delete normalized.action;
+    if (normalized.background === false) delete normalized.background;
+    return normalized;
   }
 
   describeCall(
@@ -183,22 +245,25 @@ export class BashTool implements PresentedTool {
       function: {
         name: "bash",
         description:
-          "Execute a foreground shell command, start a session-owned background job with background:true, or inspect/stop one with only job_id and action. Background jobs have no default timeout.",
+          "Execute a foreground shell command, start a session-owned background job with background:true, or inspect/stop one with only job_id and action. For commands leave action and job_id null; never combine status/stop intent with a command. Background jobs have no default timeout.",
         parameters: {
           type: "object",
           properties: {
             background: {
-              type: "boolean",
+              type: ["boolean", "null"],
               description: "Start a session-owned background job",
             },
-            job_id: { type: "string" },
-            action: { type: "string", enum: ["status", "stop"] },
+            job_id: { type: ["string", "null"] },
+            action: {
+              type: ["string", "null"],
+              enum: ["status", "stop", null],
+            },
             command: {
-              type: "string",
+              type: ["string", "null"],
               description: "The shell command to execute",
             },
             cwd: {
-              type: "string",
+              type: ["string", "null"],
               description:
                 "Working directory for command execution. Defaults to the configured workspace. For throwaway scripts or temp files you create, use the path from # Scratchpad Directory when that section is present. Prefer python -c or node -e when a script file is unnecessary.",
             },
@@ -209,7 +274,7 @@ export class BashTool implements PresentedTool {
               additionalProperties: { type: "string" },
             },
             timeout: {
-              type: "number",
+              type: ["number", "null"],
               description: `Positive timeout in milliseconds. Foreground default: ${this.defaultTimeoutMs}. Background: no timeout unless explicitly supplied.`,
               exclusiveMinimum: 0,
             },
@@ -224,6 +289,7 @@ export class BashTool implements PresentedTool {
     args: Record<string, unknown>,
     context: ToolExecutionContext = {},
   ): Promise<ToolExecutionResult> {
+    args = this.normalizeArguments(args);
     const invalid = this.validateArguments(args);
     if (invalid) return invalid;
     context.signal?.throwIfAborted();
@@ -236,20 +302,13 @@ export class BashTool implements PresentedTool {
     const result = await this.config.shellExecutor({
       command,
       ...executionOptions,
+      toolCallId: context.toolCallId,
       abortSignal: context.signal,
       onOutput: context.onOutput,
       maxBuffer: this.outputInlineLimit * 2,
     });
 
-    const content = JSON.stringify(
-      {
-        stdout: result.stdout,
-        stderr: result.stderr,
-        exit_code: result.exitCode,
-      },
-      null,
-      2,
-    );
+    const content = formatCommandContent(result);
     return {
       status: result.aborted ? "error" : "success",
       content,
@@ -259,7 +318,7 @@ export class BashTool implements PresentedTool {
         exitCode: result.exitCode,
         terminationSignal: result.terminationSignal,
         cwd: executionOptions.cwd,
-        timeoutMs: executionOptions.timeoutMs,
+        timeoutMs: result.effectiveTimeoutMs ?? executionOptions.timeoutMs,
         durationMs: result.durationMs,
         environmentKeys: Object.keys(executionOptions.env ?? {}).sort(),
         outputDiscarded: result.maxBufferExceeded === true,

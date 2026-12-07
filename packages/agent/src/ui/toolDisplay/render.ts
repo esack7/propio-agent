@@ -1,7 +1,6 @@
 import type { ToolDisplay, ToolDisplayBody } from "../../tools/display.js";
 import {
   getDisplayWidth,
-  keepEndWithinDisplayWidth,
   keepStartWithinDisplayWidth,
   wrapVisibleText,
 } from "../displayWidth.js";
@@ -206,12 +205,7 @@ function fitLines(
     if (columns <= getDisplayWidth(prefix)) return [prefix.slice(0, columns)];
     const room = columns - getDisplayWidth(prefix);
     if (mode === "collapsed")
-      return [
-        prefix +
-          (line.startsWith("  │ ")
-            ? keepStartWithinDisplayWidth(content, room)
-            : keepEndWithinDisplayWidth(content, room)),
-      ];
+      return [prefix + keepStartWithinDisplayWidth(content, room)];
     return wrapVisibleText(content, room).map((chunk) => prefix + chunk);
   });
 }

@@ -395,3 +395,97 @@ it("retains cwd in expanded live commands and labels live drops separately", () 
   expect(lines.join("\n")).toContain("20 bytes elided");
   expect(lines.join("\n")).not.toContain("payload truncated");
 });
+
+const sessionPreview = JSON.stringify({
+  source: "codex",
+  session_id: "synthetic-session",
+  messages: [{ text: "late final answer ".repeat(20) }],
+});
+const sessionDisplay: ToolDisplay = {
+  title: "read_session",
+  body: {
+    kind: "generic",
+    fields: [{ key: "session_id", value: "synthetic-session" }],
+    resultPreview: sessionPreview,
+    truncated: false,
+  },
+};
+
+it.each([40, 120])(
+  "keeps the beginning of long read_session headers at width %s",
+  (width) => {
+    for (const [status, prefix] of [
+      ["running", "◆"],
+      ["success", "✓"],
+      ["error", "✗"],
+    ] as const) {
+      const lines = renderToolDisplay(
+        sessionDisplay,
+        { status },
+        width,
+        "collapsed",
+      );
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toBe(
+        `${prefix} read_session · ${sessionPreview.slice(0, width - 18)}…`,
+      );
+      expect(getDisplayWidth(lines[0]!)).toBe(width);
+    }
+  },
+);
+
+it("preserves a short read_session header and expanded preview in full", () => {
+  const short: ToolDisplay = {
+    ...sessionDisplay,
+    body: {
+      kind: "generic",
+      fields: [],
+      resultPreview: "done",
+      truncated: false,
+    },
+  };
+  expect(
+    renderToolDisplay(short, { status: "success" }, 40, "collapsed"),
+  ).toEqual(["✓ read_session · done"]);
+  const expanded = renderToolDisplay(
+    sessionDisplay,
+    { status: "success" },
+    40,
+    "expanded",
+  );
+  const header = expanded
+    .filter((line) => line.startsWith("✓ "))
+    .map((line) => line.slice(2))
+    .join("");
+  expect(header).toBe(`read_session · ${sessionPreview}`);
+  expect(expanded.every((line) => getDisplayWidth(line) <= 40)).toBe(true);
+});
+
+it.each(displays)(
+  "right-truncates Unicode headers for $body.kind",
+  (display) => {
+    const text = "界é🙂".repeat(40);
+    const long: ToolDisplay = {
+      ...display,
+      title: text,
+      body:
+        display.body.kind === "command"
+          ? { ...display.body, command: text }
+          : display.body,
+    };
+    const header = renderToolDisplay(
+      long,
+      { status: "success" },
+      40,
+      "collapsed",
+    )[0]!;
+    expect(
+      header.startsWith(
+        display.body.kind === "command" ? "✓ $ 界é🙂" : "✓ 界é🙂",
+      ),
+    ).toBe(true);
+    expect(header.endsWith("…")).toBe(true);
+    expect(getDisplayWidth(header)).toBeLessThanOrEqual(40);
+    expect(header).not.toContain("�");
+  },
+);

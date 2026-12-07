@@ -435,7 +435,7 @@ describe("PromptBuilder", () => {
       expectToolResultContent(plan, rawContent);
     });
 
-    it("should use summary for resolved tool results in the current turn", () => {
+    it("should retain evidence after later assistant entries in the current turn", () => {
       const longRawContent = "x".repeat(5000);
       const summary = "short summary";
       const artifact = makeArtifact("art-1", longRawContent, ["t1"]);
@@ -460,7 +460,7 @@ describe("PromptBuilder", () => {
         }),
       );
 
-      expectToolResultContent(plan, summary);
+      expectToolResultContent(plan, longRawContent);
     });
 
     it("should use summary for completed turn tool results", () => {

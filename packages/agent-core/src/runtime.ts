@@ -1,9 +1,14 @@
+import type { AssistantRequestUsage } from "@propio-ai/context/coreTypes";
 import {
   authorizeChildTool,
   childToolBoundary,
   narrowChildScope,
 } from "./childBoundary.js";
 import { ConversationManager } from "@propio-ai/context";
+import {
+  characterTokenEstimator,
+  estimatePromptTokens,
+} from "@propio-ai/context/tokenEstimator";
 import type { ChildRunInput, ChildRunResult } from "./types.js";
 import { observeToolOutput } from "./toolOutput.js";
 import type { ToolExecutionContext } from "@propio-ai/tools/core";
@@ -374,6 +379,9 @@ export class AgentRuntime {
       tools: {
         getEnabledSchemas: () => tools.getEnabledSchemas(),
         executeWithStatus: (...args) => tools.executeWithStatus(...args),
+        get normalizeArguments() {
+          return tools.normalizeArguments?.bind(tools);
+        },
         get validateArguments() {
           return tools.validateArguments?.bind(tools);
         },
@@ -406,6 +414,25 @@ export class AgentRuntime {
   }
 
   private currentTurnOperationId: string | undefined;
+  private readonly assistantRequests = new Map<
+    string,
+    {
+      observations: AssistantRequestUsage["observations"][number][];
+      completed: boolean;
+    }
+  >();
+
+  private takeAssistantUsage(): AssistantRequestUsage[] | undefined {
+    const records = [...this.assistantRequests]
+      .filter(([, value]) => value.completed)
+      .map(([requestId, value]) => ({
+        requestId,
+        observations: structuredClone(value.observations),
+      }));
+    this.assistantRequests.clear();
+    return records.length > 0 ? records : undefined;
+  }
+
   private currentTurnId: string | undefined;
   private currentPromptRevisionId: string | undefined;
   private currentSummaryRevisionId: string | undefined;
@@ -609,10 +636,12 @@ export class AgentRuntime {
     signal?: AbortSignal,
     onOutput?: ToolExecutionContext["onOutput"],
     admission?: Pick<ToolExecutionContext, "beforeApproval" | "admitted">,
+    toolCallId?: string,
   ): Promise<ToolExecutionResult> {
     try {
       return await this.dependencies.tools.executeWithStatus(name, args, {
         signal,
+        toolCallId,
         onOutput,
         ...admission,
       });
@@ -630,7 +659,11 @@ export class AgentRuntime {
     iteration?: number,
     allowedTools?: ReadonlySet<string>,
   ): PromptPlan {
-    const contextWindowTokens = this.resolveContextWindowTokens();
+    const schemaTokens = Math.ceil(
+      JSON.stringify(this.getMergedToolSchemas(allowedTools)).length / 4,
+    );
+    const contextWindowTokens =
+      this.resolveContextWindowTokens() - schemaTokens;
     const plan =
       this.dependencies.integrations?.buildPlan?.(
         extraUserInstruction,
@@ -649,9 +682,12 @@ export class AgentRuntime {
         },
       );
     this.stableSystemMessageIndex = plan.stableSystemMessageIndex;
+    this.reservedPlanOutputTokens = plan.reservedOutputTokens;
     return plan;
   }
   private stableSystemMessageIndex?: number;
+  private reservedPlanOutputTokens = 2048;
+  private readonly generatedPromptCacheKey = randomUUID();
   async streamChat(
     submission: PromptSubmission,
     onToken: (token: string) => void,
@@ -660,6 +696,7 @@ export class AgentRuntime {
     if (this.running) throw new Error("An agent turn is already running");
     this.throwIfAbortCancelled(options?.abortSignal);
     this.running = true;
+    this.assistantRequests.clear();
     this.turnSignal = options?.abortSignal;
     this.turnIterationLimit = options?.maxIterations;
     this.turnStarted = false;
@@ -821,8 +858,26 @@ export class AgentRuntime {
     purpose: ProviderRequestPurpose,
   ): ChatRequest {
     const recorder = this.dependencies.trace;
-    if (!recorder) return request;
+    if (!recorder) {
+      const requestId = randomUUID();
+      this.assistantRequests.set(requestId, {
+        observations: [],
+        completed: false,
+      });
+      return {
+        ...request,
+        trace: { requestId, purpose, operationId: randomUUID() },
+        onTraceEvent: (event) => {
+          request.onTraceEvent?.(event);
+          this.observeAssistantUsage(event);
+        },
+      };
+    }
     const requestId = randomUUID();
+    this.assistantRequests.set(requestId, {
+      observations: [],
+      completed: false,
+    });
     const operationId = randomUUID();
     const parentOperationId = this.currentTurnOperationId;
     const identity = {
@@ -884,7 +939,63 @@ export class AgentRuntime {
       },
       onTraceEvent: (event) => {
         previousObserver?.(event);
+        this.observeAssistantUsage(event);
         this.recordProviderTraceEvent(event);
+      },
+    };
+  }
+
+  private prepareProviderRequest(request: ChatRequest): ChatRequest {
+    this.validateRequestBudget(request);
+    const caching = this.provider.getCapabilities(this.model).features
+      ?.promptCaching;
+    const checkpoint = this.stableSystemMessageIndex;
+    const routed = this.withSessionCacheKey(request);
+    return {
+      ...routed,
+      ...(checkpoint !== undefined &&
+      caching?.support === "supported" &&
+      caching.controls.includes("cacheCheckpoint")
+        ? { cacheCheckpoint: { systemMessageIndex: checkpoint } }
+        : {}),
+    };
+  }
+
+  private validateRequestBudget(request: ChatRequest): void {
+    const schemaTokens = Math.ceil(
+      JSON.stringify(request.tools ?? []).length / 4,
+    );
+    const inputTokens =
+      (this.contextManager.estimatePromptTokens?.(request.messages) ??
+        estimatePromptTokens(characterTokenEstimator, request.messages)) +
+      schemaTokens;
+    if (
+      inputTokens + this.reservedPlanOutputTokens >
+      this.resolveContextWindowTokens()
+    ) {
+      throw new ProviderContextLengthError(
+        "Rendered request exceeds the input budget after reserving output tokens.",
+      );
+    }
+  }
+
+  private withSessionCacheKey(request: ChatRequest): ChatRequest {
+    const caching = this.provider.getCapabilities(this.model).features
+      ?.promptCaching;
+    const providerName = this.provider.name.toLowerCase();
+    if (
+      request.providerOptions ||
+      (providerName !== "openai" && providerName !== "meta") ||
+      caching?.support !== "supported" ||
+      !caching.controls.includes("promptCacheKey")
+    )
+      return request;
+    return {
+      ...request,
+      providerOptions: {
+        provider: providerName,
+        promptCacheKey:
+          this.dependencies.promptCacheKey ?? this.generatedPromptCacheKey,
       },
     };
   }
@@ -893,18 +1004,8 @@ export class AgentRuntime {
     request: ChatRequest,
     purpose: ProviderRequestPurpose,
   ): AsyncIterable<ChatStreamEvent> {
-    const caching = this.provider.getCapabilities(this.model).features
-      ?.promptCaching;
-    const checkpoint = this.stableSystemMessageIndex;
     const traced = this.tracedProviderRequest(
-      {
-        ...request,
-        ...(checkpoint !== undefined &&
-        caching?.support === "supported" &&
-        caching.controls.includes("cacheCheckpoint")
-          ? { cacheCheckpoint: { systemMessageIndex: checkpoint } }
-          : {}),
-      },
+      this.prepareProviderRequest(request),
       purpose,
     );
     const source = this.provider.streamChat(traced);
@@ -972,6 +1073,14 @@ export class AgentRuntime {
       },
     };
     return captured;
+  }
+
+  private observeAssistantUsage(event: ProviderTraceEvent): void {
+    const record = this.assistantRequests.get(event.trace.requestId);
+    if (!record) return;
+    if (event.type === "provider_usage_reported")
+      record.observations.push(structuredClone(event));
+    if (event.type === "provider_request_completed") record.completed = true;
   }
 
   private recordProviderTraceEvent(event: ProviderTraceEvent): void {
@@ -1261,6 +1370,7 @@ export class AgentRuntime {
           includedTurnIds: plan.includedTurnIds,
           omittedTurnIds: plan.omittedTurnIds,
           includedArtifactIds: plan.includedArtifactIds,
+          projectionChanges: plan.projectionChanges,
           usedRollingSummary: plan.usedRollingSummary,
           captureLevel: "standard",
           promptFingerprint: traceDetails.promptFingerprint,
@@ -1400,7 +1510,11 @@ export class AgentRuntime {
     }
 
     this.throwIfAbortCancelled(abortSignal);
-    this.contextManager.commitAssistantResponse(streamState.fullResponse);
+    this.contextManager.commitAssistantResponse(
+      streamState.fullResponse,
+      undefined,
+      { requestUsage: this.takeAssistantUsage() },
+    );
     this.dependencies.integrations?.onAssistantResponse?.(
       streamState.fullResponse,
     );
@@ -1615,6 +1729,17 @@ export class AgentRuntime {
   }
 
   private canRunToolsTogether(toolCall: ChatToolCall): boolean {
+    if (
+      this.dependencies.tools.canRunTogether?.(
+        toolCall.function.name,
+        this.normalizeToolArguments(
+          toolCall.function.name,
+          toolCall.function.arguments,
+        ),
+        toolCall.id,
+      )
+    )
+      return true;
     const metadata = this.dependencies.tools.getToolMetadata?.(
       toolCall.function.name,
     );
@@ -1874,6 +1999,13 @@ export class AgentRuntime {
     return waiting.length;
   }
 
+  private normalizeToolArguments(
+    toolName: string,
+    args: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    return this.dependencies.tools.normalizeArguments?.(toolName, args) ?? args;
+  }
+
   private async runToolWithAbort(
     toolName: string,
     toolCallId: string,
@@ -1883,7 +2015,7 @@ export class AgentRuntime {
     display?: ToolDisplay,
     options?: AgentToolOptions,
   ): Promise<ToolExecutionResult> {
-    const executionArgs = args ?? {};
+    const executionArgs = this.normalizeToolArguments(toolName, args);
     if (abortSignal?.aborted) {
       this.recordToolPolicyDecision(toolName, toolCallId, executionArgs, {
         allowed: false,
@@ -1930,6 +2062,7 @@ export class AgentRuntime {
               abortSignal,
               output.append,
               this.toolAdmissions.get(toolCallId),
+              toolCallId,
             ),
         ),
         abortSignal,
@@ -2442,7 +2575,10 @@ export class AgentRuntime {
     this.contextManager.commitAssistantResponse(
       fullResponse,
       normalizedToolCalls,
-      hasToolCalls ? { reasoningContent } : undefined,
+      {
+        reasoningContent: hasToolCalls ? reasoningContent : undefined,
+        requestUsage: this.takeAssistantUsage(),
+      },
     );
     this.dependencies.integrations?.onAssistantResponse?.(fullResponse);
     this.emitTurnFinishedDiagnostics(

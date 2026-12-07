@@ -1,3 +1,4 @@
+import type { AssistantRequestUsage } from "./coreTypes.js";
 import { mcpContentSchema, mcpOutcomeSchema } from "./protocolJson.js";
 import { Buffer } from "buffer";
 import type {
@@ -42,6 +43,7 @@ export interface PersistedChatMessage {
 }
 
 export interface PersistedTurnEntry {
+  readonly requestUsage?: ReadonlyArray<AssistantRequestUsage>;
   readonly kind: "assistant" | "tool" | "guidance";
   readonly createdAt: string;
   readonly estimatedTokens?: number;
@@ -50,6 +52,9 @@ export interface PersistedTurnEntry {
 }
 
 export interface PersistedTurnRecord {
+  readonly promptRuntimeEnvironment?: string;
+  readonly promptRetryLevel?: number;
+  readonly promptHistoryTurnIds?: string[];
   readonly id: string;
   readonly startedAt: string;
   readonly completedAt?: string;
@@ -127,6 +132,10 @@ export function persistMessage(msg: ChatMessage): PersistedChatMessage {
 export function persistEntry(entry: TurnEntry): PersistedTurnEntry {
   const result: Record<string, unknown> = {
     kind: entry.kind,
+    requestUsage:
+      entry.kind === "assistant" && entry.requestUsage
+        ? structuredClone(entry.requestUsage)
+        : undefined,
     createdAt: entry.createdAt,
     message: persistMessage(entry.message),
   };
@@ -140,6 +149,11 @@ export function persistEntry(entry: TurnEntry): PersistedTurnEntry {
 export function persistTurn(turn: TurnRecord): PersistedTurnRecord {
   const result: Record<string, unknown> = {
     id: turn.id,
+    promptRuntimeEnvironment: turn.promptRuntimeEnvironment,
+    promptRetryLevel: turn.promptRetryLevel,
+    promptHistoryTurnIds: turn.promptHistoryTurnIds
+      ? [...turn.promptHistoryTurnIds]
+      : undefined,
     startedAt: turn.startedAt,
     importance: turn.importance,
     userMessage: persistMessage(turn.userMessage),
@@ -399,6 +413,33 @@ const ENTRY_MESSAGE_ROLES: Readonly<Record<string, string>> = {
   guidance: "user",
 };
 
+function validateInvocationProjection(
+  inv: Record<string, unknown>,
+  label: string,
+): void {
+  if (
+    inv.promptInlineCap !== undefined &&
+    (!Number.isSafeInteger(inv.promptInlineCap) ||
+      Number(inv.promptInlineCap) < 0)
+  ) {
+    throw new SessionParseError(
+      `${label}.promptInlineCap must be a nonnegative safe integer`,
+    );
+  }
+  if (inv.promptReduction !== undefined) {
+    assertObject(inv.promptReduction, `${label}.promptReduction`);
+    const reduction = inv.promptReduction;
+    if (
+      (reduction.reason !== "context_pressure" &&
+        reduction.reason !== "overflow_retry") ||
+      !Number.isSafeInteger(reduction.boundary) ||
+      Number(reduction.boundary) < 0
+    ) {
+      throw new SessionParseError(`${label}.promptReduction is invalid`);
+    }
+  }
+}
+
 function validateToolInvocations(
   entry: Record<string, unknown>,
   label: string,
@@ -412,6 +453,7 @@ function validateToolInvocations(
   (entry.toolInvocations as unknown[]).forEach((inv, i) => {
     const invLabel = `${label}.toolInvocations[${i}]`;
     assertObject(inv, invLabel);
+    validateInvocationProjection(inv, invLabel);
     for (const field of [
       "toolCallId",
       "toolName",
@@ -427,6 +469,42 @@ function validateToolInvocations(
   });
 }
 
+function validateUsageCounts(usage: unknown, label: string): void {
+  if (usage === undefined) return;
+  assertObject(usage, `${label}.usage`);
+  for (const amount of Object.values(usage)) {
+    if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
+      throw new SessionParseError(`${label} has invalid token count`);
+    }
+  }
+}
+
+function validateRequestUsage(value: unknown, label: string): void {
+  assertArray(value, label);
+  for (const [index, record] of (value as unknown[]).entries()) {
+    const at = `${label}[${index}]`;
+    assertObject(record, at);
+    assertString(record.requestId, `${at}.requestId`);
+    assertArray(record.observations, `${at}.observations`);
+    for (const observation of record.observations as unknown[]) {
+      assertObject(observation, at);
+      if (
+        observation.type !== "provider_usage_reported" ||
+        !["reported", "partial", "unavailable"].includes(
+          String(observation.availability),
+        )
+      ) {
+        throw new SessionParseError(`${at} has invalid usage observation`);
+      }
+      assertObject(observation.trace, `${at}.trace`);
+      if (observation.trace.requestId !== record.requestId) {
+        throw new SessionParseError(`${at} has mismatched request identity`);
+      }
+      validateUsageCounts(observation.usage, at);
+    }
+  }
+}
+
 function validateEntry(entry: unknown, label: string): void {
   assertObject(entry, label);
   assertString(entry.kind, `${label}.kind`);
@@ -438,6 +516,8 @@ function validateEntry(entry: unknown, label: string): void {
   assertString(entry.createdAt, `${label}.createdAt`);
   validateMessage(entry.message, `${label}.message`);
 
+  if (entry.requestUsage !== undefined)
+    validateRequestUsage(entry.requestUsage, `${label}.requestUsage`);
   const kind = entry.kind as string;
   const msgRole = (entry.message as Record<string, unknown>).role as string;
   const expectedRole = ENTRY_MESSAGE_ROLES[kind];
@@ -453,6 +533,27 @@ function validateTurn(turn: unknown, label: string): void {
   assertObject(turn, label);
   assertString(turn.id, `${label}.id`);
   assertString(turn.startedAt, `${label}.startedAt`);
+  if (turn.promptRuntimeEnvironment !== undefined)
+    assertString(
+      turn.promptRuntimeEnvironment,
+      `${label}.promptRuntimeEnvironment`,
+    );
+  if (
+    turn.promptRetryLevel !== undefined &&
+    (!Number.isInteger(turn.promptRetryLevel) ||
+      Number(turn.promptRetryLevel) < 0 ||
+      Number(turn.promptRetryLevel) > 3)
+  ) {
+    throw new SessionParseError(
+      `${label}.promptRetryLevel must be between zero and three`,
+    );
+  }
+  if (turn.promptHistoryTurnIds !== undefined) {
+    assertArray(turn.promptHistoryTurnIds, `${label}.promptHistoryTurnIds`);
+    turn.promptHistoryTurnIds.forEach((id, index) =>
+      assertString(id, `${label}.promptHistoryTurnIds[${index}]`),
+    );
+  }
   assertString(turn.importance, `${label}.importance`);
   if (!VALID_IMPORTANCE.has(turn.importance as string)) {
     throw new SessionParseError(
@@ -610,6 +711,10 @@ function restoreMessage(msg: PersistedChatMessage): ChatMessage {
 function restoreEntry(entry: PersistedTurnEntry): TurnEntry {
   const base = {
     kind: entry.kind,
+    requestUsage:
+      entry.kind === "assistant" && entry.requestUsage
+        ? structuredClone(entry.requestUsage)
+        : undefined,
     createdAt: entry.createdAt,
     estimatedTokens: entry.estimatedTokens,
     message: restoreMessage(entry.message),
@@ -629,6 +734,11 @@ function restoreEntry(entry: PersistedTurnEntry): TurnEntry {
 function restoreTurn(turn: PersistedTurnRecord): TurnRecord {
   return {
     id: turn.id,
+    promptRuntimeEnvironment: turn.promptRuntimeEnvironment,
+    promptRetryLevel: turn.promptRetryLevel,
+    promptHistoryTurnIds: turn.promptHistoryTurnIds
+      ? [...turn.promptHistoryTurnIds]
+      : undefined,
     startedAt: turn.startedAt,
     completedAt: turn.completedAt,
     importance: turn.importance,

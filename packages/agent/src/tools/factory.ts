@@ -8,7 +8,14 @@ import type { LocalToolOptions } from "./localTools.js";
 
 export function createDefaultToolRegistry(
   options: LocalToolOptions & {
+    readonly beforeReadExecution?: (
+      name: string,
+      args: Readonly<Record<string, unknown>>,
+      toolCallId?: string,
+    ) => Promise<void>;
     readonly skillToolInvoker?: SkillToolInvoker;
+    readonly sessionHistoryDir?: string;
+    readonly validateSessionHistoryRoot?: (root: string) => void;
     readonly taskList?: SessionTaskList;
     readonly taskToolInvoker?: TaskToolInvoker;
     readonly questionChannel?: () => QuestionChannel | undefined;

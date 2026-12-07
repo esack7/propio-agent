@@ -1,7 +1,9 @@
+import type { AssistantRequestUsage } from "./coreTypes.js";
 import { randomUUID } from "crypto";
 import { ChatMessage, ChatToolCall, ToolResult } from "@propio-ai/providers";
 import {
   characterTokenEstimator,
+  estimatePromptTokens,
   type TokenEstimator,
 } from "./tokenEstimator.js";
 import {
@@ -59,6 +61,19 @@ export interface BuildPromptPlanOptions {
 
 /** Changes since a recovery baseline; records contain only newly changed data. */
 export type ConversationRecoveryChange =
+  | {
+      kind: "prompt_projection";
+      runtimeEnvironment?: string;
+      retryLevel?: number;
+      historyTurnIds?: string[];
+      turnId: string;
+      projections: Array<
+        Pick<
+          ToolInvocationRecord,
+          "toolCallId" | "promptInlineCap" | "promptReduction"
+        >
+      >;
+    }
   | { kind: "turn_added"; turn: TurnRecord }
   | { kind: "turn_removed"; turnId: string; artifactIds: string[] }
   | {
@@ -112,16 +127,9 @@ interface NormalizedBuildPromptPlanOptions {
 // API returns deep-cloned readonly data; internally we mutate freely.
 // ---------------------------------------------------------------------------
 
-interface MutableToolInvocation {
-  toolCallId: string;
-  toolName: string;
-  status: "success" | "error";
-  resultSummary: string;
-  artifactId: string;
-  mediaType: string;
-  contentSizeChars: number;
-  estimatedTokens?: number;
-}
+type MutableToolInvocation = {
+  -readonly [Key in keyof ToolInvocationRecord]: ToolInvocationRecord[Key];
+};
 
 interface MutableArtifact {
   mcp?: ArtifactRecord["mcp"];
@@ -143,6 +151,7 @@ interface MutableArtifact {
 }
 
 interface MutableTurnEntry {
+  requestUsage?: ReadonlyArray<AssistantRequestUsage>;
   kind: "assistant" | "tool" | "guidance";
   createdAt: string;
   estimatedTokens?: number;
@@ -151,6 +160,9 @@ interface MutableTurnEntry {
 }
 
 interface MutableTurnRecord {
+  promptRuntimeEnvironment?: string;
+  promptRetryLevel?: number;
+  promptHistoryTurnIds?: string[];
   id: string;
   startedAt: string;
   completedAt?: string;
@@ -194,16 +206,29 @@ function cloneMessage(msg: ChatMessage): ChatMessage {
 }
 
 function cloneInvocation(inv: MutableToolInvocation): ToolInvocationRecord {
-  return { ...inv };
+  return {
+    ...inv,
+    promptReduction: inv.promptReduction
+      ? { ...inv.promptReduction }
+      : undefined,
+  };
 }
 
-function cloneEntry(entry: MutableTurnEntry): TurnEntry {
-  const base = {
+function cloneEntryBase(entry: MutableTurnEntry | TurnEntry) {
+  return {
     kind: entry.kind,
+    requestUsage:
+      entry.kind === "assistant" && entry.requestUsage
+        ? structuredClone(entry.requestUsage)
+        : undefined,
     createdAt: entry.createdAt,
     estimatedTokens: entry.estimatedTokens,
     message: cloneMessage(entry.message),
   };
+}
+
+function cloneEntry(entry: MutableTurnEntry): TurnEntry {
+  const base = cloneEntryBase(entry);
   if (entry.kind === "tool" && entry.toolInvocations) {
     return {
       ...base,
@@ -216,12 +241,10 @@ function cloneEntry(entry: MutableTurnEntry): TurnEntry {
 
 function cloneTurn(turn: MutableTurnRecord): TurnRecord {
   return {
-    id: turn.id,
-    startedAt: turn.startedAt,
-    completedAt: turn.completedAt,
-    importance: turn.importance,
-    summary: turn.summary,
-    estimatedTokens: turn.estimatedTokens,
+    ...turn,
+    promptHistoryTurnIds: turn.promptHistoryTurnIds
+      ? [...turn.promptHistoryTurnIds]
+      : undefined,
     userMessage: cloneMessage(turn.userMessage),
     entries: turn.entries.map(cloneEntry),
   };
@@ -245,16 +268,16 @@ function cloneArtifact(artifact: MutableArtifact): ArtifactRecord {
 // ---------------------------------------------------------------------------
 
 function toMutableInvocation(inv: ToolInvocationRecord): MutableToolInvocation {
-  return { ...inv };
+  return {
+    ...inv,
+    promptReduction: inv.promptReduction
+      ? { ...inv.promptReduction }
+      : undefined,
+  };
 }
 
 function toMutableEntry(entry: TurnEntry): MutableTurnEntry {
-  const base: MutableTurnEntry = {
-    kind: entry.kind,
-    createdAt: entry.createdAt,
-    estimatedTokens: entry.estimatedTokens,
-    message: cloneMessage(entry.message),
-  };
+  const base: MutableTurnEntry = cloneEntryBase(entry);
   if (entry.kind === "tool") {
     base.toolInvocations = entry.toolInvocations.map(toMutableInvocation);
   }
@@ -263,12 +286,10 @@ function toMutableEntry(entry: TurnEntry): MutableTurnEntry {
 
 function toMutableTurnRecord(turn: TurnRecord): MutableTurnRecord {
   return {
-    id: turn.id,
-    startedAt: turn.startedAt,
-    completedAt: turn.completedAt,
-    importance: turn.importance,
-    summary: turn.summary,
-    estimatedTokens: turn.estimatedTokens,
+    ...turn,
+    promptHistoryTurnIds: turn.promptHistoryTurnIds
+      ? [...turn.promptHistoryTurnIds]
+      : undefined,
     userMessage: cloneMessage(turn.userMessage),
     entries: turn.entries.map(toMutableEntry),
   };
@@ -510,7 +531,10 @@ export class ConversationManager {
   commitAssistantResponse(
     content: string,
     toolCalls?: ChatToolCall[],
-    options?: { reasoningContent?: string },
+    options?: {
+      reasoningContent?: string;
+      requestUsage?: ReadonlyArray<AssistantRequestUsage>;
+    },
   ): void {
     const message: ChatMessage = { role: "assistant", content, toolCalls };
     if (options?.reasoningContent) {
@@ -519,17 +543,15 @@ export class ConversationManager {
 
     const turn = this.currentTurn();
     if (!turn) {
-      this.preTurnMessages.push(message);
-      if (this.recoveryChangeListener)
-        this.emitRecoveryChange({
-          kind: "preamble_added",
-          message: cloneMessage(message),
-        });
+      this.commitPreambleMessage(message);
       return;
     }
 
     turn.entries.push({
       kind: "assistant",
+      requestUsage: options?.requestUsage
+        ? structuredClone(options.requestUsage)
+        : undefined,
       createdAt: new Date().toISOString(),
       estimatedTokens: this.tokenEstimator.estimateMessages([message]),
       message,
@@ -547,6 +569,16 @@ export class ConversationManager {
           completedAt: turn.completedAt,
           estimatedTokens: turn.estimatedTokens,
         },
+      });
+    }
+  }
+
+  private commitPreambleMessage(message: ChatMessage): void {
+    this.preTurnMessages.push(message);
+    if (this.recoveryChangeListener) {
+      this.emitRecoveryChange({
+        kind: "preamble_added",
+        message: cloneMessage(message),
       });
     }
   }
@@ -619,6 +651,12 @@ export class ConversationManager {
         toolName: result.toolName,
         status: result.status,
         resultSummary: summary,
+        promptInlineCap: turn?.entries
+          .flatMap((entry) => entry.toolInvocations ?? [])
+          .find((inv) => inv.toolCallId === result.toolCallId)?.promptInlineCap,
+        promptReduction: turn?.entries
+          .flatMap((entry) => entry.toolInvocations ?? [])
+          .find((inv) => inv.toolCallId === result.toolCallId)?.promptReduction,
         artifactId,
         mediaType,
         contentSizeChars: size,
@@ -1075,6 +1113,11 @@ export class ConversationManager {
    * @param extraUserInstruction - Optional extra user message appended at the end
    * @param options - Optional overrides for budget policy, context window, retry level, and rolling summary
    */
+  /** Use the planner's estimator and text view for request admission. */
+  estimatePromptTokens(messages: ReadonlyArray<Readonly<ChatMessage>>): number {
+    return estimatePromptTokens(this.tokenEstimator, messages);
+  }
+
   buildPromptPlan(
     systemPrompt: string,
     extraUserInstruction?: string,
@@ -1087,7 +1130,68 @@ export class ConversationManager {
       resolved,
     );
 
-    return this.promptBuilder.buildPlan(request);
+    const turn = this.currentTurn();
+    const previousRetryLevel = turn?.promptRetryLevel;
+    const previousHistory = JSON.stringify(turn?.promptHistoryTurnIds);
+    const before = JSON.stringify(this.promptProjections(turn));
+    const plan = this.promptBuilder.buildPlan(request);
+    const projections = this.promptProjections(turn);
+    if (
+      turn &&
+      (previousRetryLevel !== turn.promptRetryLevel ||
+        previousHistory !== JSON.stringify(turn.promptHistoryTurnIds) ||
+        before !== JSON.stringify(projections))
+    ) {
+      this.emitRecoveryChange({
+        kind: "prompt_projection",
+        runtimeEnvironment: turn.promptRuntimeEnvironment,
+        retryLevel: turn.promptRetryLevel,
+        historyTurnIds: turn.promptHistoryTurnIds
+          ? [...turn.promptHistoryTurnIds]
+          : undefined,
+        turnId: turn.id,
+        projections,
+      });
+    }
+    return plan;
+  }
+
+  /** Retain environment bytes until the caller invalidates the snapshot. */
+  retainRuntimeEnvironment(
+    render: () => string,
+    shouldRefresh?: (retained: string) => boolean,
+  ): string {
+    const turn = this.currentTurn();
+    if (!turn || turn.completedAt) return render();
+    if (
+      turn.promptRuntimeEnvironment === undefined ||
+      shouldRefresh?.(turn.promptRuntimeEnvironment)
+    ) {
+      turn.promptRuntimeEnvironment = render();
+      this.emitRecoveryChange({
+        kind: "prompt_projection",
+        turnId: turn.id,
+        runtimeEnvironment: turn.promptRuntimeEnvironment,
+        retryLevel: turn.promptRetryLevel,
+        historyTurnIds: turn.promptHistoryTurnIds
+          ? [...turn.promptHistoryTurnIds]
+          : undefined,
+        projections: this.promptProjections(turn),
+      });
+    }
+    return turn.promptRuntimeEnvironment;
+  }
+
+  private promptProjections(turn: MutableTurnRecord | undefined) {
+    return (turn?.entries ?? []).flatMap((entry) =>
+      (entry.toolInvocations ?? []).map((inv) => ({
+        toolCallId: inv.toolCallId,
+        promptInlineCap: inv.promptInlineCap,
+        promptReduction: inv.promptReduction
+          ? { ...inv.promptReduction }
+          : undefined,
+      })),
+    );
   }
 
   private normalizePromptPlanOptions(

@@ -1,6 +1,7 @@
 /// <reference types="node" preserve="true" />
 
 import * as fsPromises from "fs/promises";
+import * as fs from "node:fs";
 import * as path from "path";
 import { listContainedFiles } from "./containedFiles.js";
 
@@ -43,8 +44,33 @@ export function truncateText(
   };
 }
 
-export async function readUtf8TextFile(filePath: string): Promise<string> {
-  const buffer = await fsPromises.readFile(filePath);
+export async function readUtf8TextFile(
+  filePath: string,
+  allowedRoot?: string,
+): Promise<string> {
+  const canonical = fs.realpathSync(filePath);
+  if (allowedRoot) {
+    const relative = path.relative(allowedRoot, canonical);
+    if (
+      relative === ".." ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    )
+      throw new Error("Read escaped authorized root");
+  }
+  const file = await fsPromises.open(
+    canonical,
+    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+  );
+  let buffer: Buffer;
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || fs.realpathSync(filePath) !== canonical)
+      throw new Error("Read path changed or is not a regular file");
+    buffer = await file.readFile();
+  } finally {
+    await file.close();
+  }
 
   if (buffer.includes(BINARY_BYTE)) {
     throw new Error(`Path is a binary file, not a text file: ${filePath}`);

@@ -69,7 +69,7 @@
     }
   },
   "dependencies": {
-    "@propio-ai/providers": "0.9.0",
+    "@propio-ai/providers": "0.10.0",
     "zod": "4.4.3"
   },
   "scripts": {

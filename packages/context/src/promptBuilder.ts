@@ -1,20 +1,19 @@
 import { ChatMessage } from "@propio-ai/providers";
 import {
   characterTokenEstimator,
+  estimatePromptTokens,
   type TokenEstimator,
 } from "./tokenEstimator.js";
 import {
   PromptPlan,
   PromptBudgetPolicy,
-  DEFAULT_BUDGET_POLICY,
   ConversationState,
   TurnRecord,
   TurnEntry,
   ArtifactRecord,
-  RollingSummaryRecord,
   RollingSummarySections,
+  ToolInvocationRecord,
 } from "./coreTypes.js";
-import { findLastAssistantEntryIndex } from "./turnUtils.js";
 
 // ---------------------------------------------------------------------------
 // Build request: everything the builder needs to produce a plan
@@ -52,18 +51,6 @@ export interface PromptBuildRequest {
 // ---------------------------------------------------------------------------
 
 const REHYDRATION_MAX_CHARS = 12000;
-
-function capForRehydration(
-  rawContent: string,
-  maxChars: number = REHYDRATION_MAX_CHARS,
-): string {
-  if (rawContent.length <= maxChars) {
-    return rawContent;
-  }
-  const truncated = rawContent.substring(0, maxChars);
-  const omitted = rawContent.length - maxChars;
-  return `${truncated}\n\n[output truncated: ${omitted} chars omitted]`;
-}
 
 // ---------------------------------------------------------------------------
 // Retry-level budgets
@@ -165,8 +152,10 @@ export class PromptBuilder {
       messages.push({ role: "user", content: request.extraUserInstruction });
     }
 
-    const estimatedPromptTokens =
-      this.tokenEstimator.estimateMessages(messages);
+    const estimatedPromptTokens = estimatePromptTokens(
+      this.tokenEstimator,
+      messages,
+    );
 
     return {
       messages,
@@ -184,13 +173,81 @@ export class PromptBuilder {
   }
 
   buildPlan(request: PromptBuildRequest): PromptPlan {
-    const level = Math.min(request.retryLevel ?? 0, 3);
+    const turns = request.conversationState.turns;
+    const turn = turns[turns.length - 1];
+    const active = turn && !turn.completedAt ? turn : undefined;
+    const level = Math.min(
+      Math.max(request.retryLevel ?? 0, active?.promptRetryLevel ?? 0),
+      3,
+    );
+    if (active) active.promptRetryLevel = level;
+    request = { ...request, retryLevel: level };
+    const plan = this.compactPlan(request, this.renderPlan(request), active);
+    if (active)
+      active.promptHistoryTurnIds = plan.includedTurnIds.filter(
+        (id) => id !== active.id,
+      );
+    return plan;
+  }
 
-    if (level >= 3) {
-      return this.buildMinimalPlan(request);
+  private renderPlan(request: PromptBuildRequest): PromptPlan {
+    const level = request.retryLevel ?? 0;
+    return level >= 3
+      ? this.buildMinimalPlan(request)
+      : this.buildNormalPlan(request, level);
+  }
+
+  private compactPlan(
+    request: PromptBuildRequest,
+    initial: PromptPlan,
+    active?: TurnRecord,
+  ): PromptPlan {
+    let plan = initial;
+    const budget =
+      request.contextWindowTokens - request.policy.reservedOutputTokens;
+    // Reduce oldest evidence first. Caps live with invocations so save/restore
+    // and subsequent level-zero builds cannot silently expand the projection.
+    const invocations = (active?.entries ?? []).flatMap((entry) =>
+      entry.kind === "tool" ? [...entry.toolInvocations] : [],
+    );
+    for (const invocation of invocations.filter(
+      (item) => item.promptInlineCap,
+    )) {
+      if (plan.estimatedPromptTokens <= budget) break;
+      invocation.promptReduction = {
+        reason: "context_pressure",
+        boundary: active!.entries.length,
+      };
+      plan = this.reduceProjection(request, invocation, budget);
     }
+    if (active && plan.estimatedPromptTokens > budget && plan.retryLevel < 3) {
+      active.promptRetryLevel = 3;
+      plan = this.buildMinimalPlan({ ...request, retryLevel: 3 });
+    }
+    const projectionChanges = invocations.flatMap((inv) =>
+      inv.promptReduction
+        ? [{ toolCallId: inv.toolCallId, ...inv.promptReduction }]
+        : [],
+    );
+    return projectionChanges.length ? { ...plan, projectionChanges } : plan;
+  }
 
-    return this.buildNormalPlan(request, level);
+  private reduceProjection(
+    request: PromptBuildRequest,
+    invocation: ToolInvocationRecord,
+    budget: number,
+  ): PromptPlan {
+    const render = () => this.renderPlan(request);
+    let low = 0;
+    let high = invocation.promptInlineCap ?? 0;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      invocation.promptInlineCap = middle;
+      if (render().estimatedPromptTokens <= budget) low = middle;
+      else high = middle - 1;
+    }
+    invocation.promptInlineCap = low;
+    return render();
   }
 
   // -----------------------------------------------------------------------
@@ -263,7 +320,7 @@ export class PromptBuilder {
 
     let preambleTokens = 0;
     for (const msg of request.conversationState.preamble) {
-      preambleTokens += this.tokenEstimator.estimateMessages([msg]);
+      preambleTokens += estimatePromptTokens(this.tokenEstimator, [msg]);
     }
 
     const fixedOverhead =
@@ -476,8 +533,15 @@ export class PromptBuilder {
     const omitted: string[] = [];
     let remaining = budgetTokens;
 
+    const turns = request.conversationState.turns;
+    const active = turns[turns.length - 1];
+    const history =
+      active && !active.completedAt ? active.promptHistoryTurnIds : undefined;
     for (let i = candidateTurns.length - 1; i >= 0; i--) {
-      if (selected.length >= turnLimit) {
+      if (
+        selected.length >= turnLimit ||
+        (history && !history.includes(candidateTurns[i].id))
+      ) {
         omitted.push(candidateTurns[i].id);
         continue;
       }
@@ -589,7 +653,7 @@ export class PromptBuilder {
         messages,
         currentTurn,
         request,
-        REHYDRATION_MAX_CHARS,
+        request.policy.artifactInlineCharCap,
         includedArtifactIds,
       );
     }
@@ -619,9 +683,7 @@ export class PromptBuilder {
   ): void {
     messages.push(turn.userMessage);
 
-    const unresolvedAfterIndex = isCurrentTurn
-      ? findLastAssistantEntryIndex(turn.entries)
-      : null;
+    const unresolvedAfterIndex = isCurrentTurn ? -1 : null;
 
     this.appendTurnEntries(
       messages,
@@ -646,7 +708,7 @@ export class PromptBuilder {
       request,
       artifactCap,
       includedArtifactIds,
-      findLastAssistantEntryIndex(turn.entries),
+      -1,
     );
   }
 
@@ -675,7 +737,7 @@ export class PromptBuilder {
         );
         messages.push(rehydrated);
       } else {
-        // Resolved/completed tool entries use summary content only;
+        // Completed-turn tool entries use summary content only;
         // their artifact IDs are NOT recorded in includedArtifactIds
         // because the raw artifact body is not inlined into the payload.
         messages.push(entry.message);
@@ -701,16 +763,36 @@ export class PromptBuilder {
     const rehydrationMax = request.rehydrationMaxChars ?? REHYDRATION_MAX_CHARS;
     const effectiveCap = Math.min(artifactCap, rehydrationMax);
 
-    const rehydratedResults = entry.message.toolResults.map((tr, i) => {
-      const invocation = entry.toolInvocations![i];
+    const rehydratedResults = entry.message.toolResults.map((tr) => {
+      const invocation = entry.toolInvocations!.find(
+        (item) => item.toolCallId === tr.toolCallId,
+      );
       if (!invocation) return tr;
 
-      includedArtifactIds.push(invocation.artifactId);
+      if ((invocation.promptInlineCap ?? effectiveCap) > effectiveCap) {
+        invocation.promptReduction = {
+          reason: "overflow_retry",
+          boundary:
+            request.conversationState.turns[
+              request.conversationState.turns.length - 1
+            ].entries.length,
+        };
+      }
+      invocation.promptInlineCap = Math.min(
+        invocation.promptInlineCap ?? effectiveCap,
+        effectiveCap,
+      );
+      if (invocation.promptInlineCap === 0) return tr;
       const artifact = request.artifactLookup(invocation.artifactId);
       if (artifact && typeof artifact.content === "string") {
-        const capped = capForRehydrationWithCap(artifact.content, effectiveCap);
+        const capped = capForRehydrationWithCap(
+          artifact.content,
+          invocation.promptInlineCap,
+        );
+        includedArtifactIds.push(invocation.artifactId);
         return { ...tr, content: capped };
       }
+      invocation.promptInlineCap = 0;
       return tr;
     });
 
@@ -739,7 +821,7 @@ export class PromptBuilder {
       artifactCap,
       [],
     );
-    return this.tokenEstimator.estimateMessages(messages);
+    return estimatePromptTokens(this.tokenEstimator, messages);
   }
 }
 

@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import type { ToolMetadata } from "@propio-ai/tools";
 import type { PathToolOptions } from "./localOptions.js";
 import type { ToolExecutionContext } from "@propio-ai/tools/execution";
@@ -37,9 +38,10 @@ function createLineMatcher(
 async function collectFileMatches(
   filePath: string,
   matchesLine: (line: string) => boolean,
+  allowedRoot: string,
 ): Promise<string[]> {
   try {
-    const content = await readUtf8TextFile(filePath);
+    const content = await readUtf8TextFile(filePath, allowedRoot);
     return content
       .split(/\r?\n/)
       .flatMap((line, index) =>
@@ -140,7 +142,7 @@ export class GrepTool implements PresentedTool {
       throw new Error("pattern must be a non-empty string");
     }
 
-    const rootPath = this.resolvePath(rawPath);
+    const rootPath = fs.realpathSync(this.resolvePath(rawPath));
 
     const matchesLine = createLineMatcher(pattern, useRegex);
 
@@ -148,7 +150,9 @@ export class GrepTool implements PresentedTool {
     const matches: string[] = [];
     for (const filePath of files) {
       context.signal?.throwIfAborted();
-      matches.push(...(await collectFileMatches(filePath, matchesLine)));
+      matches.push(
+        ...(await collectFileMatches(filePath, matchesLine, rootPath)),
+      );
     }
 
     if (matches.length === 0) {

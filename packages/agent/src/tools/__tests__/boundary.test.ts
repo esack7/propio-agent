@@ -6,6 +6,7 @@ import {
   it,
   jest,
 } from "@jest/globals";
+import { realpathSync } from "node:fs";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +22,9 @@ import {
 
 let workspace: string;
 beforeEach(async () => {
-  workspace = await mkdtemp(join(tmpdir(), "propio-tools-boundary-"));
+  workspace = realpathSync(
+    await mkdtemp(join(tmpdir(), "propio-tools-boundary-")),
+  );
 });
 afterEach(async () => {
   jest.restoreAllMocks();

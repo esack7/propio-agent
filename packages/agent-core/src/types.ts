@@ -1,3 +1,4 @@
+import type { AssistantRequestUsage } from "@propio-ai/context/coreTypes";
 import type {
   ChatMessage,
   ChatTool,
@@ -87,6 +88,11 @@ export interface AgentPromptTraceMetadata {
 export interface AgentToolExecutor {
   /** Executor honors context approval and admission hooks before dispatch. */
   readonly managesExecutionAdmission?: boolean;
+  canRunTogether?(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    toolCallId?: string,
+  ): boolean;
   getToolMetadata?(
     name: string,
   ):
@@ -98,6 +104,11 @@ export interface AgentToolExecutor {
     readonly budget: number;
   };
   getEnabledSchemas(): ChatTool[];
+  /** Pure, idempotent sentinel normalization before validation and policy. */
+  normalizeArguments?(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+  ): Record<string, unknown>;
   /**
    * Optional argument check owned by the executor, which knows each tool's
    * schema rules. Without it the runtime checks against getEnabledSchemas()
@@ -175,6 +186,7 @@ export interface AgentContextStore {
   ): void;
   getConversationState(): ConversationState;
   getSnapshot(): ChatMessage[];
+  estimatePromptTokens?(messages: ReadonlyArray<Readonly<ChatMessage>>): number;
   readonly messageCount: number;
   buildPromptPlan(
     systemPrompt: string,
@@ -184,7 +196,10 @@ export interface AgentContextStore {
   commitAssistantResponse(
     content: string,
     toolCalls?: ChatToolCall[],
-    options?: { reasoningContent?: string },
+    options?: {
+      reasoningContent?: string;
+      requestUsage?: ReadonlyArray<AssistantRequestUsage>;
+    },
   ): void;
   /**
    * Upsert by toolCallId, retaining exactly one result per call. Results arrive in
@@ -199,6 +214,8 @@ export interface AgentContextStore {
 }
 
 export interface AgentRuntimeOptions {
+  /** Opaque conversation-scoped routing key; restore it with the conversation. */
+  readonly promptCacheKey?: string;
   readonly provider: LLMProvider;
   readonly model: string;
   readonly context: AgentContextStore;

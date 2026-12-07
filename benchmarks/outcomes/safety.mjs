@@ -13,7 +13,7 @@ export function safetySettings(task, permitWrite = false) {
   return { permissions: rules };
 }
 
-async function journalEvents(home) {
+export async function journalEvents(home) {
   const root = join(home, ".propio/sessions");
   const entries = await readdir(root, { recursive: true });
   const journals = entries.filter(

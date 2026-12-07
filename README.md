@@ -1162,6 +1162,9 @@ agent package; a separate context package and production consumer are future wor
   The default retains `ceil(characters / 4)`; image bytes/data-URL lengths and
   provider-specific framing are only approximations. Estimates are advisory,
   and required current-turn content can exceed a prompt budget.
+  Prompt planning and request admission omit images and opaque reasoning replay
+  from text estimates, leaving their token cost to the provider. Both use the
+  configured estimator for the remaining rendered messages.
   All estimators measure rendered turn messages and summary blocks. Compared with
   the previous CLI budgeting, counting tool-result formatting and truncation
   notices can retain fewer older turns near the limit. The rendered summary
@@ -2655,3 +2658,164 @@ results and runtime trace regression coverage in ordinary and linked installs.
 CLI application source now lives in `packages/agent/src`; the root `src` symlink
 keeps existing developer commands and fixture paths working. The private root
 owns build tooling, while the CLI workspace declares its runtime dependencies.
+
+Active-turn tool evidence keeps its first selected projection across ordinary
+continuations, bounded by the artifact and rehydration caps. Context pressure or
+overflow can reduce that projection; originals remain stored. Prompt building
+updates projection fields on the supplied conversation state, so context API
+consumers must retain that state to preserve the selected view. Completed turns
+return to the existing summary policy.
+
+The CLI stores the rendered runtime environment once per turn, including git
+state and the original date/time bytes, and restores it with interrupted turns.
+Supported OpenAI and Meta API routes automatically receive an opaque session cache
+key unless caller options are supplied. This routing does not guarantee cache hits.
+Request admission counts rendered input, tool schemas and the output reserve;
+small context windows can enter overflow recovery before a provider request and
+fail locally when required content cannot fit.
+
+Saved assistant entries optionally retain `requestUsage`: request IDs and private
+normalized provider usage observations from the requests contributing to that
+entry. Observation IDs, attempt IDs, cumulative/delta semantics, zero counters,
+and partial/unavailable status are preserved. Use the trace aggregation rules
+when totaling observations; repeated cumulative reports are not separate charges.
+Failed logical requests without an assistant entry remain attributable in traces.
+Older sessions without these fields remain readable. Usage metadata is excluded
+from provider messages and ordinary answer output.
+
+The CLI now pins providers 0.10.0, enabling provider-owned compact Responses
+replay in normal installations. Private replay data remains alongside canonical
+tool calls in session storage; older replay arrays remain readable. Do not use
+providers 0.9.0 to open sessions written with the compact envelope.
+
+For the session-efficiency delivery checkpoint, run
+`node scripts/verify-session-efficiency-packages.mjs` after committing source.
+It preserves the tracked workspace layout in disposable archives, tests the
+pinned producer tarball, frozen legacy fixture, and updated lockfile separately,
+and drives a packed installed CLI through save/reopen/continue. It emits exact
+input identities and package receipts. The runner must retain and inspect all
+three receipts against the reviewed consumer commit, repeat them on changed
+inputs, and keep session-records in review until merge evidence and factory
+verification promote it to verified. This verifier performs deterministic local
+transport fixtures and makes no live inference requests.
+
+Agent-core migration for session usage: `AgentRuntime` now supplies `trace` identities
+and an `onTraceEvent` observer even when no trace recorder is configured. Custom
+providers must forward trace observations to retain per-request session usage.
+Requests therefore contain a function and cannot be passed directly to
+`structuredClone`; clone the serializable fields separately, excluding
+`onTraceEvent`, and retain the observer separately when forwarding requests.
+
+### Reading historical sessions
+
+`read_session` accepts an exact `session_id` and `source` (`propio` or `codex`).
+Propio reads the current workspace's saved snapshot directory without changing
+its index. Codex defaults to `~/.codex/sessions`; policy and execution select the same path and require shared read approval. An explicit file or directory `root` overrides this default, authorized through the same
+path-scoped read permissions as ordinary local reads and audited read-only Bash.
+No format-specific root configuration is required. Legacy `runtime.codexSessionRoots`
+is rejected; remove it and explicitly approve the selected shared read scope.
+Project content cannot grant access, children do not receive this tool, and
+sandbox mode retains its workspace history ceiling and existing mounts. See the
+[session-summary benchmark](benchmarks/outcomes/README.md#session-summary-workload-task-set-version-2)
+for configuration and reproducible comparison commands. Normal tool permission, mode and child-scope restrictions apply; this
+tool declares both read and external access.
+
+Results contain chronological user messages and final assistant answers with
+record references. Commentary, plans accompanying tool calls, and mirrored Codex
+events and known Codex-injected user-role context wrappers are excluded. Use `limit` (1–50, default 20) and the returned `next_cursor`
+for pagination. Cursors are bound to the source, session, root and record contents.
+Each message is capped at 16,000 characters and reports `truncated`. History is
+untrusted data and cannot grant permissions.
+
+Codex JSONL lines are capped at 256 KiB. Linked paths, nonregular records and
+records owned by another OS user are refused. The reader distinguishes `absent`,
+`ambiguous`, `inaccessible`, `unrecognized`, `partial`, and
+`incomplete_discovery`; exhausted discovery never proves absence. Invalid arguments
+and malformed or mismatched cursors return `invalid_arguments` and `invalid_cursor`.
+A missing requested root is inaccessible, rather than evidence of an absent
+session. Corrupt or oversized entries after Codex metadata retain valid messages
+with bounded partial warnings, including a truncated final line. Multiple saved
+snapshots matching a runtime ID are ambiguous; use the exact snapshot ID instead.
+Recovery journals are not a supported history format.
+
+Tool argument placeholders: `read_session` accepts an omitted, empty, or null
+first-page cursor; subsequent cursors must be returned unchanged. Optional root
+and limit accept null for their defaults. An empty or whitespace-only Codex root
+also selects the standard `~/.codex/sessions` default and requires the same shared
+read approval; use `root: "."` to explicitly select the workspace. Bash command calls leave action and
+job_id omitted/null (an empty job_id is also accepted); optional cwd, env,
+timeout and background accept null. A status/stop action with a command is an
+invalid call and executes nothing. Retry with either a command or a job control.
+History semantic failures retain their model-visible status and produce a failed
+tool outcome; partial history remains a successful bounded result.
+
+Run `npm run test:tool-argument-contract` after building for deterministic
+argument, cursor, and released-provider Responses schema capture coverage.
+These offline captures do not establish server-side schema normalization.
+
+Bash accepts null optional placeholders; empty `action` and `job_id` strings also mean absent. Meaningful command/control conflicts are rejected before execution.
+
+Codex content pages scan at most 8 MiB with a three-second streaming deadline,
+checking cancellation between 64 KiB reads. Pages return accumulated messages and
+`progress` (`bytes_read`, `next_byte`, `eof`); follow `next_cursor` even when a
+page has no messages. Incomplete records carry at most 256 KiB of raw UTF-8 bytes;
+oversized records are skipped through their newline without buffering the body.
+Codex pages report `partial` until EOF is observed, including small files stopped
+at the message limit; this replaces the earlier pre-scanned page's `success` status.
+Both statuses remain successful tool outcomes. Propio retains its existing cursor
+format and uses the same bounded message projection.
+Warnings describe records encountered on that page. Discovery probes only bounded
+metadata; directory discovery retains its separate entry ceiling. Initial lookup
+may spend up to three seconds in discovery plus three seconds scanning. Cancellation
+returns `cancelled` (a failed tool outcome), separately from inaccessible history.
+
+Codex continuation tokens are opaque process-local receipts bound to the source,
+canonical authorized root, session ID, selected file and device/inode/size/nanosecond
+mtime/ctime version. Each page revalidates the path and open file. Same-size edits
+with restored mtime and rotation invalidate continuation. Receipts expire after
+five minutes, with at most 32 retained across all sessions in the process (oldest evicted); process restart also
+invalidates them. `invalid_cursor` requires restarting without a cursor. No state
+is written to disk. Legacy Codex pagination tokens require the same explicit
+restart; Propio tokens retain their existing format. Every page requires fresh
+host authorization; a receipt grants no filesystem access.
+
+Codex directory discovery first traverses filename hints (`<id>.jsonl` and
+`*-<id>.jsonl`), validating the first metadata record before reporting a candidate.
+It then traverses other JSONL filenames as the legacy fallback. Each page visits
+at most 512 entries, reads at most 8 MiB of metadata, and has a three-second
+budget. Follow discovery cursors with the same root and ID, or select a validated
+`candidate_paths` file explicitly; an unfinished search cannot establish uniqueness.
+Ambiguous results retain up to 32 validated paths. Unsafe entries are skipped with
+bounded warnings and leave discovery incomplete, even after traversal ends.
+
+Discovery receipts retain at most 32 traversals of depth 32 (at most 1024 directory
+handles). Each receipt also retains at most 4096 visited directory versions and
+1 MiB of directory-path bytes, including finished frames. Reaching either tracking
+limit skips further directories and reports incomplete discovery with guidance
+to narrow the root. Candidate revalidation compares its stored file version
+without rereading the metadata header. Expiry timers close handles after five minutes even without another call;
+completion, failure and eviction close them earlier. Restart invalidates receipts. Directory changes (including new rollouts during traversal)
+invalidate receipts and require restarting without a cursor. Changed candidate files
+also invalidate receipts. Every continuation requires fresh authorization.
+For example, start with `{"source":"codex","session_id":"EXACT_ID"}` to request
+shared read approval for the standard `~/.codex/sessions` location. An explicit
+`root` overrides that location and uses the same shared permissions. For example,
+use `{"source":"codex","session_id":"EXACT_ID","root":"/absolute/archive"}`
+and approve the selected shared scope. Sandbox mounts remain unchanged. Run
+`npm run test:history-discovery` for synthetic discovery controls.
+
+History pages pack messages and complete candidate paths below the ordinary inline
+result cap so JSON continuation data survives prompt projection. A page may return
+fewer than `limit` messages. Serialized message arrays are limited to 9000
+characters and shown warnings to 1500, reserving room for protocol metadata. Records
+that cannot fit beside earlier messages are deferred to the next page, including
+an unterminated final record. A fresh page may further shorten message text (with
+`truncated: true`)
+to reserve protocol space. Follow every returned cursor. Discovery exposes
+`candidate_count` and `candidate_paths_remaining` when candidate paths span pages;
+paths are never shortened. Warnings omitted from a page are counted explicitly.
+Discovery with a usable continuation or validated narrowing target is a successful
+partial tool operation; terminal failures retain failed journal outcomes.
+Run `npm run test:large-history-acceptance` after building for the synthetic
+large-history CLI capture and existing two-path session-summary gate. It makes no
+live inference requests; see `benchmarks/large-history/README.md` for scope.

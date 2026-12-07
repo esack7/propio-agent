@@ -86,6 +86,8 @@
     "pretest": "npm run build && npm run test:outcomes:coding",
     "test": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest",
     "test:outcomes:coding": "node benchmarks/outcomes/coding.test.mjs",
+    "test:external-path-policy": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest externalPathPolicy --runInBand",
+    "test:tool-argument-contract": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest toolArgumentContract --runInBand",
     "test:watch": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest --watch",
     "test:openrouter": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest openrouter",
     "format": "prettier --write .",
@@ -104,6 +106,8 @@
     "sandbox:host": "node dist/auth/openai/sandboxHost.js",
     "probe:cache": "node scripts/cache-usage-probe.mjs",
     "eval:outcomes": "node benchmarks/outcomes/runner.mjs",
+    "test:outcomes:binary-identity": "node --test benchmarks/outcomes/binary-identity.test.mjs",
+    "test:outcomes:session-summary": "node --test benchmarks/outcomes/session-summary.test.mjs",
     "test:outcomes:safety": "node --test benchmarks/outcomes/safety.test.mjs",
     "test:outcomes:runner": "node --test benchmarks/outcomes/runner.test.mjs",
     "eval:outcomes:report": "node benchmarks/outcomes/report.mjs",
@@ -112,7 +116,13 @@
     "pack:cli": "npm pack --workspace @propio-ai/agent",
     "verify:primitive-packages": "node scripts/verify-primitive-packages.mjs",
     "release:preview": "node scripts/release-workspace.mjs",
-    "release:publish": "node scripts/publish-workspace.mjs"
+    "release:publish": "node scripts/publish-workspace.mjs",
+    "verify:session-efficiency-packages": "node scripts/verify-session-efficiency-packages.mjs",
+    "test:external-read-routing": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest \"externalReadRouting|readSession|readOnlyCommands|toolPermissions|targets\" --runInBand",
+    "test:external-read-acceptance": "node benchmarks/external-read/acceptance.mjs && npm run test:external-path-policy && npm run test:external-read-routing && npm run test:tool-argument-contract && npm run test:outcomes:runner",
+    "test:history-discovery": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest \"historyDiscovery|readSession\" --runInBand",
+    "test:history-streaming": "NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest \"historyStreaming|readSession\" --runInBand",
+    "test:large-history-acceptance": "node benchmarks/large-history/acceptance.mjs && npm run test:history-streaming && NODE_OPTIONS=\"--experimental-vm-modules --disable-warning=ExperimentalWarning\" jest historyProjection --runInBand && npm run test:history-discovery && npm run test:external-read-acceptance && node --test benchmarks/outcomes/session-summary.test.mjs"
   },
   "devDependencies": {
     "@jest/globals": "30.4.1",
@@ -142,6 +152,6 @@
   ],
   "packageManager": "npm@10.9.9",
   "dependencies": {
-    "@propio-ai/providers": "0.9.0"
+    "@propio-ai/providers": "0.10.0"
   }
 }

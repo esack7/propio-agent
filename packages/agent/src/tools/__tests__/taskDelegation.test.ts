@@ -136,7 +136,8 @@ class DelegationProvider implements LLMProvider {
     return { contextWindowTokens: 128000 };
   }
   async *streamChat(request: ChatRequest): AsyncIterable<ChatChunk> {
-    this.requests.push(structuredClone(request));
+    const { onTraceEvent: _observer, ...payload } = request;
+    this.requests.push(structuredClone(payload));
     const step = this.steps.shift();
     if (!step) throw new Error("Unexpected provider request");
     const chunk = step(request);

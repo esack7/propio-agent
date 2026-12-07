@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import { parseRule, getPreset } from "../policy/index.js";
 import {
   DEFAULTS,
@@ -85,6 +86,7 @@ function validateRuntimeField(
       "mcpSchemaBudgetBytes",
       "rewind",
       "traceCaptureLevel",
+      "allowReadOnlyCommandsWithoutPrompt",
       "allowGlobalInstallsWithoutPrompt",
     ].includes(key)
   )
@@ -119,6 +121,12 @@ function runtime(
   project = false,
 ): Partial<RuntimeConfig> {
   const fields = record(value, source, "/runtime");
+  if ("codexSessionRoots" in fields)
+    fail(
+      source,
+      "/runtime/codexSessionRoots",
+      "removed; approve shared path-scoped read access through permissions instead",
+    );
   known(fields, RUNTIME_CONFIG_KEYS, source, "/runtime");
   for (const [key, entry] of Object.entries(fields)) {
     validateRuntimeField(key, entry, source, project);
@@ -252,6 +260,23 @@ function envName(key: string): string {
     "PROPIO_" + key.replace(/[A-Z]/g, (letter) => "_" + letter).toUpperCase()
   );
 }
+function parseEnvironmentValue(
+  key: keyof RuntimeConfig,
+  text: string,
+  name: string,
+): string | number | boolean {
+  if (typeof DEFAULTS[key] === "number") {
+    if (!/^[0-9]+$/.test(text))
+      fail(name, `/runtime/${key}`, "expected integer environment input");
+    return Number(text);
+  }
+  if (typeof DEFAULTS[key] === "boolean") {
+    if (!["true", "false", "1", "0"].includes(text))
+      fail(name, `/runtime/${key}`, "expected boolean environment input");
+    return text === "true" || text === "1";
+  }
+  return text;
+}
 function environmentValues(
   environment: ConfigurationInputs["environment"],
 ): Partial<RuntimeConfig> {
@@ -260,15 +285,7 @@ function environmentValues(
     const name = envName(key);
     const text = environment?.[name];
     if (text === undefined) continue;
-    if (typeof DEFAULTS[key] === "number") {
-      if (!/^[0-9]+$/.test(text))
-        fail(name, `/runtime/${key}`, "expected integer environment input");
-      values[key] = Number(text);
-    } else if (typeof DEFAULTS[key] === "boolean") {
-      if (!["true", "false", "1", "0"].includes(text))
-        fail(name, `/runtime/${key}`, "expected boolean environment input");
-      values[key] = text === "true" || text === "1";
-    } else values[key] = text;
+    values[key] = parseEnvironmentValue(key, text, name);
     runtime({ [key]: values[key] }, name);
   }
   runtime(
