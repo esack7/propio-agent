@@ -2760,6 +2760,9 @@ checking cancellation between 64 KiB reads. Pages return accumulated messages an
 `progress` (`bytes_read`, `next_byte`, `eof`); follow `next_cursor` even when a
 page has no messages. Incomplete records carry at most 256 KiB of raw UTF-8 bytes;
 oversized records are skipped through their newline without buffering the body.
+Codex pages report `partial` until EOF is observed, including small files stopped
+at the message limit; this replaces the earlier pre-scanned page's `success` status.
+Both statuses remain successful tool outcomes. Propio pagination is unchanged.
 Warnings describe records encountered on that page. Discovery probes only bounded
 metadata; directory discovery retains its separate entry ceiling.
 
