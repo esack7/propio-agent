@@ -118,9 +118,17 @@ test("Codex default is intentional and explicit roots override it", () => {
 test.each(["", "  \t"])(
   "blank root %j uses the same default at execution",
   async (root) => {
-    const workspace = fs.realpathSync(
+    const fixture = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "discovery-default-")),
     );
+    const workspace = path.join(fixture, "workspace");
+    const home = path.join(fixture, "home");
+    const previousHome = process.env.HOME;
+    const previousUserProfile = process.env.USERPROFILE;
+    fs.mkdirSync(workspace);
+    fs.mkdirSync(path.join(home, ".codex", "sessions"), { recursive: true });
+    process.env.HOME = home;
+    process.env.USERPROFILE = home;
     try {
       let executionRoot: string | undefined;
       const tool = createReadSessionTool(workspace, undefined, (selected) => {
@@ -142,7 +150,11 @@ test.each(["", "  \t"])(
         ),
       ).toMatchObject({ path: executionRoot });
     } finally {
-      fs.rmSync(workspace, { recursive: true, force: true });
+      if (previousHome === undefined) delete process.env.HOME;
+      else process.env.HOME = previousHome;
+      if (previousUserProfile === undefined) delete process.env.USERPROFILE;
+      else process.env.USERPROFILE = previousUserProfile;
+      fs.rmSync(fixture, { recursive: true, force: true });
     }
   },
 );
