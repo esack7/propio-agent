@@ -75,7 +75,7 @@ test("Codex default is intentional and explicit roots override it", () => {
     path.join(os.homedir(), ".codex", "sessions"),
   );
   expect(codexHistoryRoot("/workspace", "history")).toBe("/workspace/history");
-  for (const root of [undefined, "history"]) {
+  for (const root of [undefined, null, "", "  \t", "history"]) {
     expect(
       resolvePolicyTarget(
         "read_session",
@@ -88,6 +88,31 @@ test("Codex default is intentional and explicit roots override it", () => {
     ).toMatchObject({ path: codexHistoryRoot("/workspace", root) });
   }
 });
+
+test.each(["", "  \t"])(
+  "blank root %j uses the same default at execution",
+  async (root) => {
+    let executionRoot: string | undefined;
+    const tool = createReadSessionTool("/workspace", undefined, (selected) => {
+      executionRoot = selected;
+      // Stop before any access to actual user history.
+      throw new Error("inaccessible");
+    });
+    await tool.execute({ source: "codex", session_id: "wanted", root });
+    expect(executionRoot).toBe(codexHistoryRoot("/workspace", undefined));
+    expect(executionRoot).not.toBe("/workspace");
+    expect(
+      resolvePolicyTarget(
+        "read_session",
+        { source: "codex", root },
+        {
+          workspaceRoot: "/workspace",
+          resolvePath: (raw) => path.resolve("/workspace", String(raw)),
+        },
+      ),
+    ).toMatchObject({ path: executionRoot });
+  },
+);
 
 test("hint candidates survive legacy fallback, duplicates and unsafe entries", async () => {
   const root = fs.realpathSync(

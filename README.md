@@ -2740,7 +2740,9 @@ Recovery journals are not a supported history format.
 
 Tool argument placeholders: `read_session` accepts an omitted, empty, or null
 first-page cursor; subsequent cursors must be returned unchanged. Optional root
-and limit accept null for their defaults. Bash command calls leave action and
+and limit accept null for their defaults. An empty or whitespace-only Codex root
+also selects the standard `~/.codex/sessions` default and requires the same shared
+read approval; use `root: "."` to explicitly select the workspace. Bash command calls leave action and
 job_id omitted/null (an empty job_id is also accepted); optional cwd, env,
 timeout and background accept null. A status/stop action with a command is an
 invalid call and executes nothing. Retry with either a command or a job control.

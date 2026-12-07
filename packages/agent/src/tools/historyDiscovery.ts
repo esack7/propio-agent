@@ -4,9 +4,11 @@ import * as os from "node:os";
 import { randomUUID } from "node:crypto";
 
 export function codexHistoryRoot(workspace: string, root: unknown): string {
+  const selected =
+    typeof root === "string" && root.trim() === "" ? undefined : root;
   return path.resolve(
     workspace,
-    String(root ?? path.join(os.homedir(), ".codex", "sessions")),
+    String(selected ?? path.join(os.homedir(), ".codex", "sessions")),
   );
 }
 interface Frame {

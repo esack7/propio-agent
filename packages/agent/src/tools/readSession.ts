@@ -120,6 +120,8 @@ function normalizeHistoryArguments(
     if (normalized[key] === null) delete normalized[key];
   }
   if (normalized.cursor === "") delete normalized.cursor;
+  if (typeof normalized.root === "string" && normalized.root.trim() === "")
+    delete normalized.root;
   return normalized;
 }
 function lookupArguments(args: Record<string, unknown>) {
