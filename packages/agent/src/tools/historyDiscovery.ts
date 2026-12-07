@@ -57,16 +57,9 @@ export async function discoverCodex(options: DiscoveryOptions) {
   try {
     await revalidate(state, options);
     await scanEntries(state, options);
-    if (!state.stack.length && state.phase === "hints") {
-      state.phase = "legacy";
-      state.stack.push({
-        file: root,
-        directory: fs.opendirSync(root),
-        version: version(root),
-      });
-    }
-    const incomplete = state.stack.length > 0 || state.skipped;
-    const next_cursor = state.stack.length ? retainState(state) : null;
+    const pending = state.stack.length > 0 || state.phase === "hints";
+    const incomplete = pending || state.skipped;
+    const next_cursor = pending ? retainState(state) : null;
     return {
       candidates: [...state.candidates],
       warnings,
@@ -119,12 +112,20 @@ async function scanEntries(state: State, options: DiscoveryOptions) {
   const deadline = Date.now() + 3000;
   let visited = 0;
   while (
-    state.stack.length &&
+    (state.stack.length || state.phase === "hints") &&
     visited < 512 &&
     (options.bytesRead?.() ?? 0) < 8 * 1024 * 1024 - 256 * 1024 &&
     Date.now() < deadline
   ) {
     options.signal?.throwIfAborted();
+    if (!state.stack.length) {
+      state.phase = "legacy";
+      state.stack.push({
+        file: options.root,
+        directory: fs.opendirSync(options.root),
+        version: version(options.root),
+      });
+    }
     await visitEntry(state, options);
     visited++;
   }
@@ -153,8 +154,7 @@ async function visitEntry(state: State, options: DiscoveryOptions) {
   if ([".git", "node_modules"].includes(entry.name)) return;
   const file = path.join(frame.file, entry.name);
   if (entry.isSymbolicLink()) {
-    warn(state, "Skipped symbolic link");
-    return;
+    throw new Error("Symbolic links are inaccessible history entries");
   }
   let stat: fs.Stats;
   try {

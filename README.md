@@ -2794,3 +2794,11 @@ completion, failure and eviction close them earlier. Restart invalidates receipt
 For example, start with `{"source":"codex","session_id":"EXACT_ID"}` to request
 shared read approval for the standard `~/.codex/sessions` location. An explicit
 `root` overrides that location and uses the same shared permissions.
+
+Directory discovery shares its per-call entry, byte and time budgets across the
+filename-hint pass and the legacy metadata fallback. Small directories can finish
+both passes in one call. Larger searches return an opaque `discovery:` cursor;
+repeat the same source, session ID and root with that cursor. Until discovery
+finishes, candidate paths are validated lookup targets but do not establish
+uniqueness. Set `root` to a returned candidate path for an explicit file lookup.
+Linked entries fail as inaccessible rather than proving absence.

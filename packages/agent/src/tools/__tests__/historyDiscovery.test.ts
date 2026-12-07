@@ -37,6 +37,16 @@ test("bounded discovery retains validated legacy candidates and rejects filename
         expect(result.next_cursor).toMatch(/^discovery:/);
         expect(result.candidate_paths).toEqual(expect.arrayContaining(known));
         known = result.candidate_paths;
+        expect(
+          JSON.parse(
+            await tool.execute({
+              source: "codex",
+              session_id: "foreign",
+              root,
+              cursor: result.next_cursor,
+            }),
+          ).status,
+        ).toBe("invalid_cursor");
       } else {
         expect(["success", "partial"]).toContain(result.status);
       }
@@ -80,34 +90,8 @@ test("hint candidates survive legacy fallback, duplicates and unsafe entries", a
     const first = JSON.parse(
       await tool.execute({ source: "codex", session_id: "wanted", root }),
     );
-    expect(first.status).toBe("incomplete_discovery");
-    expect(first.candidate_paths).toEqual([
-      path.join(root, "rollout-date-wanted.jsonl"),
-    ]);
-    for (const args of [
-      { root, session_id: "foreign" },
-      { root: path.dirname(root), session_id: "wanted" },
-    ]) {
-      expect(
-        JSON.parse(
-          await tool.execute({
-            source: "codex",
-            ...args,
-            cursor: first.next_cursor,
-          }),
-        ).status,
-      ).toBe("invalid_cursor");
-    }
-    const last = JSON.parse(
-      await tool.execute({
-        source: "codex",
-        session_id: "wanted",
-        root,
-        cursor: first.next_cursor,
-      }),
-    );
-    expect(last.status).toBe("ambiguous");
-    expect(last.candidate_paths).toEqual(
+    expect(first.status).toBe("ambiguous");
+    expect(first.candidate_paths).toEqual(
       expect.arrayContaining([
         path.join(root, "legacy.jsonl"),
         path.join(root, "rollout-date-wanted.jsonl"),
@@ -117,10 +101,7 @@ test("hint candidates survive legacy fallback, duplicates and unsafe entries", a
     const linked = JSON.parse(
       await tool.execute({ source: "codex", session_id: "wanted", root }),
     );
-    expect(linked.status).toBe("incomplete_discovery");
-    expect(linked.candidate_paths).toContain(
-      path.join(root, "rollout-date-wanted.jsonl"),
-    );
+    expect(linked.status).toBe("inaccessible");
     const controller = new AbortController();
     controller.abort();
     expect(
@@ -131,6 +112,25 @@ test("hint candidates survive legacy fallback, duplicates and unsafe entries", a
         ),
       ).status,
     ).toBe("cancelled");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("small directory discovery completes both passes in one bounded call", async () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "discovery-small-")),
+  );
+  try {
+    const tool = createReadSessionTool(root);
+    const lookup = () =>
+      tool.execute({ source: "codex", session_id: "wanted", root });
+    expect(JSON.parse(await lookup()).status).toBe("absent");
+    fs.writeFileSync(
+      path.join(root, "legacy.jsonl"),
+      JSON.stringify({ type: "session_meta", payload: { id: "wanted" } }) + "\n",
+    );
+    expect(JSON.parse(await lookup()).status).toBe("success");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
