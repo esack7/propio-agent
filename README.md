@@ -2778,3 +2778,19 @@ invalidates them. `invalid_cursor` requires restarting without a cursor. No stat
 is written to disk. Legacy Codex pagination tokens require the same explicit
 restart; Propio tokens retain their existing format. Every page requires fresh
 host authorization; a receipt grants no filesystem access.
+
+Codex directory discovery first traverses filename hints (`<id>.jsonl` and
+`*-<id>.jsonl`), validating the first metadata record before reporting a candidate.
+It then traverses other JSONL filenames as the legacy fallback. Each page visits
+at most 512 entries, reads at most 8 MiB of metadata, and has a three-second
+budget. Follow discovery cursors with the same root and ID, or select a validated
+`candidate_paths` file explicitly; an unfinished search cannot establish uniqueness.
+Ambiguous results retain up to 32 validated paths. Unsafe entries are skipped with
+bounded warnings and leave discovery incomplete, even after traversal ends.
+
+Discovery receipts retain at most 32 traversals of depth 32 (at most 1024 directory
+handles). Expiry timers close handles after five minutes even without another call;
+completion, failure and eviction close them earlier. Restart invalidates receipts.
+For example, start with `{"source":"codex","session_id":"EXACT_ID"}` to request
+shared read approval for the standard `~/.codex/sessions` location. An explicit
+`root` overrides that location and uses the same shared permissions.

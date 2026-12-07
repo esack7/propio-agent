@@ -20,6 +20,9 @@ interface State {
   stack: Frame[];
   candidates: string[];
   warnings: string[];
+  phase: "hints" | "legacy";
+  skipped: boolean;
+  timer?: ReturnType<typeof setTimeout>;
 }
 const states = new Map<string, State>();
 const version = (file: string) => {
@@ -27,6 +30,7 @@ const version = (file: string) => {
   return `${s.dev}:${s.ino}:${s.mtimeNs}:${s.ctimeNs}`;
 };
 function close(state: State) {
+  clearTimeout(state.timer);
   for (const frame of state.stack) frame.directory.closeSync();
 }
 export const isDiscoveryCursor = (value: unknown): value is string =>
@@ -35,11 +39,13 @@ export const isDiscoveryCursor = (value: unknown): value is string =>
 /** Process-local bounded receipts retain open traversal positions, never directory bodies. */
 type DiscoveryOptions = {
   root: string;
+  id: string;
   binding: string;
   cursor?: unknown;
   signal?: AbortSignal;
   validate: (root: string, file: string) => fs.Stats;
   matches: (file: string) => Promise<boolean>;
+  bytesRead?: () => number;
 };
 
 export async function discoverCodex(options: DiscoveryOptions) {
@@ -51,6 +57,7 @@ export async function discoverCodex(options: DiscoveryOptions) {
     if (!found || found.binding !== binding) throw new Error("invalid_cursor");
     state = found;
     states.delete(String(options.cursor));
+    clearTimeout(state.timer);
   } else {
     const stat = validate(root, root);
     if (!stat.isDirectory())
@@ -66,6 +73,8 @@ export async function discoverCodex(options: DiscoveryOptions) {
       stack: [],
       candidates: [],
       warnings: [],
+      phase: "hints",
+      skipped: false,
     };
     state.stack.push({
       file: root,
@@ -78,13 +87,26 @@ export async function discoverCodex(options: DiscoveryOptions) {
   let visited = 0;
   try {
     await revalidate(state, options);
-    while (state.stack.length && visited < 24 && Date.now() < deadline) {
+    while (
+      state.stack.length &&
+      visited < 512 &&
+      (options.bytesRead?.() ?? 0) < 8 * 1024 * 1024 - 256 * 1024 &&
+      Date.now() < deadline
+    ) {
       signal?.throwIfAborted();
       await visitEntry(state, options);
       visited++;
     }
-    const incomplete = state.stack.length > 0;
-    const next_cursor = incomplete ? retainState(state) : null;
+    if (!state.stack.length && state.phase === "hints") {
+      state.phase = "legacy";
+      state.stack.push({
+        file: root,
+        directory: fs.opendirSync(root),
+        version: version(root),
+      });
+    }
+    const incomplete = state.stack.length > 0 || state.skipped;
+    const next_cursor = state.stack.length ? retainState(state) : null;
     return {
       candidates: [...state.candidates],
       warnings,
@@ -120,19 +142,32 @@ async function visitEntry(state: State, options: DiscoveryOptions) {
   if ([".git", "node_modules"].includes(entry.name)) return;
   const file = path.join(frame.file, entry.name);
   if (entry.isSymbolicLink()) {
-    if (entry.name.endsWith(".jsonl")) throw new Error("inaccessible");
+    warn(state, "Skipped symbolic link");
     return;
   }
-  const stat = options.validate(options.root, file);
+  let stat: fs.Stats;
+  try {
+    stat = options.validate(options.root, file);
+  } catch {
+    warn(state, "Skipped inaccessible entry");
+    return;
+  }
   if (stat.isDirectory()) {
-    if (state.stack.length >= 32) throw new Error("inaccessible");
+    if (state.stack.length >= 32) {
+      warn(state, "Skipped depth limit");
+      return;
+    }
     state.stack.push({
       file,
       directory: fs.opendirSync(file),
       version: version(file),
     });
   } else if (entry.name.endsWith(".jsonl") && stat.isFile()) {
-    await probeCandidate(state, options, file, entry.name);
+    const hint =
+      entry.name === `${options.id}.jsonl` ||
+      entry.name.endsWith(`-${options.id}.jsonl`);
+    if ((state.phase === "hints") === hint)
+      await probeCandidate(state, options, file, entry.name);
   }
 }
 
@@ -144,14 +179,22 @@ async function probeCandidate(
 ) {
   try {
     if (await options.matches(file)) {
-      if (state.candidates.length >= 32) throw new Error("inaccessible");
+      if (state.candidates.length >= 32) {
+        warn(state, "Candidate limit reached");
+        return;
+      }
       if (!state.candidates.includes(file)) state.candidates.push(file);
     }
   } catch (error) {
-    if (error instanceof Error && error.message === "inaccessible") throw error;
     if (state.warnings.length < 10)
       state.warnings.push(`Unsupported metadata: ${name.slice(0, 100)}`);
   }
+}
+
+function warn(state: State, message: string) {
+  state.skipped = true;
+  if (state.warnings.length < 10 && !state.warnings.includes(message))
+    state.warnings.push(message);
 }
 
 function expireStates() {
@@ -170,6 +213,16 @@ function retainState(state: State): string {
     states.delete(key);
   }
   const cursor = `discovery:${randomUUID()}`;
+  state.timer = setTimeout(
+    () => {
+      if (states.get(cursor) === state) {
+        close(state);
+        states.delete(cursor);
+      }
+    },
+    Math.max(1, state.expires - Date.now()),
+  );
+  state.timer.unref();
   states.set(cursor, state);
   return cursor;
 }

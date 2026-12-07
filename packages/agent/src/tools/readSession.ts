@@ -184,7 +184,12 @@ function discoveryFailure(discovery: Awaited<ReturnType<typeof discover>>) {
         "Follow next_cursor with the same root, or explicitly set root to a validated candidate path. Uniqueness is unresolved.",
     });
   if (discovery.candidates.length > 1)
-    return JSON.stringify({ status: "ambiguous", messages: [] });
+    return JSON.stringify({
+      status: "ambiguous",
+      messages: [],
+      candidate_paths: discovery.candidates.map((candidate) => candidate.file),
+      warnings: discovery.warnings,
+    });
   const candidate = discovery.candidates[0];
   if (!candidate)
     return JSON.stringify({
@@ -698,16 +703,23 @@ async function executeLookup(
   };
   if (source === "codex" && isScanCursor(scanCursor))
     return await scanHistory({ ...scanOptions, cursor: scanCursor });
+  let metadataBytes = 0;
   const discovery =
     source === "codex"
       ? await discoverCodex({
           root,
+          id,
           binding,
           cursor: scanCursor,
           signal,
           validate: validateDiscoveredFile,
+          bytesRead: () => metadataBytes,
           matches: async (file) =>
-            Boolean(await codex(file, id, MAX_LINE + 1, () => {})),
+            Boolean(
+              await codex(file, id, MAX_LINE + 1, (bytes) => {
+                metadataBytes += bytes;
+              }),
+            ),
         }).then((result) => ({
           ...result,
           candidates: result.candidates.map((file) => ({

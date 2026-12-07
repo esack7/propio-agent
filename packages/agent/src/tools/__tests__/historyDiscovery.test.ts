@@ -65,3 +65,73 @@ test("Codex default is intentional and explicit roots override it", () => {
   );
   expect(codexHistoryRoot("/workspace", "history")).toBe("/workspace/history");
 });
+
+test("hint candidates survive legacy fallback, duplicates and unsafe entries", async () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "discovery-")),
+  );
+  const metadata =
+    JSON.stringify({ type: "session_meta", payload: { id: "wanted" } }) + "\n";
+  try {
+    fs.writeFileSync(path.join(root, "rollout-date-wanted.jsonl"), metadata);
+    fs.writeFileSync(path.join(root, "legacy.jsonl"), metadata);
+    fs.writeFileSync(path.join(root, "old.jsonl"), "broken\n");
+    const tool = createReadSessionTool(root);
+    const first = JSON.parse(
+      await tool.execute({ source: "codex", session_id: "wanted", root }),
+    );
+    expect(first.status).toBe("incomplete_discovery");
+    expect(first.candidate_paths).toEqual([
+      path.join(root, "rollout-date-wanted.jsonl"),
+    ]);
+    for (const args of [
+      { root, session_id: "foreign" },
+      { root: path.dirname(root), session_id: "wanted" },
+    ]) {
+      expect(
+        JSON.parse(
+          await tool.execute({
+            source: "codex",
+            ...args,
+            cursor: first.next_cursor,
+          }),
+        ).status,
+      ).toBe("invalid_cursor");
+    }
+    const last = JSON.parse(
+      await tool.execute({
+        source: "codex",
+        session_id: "wanted",
+        root,
+        cursor: first.next_cursor,
+      }),
+    );
+    expect(last.status).toBe("ambiguous");
+    expect(last.candidate_paths).toEqual(
+      expect.arrayContaining([
+        path.join(root, "legacy.jsonl"),
+        path.join(root, "rollout-date-wanted.jsonl"),
+      ]),
+    );
+    fs.symlinkSync("/unavailable", path.join(root, "escape.jsonl"));
+    const linked = JSON.parse(
+      await tool.execute({ source: "codex", session_id: "wanted", root }),
+    );
+    expect(linked.status).toBe("incomplete_discovery");
+    expect(linked.candidate_paths).toContain(
+      path.join(root, "rollout-date-wanted.jsonl"),
+    );
+    const controller = new AbortController();
+    controller.abort();
+    expect(
+      JSON.parse(
+        await tool.execute(
+          { source: "codex", session_id: "wanted", root },
+          { signal: controller.signal },
+        ),
+      ).status,
+    ).toBe("cancelled");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
