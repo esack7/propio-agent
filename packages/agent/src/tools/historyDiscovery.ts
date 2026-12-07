@@ -165,13 +165,22 @@ async function visitEntry(state: State, options: DiscoveryOptions) {
   }
   if (stat.isDirectory()) {
     descend(state, file);
-  } else if (entry.name.endsWith(".jsonl") && stat.isFile()) {
-    const hint =
-      entry.name === `${options.id}.jsonl` ||
-      entry.name.endsWith(`-${options.id}.jsonl`);
-    if ((state.phase === "hints") === hint)
-      await probeCandidate(state, options, file, entry.name);
+  } else if (stat.isFile()) {
+    await visitFile(state, options, file, entry.name);
   }
+}
+
+async function visitFile(
+  state: State,
+  options: DiscoveryOptions,
+  file: string,
+  name: string,
+) {
+  if (!name.endsWith(".jsonl")) return;
+  const hint =
+    name === `${options.id}.jsonl` || name.endsWith(`-${options.id}.jsonl`);
+  if ((state.phase === "hints") === hint)
+    await probeCandidate(state, options, file, name);
 }
 
 function descend(state: State, file: string) {
