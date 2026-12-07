@@ -273,9 +273,7 @@ function sessionReadOperands(issued) {
   );
 }
 
-export function sessionExecutionCounts(provider, events) {
-  if (!provider)
-    return { modelCalls: null, toolCalls: null, repeatedReads: null };
+function sessionExecutionStarts(events) {
   const starts = new Map();
   for (const event of events) {
     if (event.type === "tool_execution_started")
@@ -284,14 +282,25 @@ export function sessionExecutionCounts(provider, events) {
         event,
       );
   }
+  return starts;
+}
+
+function issuedCallsWereDispatched(starts, issued) {
+  return (
+    starts.size === issued.length &&
+    [...starts.values()].every(
+      (event, index) => event.payload.toolName === issued[index].function.name,
+    )
+  );
+}
+
+export function sessionExecutionCounts(provider, events) {
+  if (!provider)
+    return { modelCalls: null, toolCalls: null, repeatedReads: null };
+  const starts = sessionExecutionStarts(events);
   // The scripted transport records responses once, independently of cumulative inputs.
   // Only correlate operands when every issued call was actually dispatched.
-  const correlated =
-    starts.size === provider.issued.length &&
-    [...starts.values()].every(
-      (event, index) =>
-        event.payload.toolName === provider.issued[index].function.name,
-    );
+  const correlated = issuedCallsWereDispatched(starts, provider.issued);
   const operands = sessionReadOperands(provider.issued);
   return {
     modelCalls: provider.received.length,
@@ -306,13 +315,16 @@ function hasSessionExecutionFailure(measurements) {
   );
 }
 
-async function recordSessionGrade(row, result, home, provider) {
-  let answer;
+function sessionAnswer(stdout) {
   try {
-    answer = JSON.parse(result.stdout).response;
+    return JSON.parse(stdout).response;
   } catch {
-    answer = "";
+    return "";
   }
+}
+
+async function recordSessionGrade(row, result, home, provider) {
+  const answer = sessionAnswer(result.stdout);
   const events = await journalEvents(home);
   const { evidence } = sessionEvidence(row.task, provider, events);
   const measurements = sessionMeasurements(provider, events);
