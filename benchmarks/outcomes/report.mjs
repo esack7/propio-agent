@@ -203,12 +203,18 @@ function repeatCount({ repeats = 2 }) {
 
 async function binaryIdentity(path) {
   if (!path) return null;
-  return {
-    path,
-    sha256: createHash("sha256")
-      .update(await readFile(path))
-      .digest("hex"),
-  };
+  try {
+    return {
+      path,
+      sha256: createHash("sha256")
+        .update(await readFile(path))
+        .digest("hex"),
+    };
+  } catch (error) {
+    // Keep scheduled launch failures in the report's denominator even when
+    // the selected binary cannot be inspected.
+    return { path, sha256: null, error: error.code ?? "unavailable" };
+  }
 }
 
 function selectedReportTasks(options) {

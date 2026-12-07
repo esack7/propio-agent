@@ -56,6 +56,11 @@ test("failed and errored trials remain in denominators and configurations differ
   assert.equal(failed.summary.overall.passRate, 0);
   assert.ok(failed.trials.every((row) => row.outcome === "failed"));
   assert.equal(errored.summary.overall.errors, 2);
+  assert.deepEqual(errored.binary, {
+    path: "/nonexistent/cli.cjs",
+    sha256: null,
+    error: "ENOENT",
+  });
   assert.ok(errored.trials.every((row) => row.reason));
   const comparison = compareReports(failed, errored);
   assert.equal(comparison.compatible, true);
