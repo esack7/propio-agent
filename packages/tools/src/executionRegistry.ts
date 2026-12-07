@@ -228,9 +228,10 @@ export class ToolRegistry {
 
     try {
       context.signal?.throwIfAborted();
+      const normalized = this.normalizeArguments(name, args);
       const executionArgs = this.options.approve
-        ? cloneApprovalArgs(args)
-        : args;
+        ? cloneApprovalArgs(normalized)
+        : normalized;
       // Before approval and execution: an invalid call is never reviewed or
       // run. With approval the detached snapshot is what is checked and run.
       const invalid = this.checkArguments(tool, executionArgs);
@@ -259,7 +260,17 @@ export class ToolRegistry {
   ): ToolExecutionResult | undefined {
     const tool = this.tools.get(name);
     if (!tool || !this.enabledTools.has(name)) return undefined;
-    return this.checkArguments(tool, args);
+    return this.checkArguments(tool, this.normalizeArguments(name, args));
+  }
+
+  normalizeArguments(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+  ): Record<string, unknown> {
+    return (
+      this.tools.get(name)?.normalizeArguments?.(args) ??
+      (args as Record<string, unknown>)
+    );
   }
 
   private checkArguments(

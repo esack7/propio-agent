@@ -379,6 +379,9 @@ export class AgentRuntime {
       tools: {
         getEnabledSchemas: () => tools.getEnabledSchemas(),
         executeWithStatus: (...args) => tools.executeWithStatus(...args),
+        get normalizeArguments() {
+          return tools.normalizeArguments?.bind(tools);
+        },
         get validateArguments() {
           return tools.validateArguments?.bind(tools);
         },
@@ -1729,7 +1732,10 @@ export class AgentRuntime {
     if (
       this.dependencies.tools.canRunTogether?.(
         toolCall.function.name,
-        toolCall.function.arguments,
+        this.dependencies.tools.normalizeArguments?.(
+          toolCall.function.name,
+          toolCall.function.arguments,
+        ) ?? toolCall.function.arguments,
         toolCall.id,
       )
     )
@@ -2002,7 +2008,10 @@ export class AgentRuntime {
     display?: ToolDisplay,
     options?: AgentToolOptions,
   ): Promise<ToolExecutionResult> {
-    const executionArgs = args ?? {};
+    const executionArgs =
+      this.dependencies.tools.normalizeArguments?.(toolName, args ?? {}) ??
+      args ??
+      {};
     if (abortSignal?.aborted) {
       this.recordToolPolicyDecision(toolName, toolCallId, executionArgs, {
         allowed: false,

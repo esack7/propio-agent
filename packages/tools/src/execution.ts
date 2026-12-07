@@ -37,6 +37,10 @@ export interface ExecutableTool {
    * getSchema(), for tools whose schema rules the tool's owner defines (e.g.
    * MCP). Returns a result to send instead of running, or undefined to run.
    */
+  /** Pure, idempotent sentinel normalization, applied before validation/policy. */
+  normalizeArguments?(
+    args: Readonly<Record<string, unknown>>,
+  ): Record<string, unknown>;
   validateArguments?(
     args: Readonly<Record<string, unknown>>,
   ): ToolExecutionResult | undefined;

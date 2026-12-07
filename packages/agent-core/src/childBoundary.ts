@@ -145,6 +145,8 @@ export function childToolBoundary(
   return {
     managesExecutionAdmission: tools.managesExecutionAdmission,
     getEnabledSchemas: schemas,
+    normalizeArguments: (name, args) =>
+      tools.normalizeArguments?.(name, args) ?? { ...args },
     getToolMetadata: (name) => tools.getToolMetadata?.(name),
     validateArguments: (name, args) =>
       name === MCP_DISCOVERY

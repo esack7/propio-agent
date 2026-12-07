@@ -109,6 +109,10 @@ export interface AgentToolExecutor {
    * schema rules. Without it the runtime checks against getEnabledSchemas()
    * with the default rules. Returns a result to send instead of running.
    */
+  normalizeArguments?(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+  ): Record<string, unknown>;
   validateArguments?(
     name: string,
     args: Readonly<Record<string, unknown>>,
