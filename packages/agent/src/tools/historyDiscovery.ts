@@ -77,7 +77,7 @@ export async function discoverCodex(options: DiscoveryOptions) {
 }
 
 async function startDiscovery(options: DiscoveryOptions) {
-  const { root, binding, validate, matches } = options;
+  const { root, binding, validate } = options;
   let state: State;
   if (options.cursor !== undefined) {
     const found = states.get(String(options.cursor));
@@ -87,13 +87,7 @@ async function startDiscovery(options: DiscoveryOptions) {
     clearTimeout(state.timer);
   } else {
     const stat = validate(root, root);
-    if (!stat.isDirectory())
-      return {
-        candidates: (await matches(root)) ? [root] : [],
-        warnings: [],
-        incomplete: false,
-        next_cursor: null,
-      };
+    if (!stat.isDirectory()) return probeExactFile(options);
     state = {
       binding,
       expires: Date.now() + 300000,
@@ -111,6 +105,25 @@ async function startDiscovery(options: DiscoveryOptions) {
     });
   }
   return state;
+}
+
+async function probeExactFile(options: DiscoveryOptions) {
+  const warnings: string[] = [];
+  let matched = false;
+  try {
+    matched = await options.matches(options.root);
+  } catch (error) {
+    if (isUnavailableMetadata(error)) throw new Error("inaccessible");
+    warnings.push(
+      `Unsupported metadata: ${path.basename(options.root).slice(0, 100)}`,
+    );
+  }
+  return {
+    candidates: matched ? [options.root] : [],
+    warnings,
+    incomplete: false,
+    next_cursor: null,
+  };
 }
 
 async function scanEntries(state: State, options: DiscoveryOptions) {

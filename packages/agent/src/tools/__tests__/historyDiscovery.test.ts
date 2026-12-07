@@ -5,6 +5,32 @@ import { resolvePolicyTarget } from "../../permissions/targets.js";
 import { createReadSessionTool } from "../readSession.js";
 import { codexHistoryRoot, discoverCodex } from "../historyDiscovery.js";
 
+test.each([
+  ["corrupt", "broken\n"],
+  ["unsupported", "{}\n"],
+  ["oversized", "x".repeat(256 * 1024 + 1) + "\n"],
+])("explicit file with %s metadata is unrecognized", async (_kind, content) => {
+  const workspace = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "discovery-exact-")),
+  );
+  try {
+    const root = path.join(workspace, "wanted.jsonl");
+    fs.writeFileSync(root, content);
+    const result = JSON.parse(
+      await createReadSessionTool(workspace).execute({
+        source: "codex",
+        session_id: "wanted",
+        root,
+      }),
+    );
+    expect(result.status).toBe("unrecognized");
+    expect(result.warnings).toEqual(["Unsupported metadata: wanted.jsonl"]);
+    expect(result.next_cursor).toBeUndefined();
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
 test("bounded discovery retains validated legacy candidates and rejects filename identity", async () => {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "discovery-")),
