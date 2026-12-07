@@ -524,11 +524,16 @@ describe("ToolArgumentValidator", () => {
   });
 });
 
-function invalidBuiltInArguments(tool: ExecutableTool): Record<string, unknown>[] {
-  const { required = [], properties = {} } = tool.getSchema().function.parameters;
+function invalidBuiltInArguments(
+  tool: ExecutableTool,
+): Record<string, unknown>[] {
+  const { required = [], properties = {} } =
+    tool.getSchema().function.parameters;
   if (tool.name !== "bash") {
     for (const combinator of ["anyOf", "oneOf", "allOf"])
-      expect(tool.getSchema().function.parameters).not.toHaveProperty(combinator);
+      expect(tool.getSchema().function.parameters).not.toHaveProperty(
+        combinator,
+      );
     expect(required.length).toBeGreaterThan(0);
   }
   const wrongTypes = Object.fromEntries(
