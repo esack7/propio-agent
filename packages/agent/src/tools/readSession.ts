@@ -148,6 +148,8 @@ function prepareLookup(
   const binding = createHash("sha256")
     .update(JSON.stringify([source, root, id]))
     .digest("hex");
+  if (source !== "codex" && isScanCursor(args.cursor))
+    throw new Error("invalid_cursor");
   const cursor = isScanCursor(args.cursor)
     ? undefined
     : decodeCursor(args.cursor, binding);
@@ -361,7 +363,9 @@ async function collectCandidate(
       candidates.push(candidate);
       warnings.push(...(candidate.warnings ?? []));
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === "incomplete_discovery")
+      return MAX_BYTES;
     warnings.push(
       `Unsupported or corrupt record: ${path.relative(root, file).slice(0, 200)}`,
     );
@@ -476,6 +480,8 @@ async function codex(
     const count = fs.readSync(fd, buffer, 0, buffer.length, 0);
     const newline = buffer.subarray(0, count).indexOf(10);
     consumed(count);
+    if (newline < 0 && count === budget && fs.fstatSync(fd).size > count)
+      throw new Error("incomplete_discovery");
     if (newline < 0 && count > MAX_LINE)
       throw new Error("unsupported metadata");
     const item = record(
@@ -622,10 +628,12 @@ function readRecord(filename: string): string {
 
 function renderLookupError(error: unknown): string {
   const status =
-    error instanceof Error &&
-    ["invalid_cursor", "invalid_arguments"].includes(error.message)
-      ? error.message
-      : "inaccessible";
+    error instanceof Error && error.name === "AbortError"
+      ? "cancelled"
+      : error instanceof Error &&
+          ["invalid_cursor", "invalid_arguments"].includes(error.message)
+        ? error.message
+        : "inaccessible";
   return JSON.stringify({
     status,
     messages: [],

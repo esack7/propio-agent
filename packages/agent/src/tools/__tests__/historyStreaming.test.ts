@@ -2,6 +2,7 @@ import { jest } from "@jest/globals";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { scanHistory } from "../historyScanner.js";
 import { createReadSessionTool } from "../readSession.js";
 
 const meta = JSON.stringify({
@@ -109,10 +110,118 @@ describe("bounded history streaming", () => {
     }
     expect((await read()).messages).toHaveLength(2);
   });
+  test("directory exhaustion remains incomplete discovery", async () => {
+    for (let i = 0; i < 513; i++)
+      fs.writeFileSync(path.join(root, `${i}.jsonl`), meta);
+    expect((await read(undefined, { root })).status).toBe(
+      "incomplete_discovery",
+    );
+  });
+  test("budget-cut metadata is incomplete rather than corrupt", async () => {
+    const largeMeta = JSON.stringify({
+      type: "session_meta",
+      payload: { id: "other", padding: "x".repeat(250000) },
+    });
+    for (let i = 0; i < 35; i++)
+      fs.writeFileSync(path.join(root, `${i}.jsonl`), largeMeta + "\n");
+    const page = await read(undefined, { root });
+    expect(page.status).toBe("incomplete_discovery");
+    expect(page.warnings).toEqual([]);
+  });
+  test("scan receipts cannot be used for Propio", async () => {
+    fs.writeFileSync(file, [meta, message("one"), message("two")].join("\n"));
+    const first = await read(undefined, { limit: 1 });
+    const result = await createReadSessionTool(root, root).execute({
+      source: "propio",
+      session_id: "wanted",
+      cursor: first.next_cursor,
+    });
+    expect(JSON.parse(result).status).toBe("invalid_cursor");
+  });
+  test("rotation invalidates continuation", async () => {
+    const raw = [meta, message("one"), message("two")].join("\n");
+    fs.writeFileSync(file, raw);
+    const first = await read(undefined, { limit: 1 });
+    fs.writeFileSync(file + ".new", raw);
+    fs.renameSync(file + ".new", file);
+    expect((await read(first.next_cursor)).status).toBe("invalid_cursor");
+  });
+  test.each([65536, 8 * 1024 * 1024])(
+    "preserves a valid UTF8 final across byte boundary %i",
+    async (boundary) => {
+      const prefix = meta + "\n";
+      const final = message("😀 decisive");
+      const emojiOffset = Buffer.byteLength(
+        final.slice(0, final.indexOf("😀")),
+      );
+      const noiseLength =
+        boundary - 1 - emojiOffset - Buffer.byteLength(prefix) - 1;
+      fs.writeFileSync(file, prefix + " ".repeat(noiseLength) + "\n" + final);
+      let page = await read();
+      const messages = [...page.messages];
+      while (page.next_cursor) {
+        page = await read(page.next_cursor);
+        messages.push(...page.messages);
+        expect(page.warnings.join(" ")).not.toMatch(/corrupt/i);
+      }
+      expect(messages[0].text).toBe("😀 decisive");
+      expect(messages[0].reference).toBe("rollout.jsonl:3");
+    },
+  );
+  function scanOptions() {
+    return {
+      root,
+      file,
+      id: "wanted",
+      binding: file,
+      limit: 20,
+      validate: () => fs.statSync(file),
+      parse: (raw: string) => JSON.parse(raw) as Record<string, unknown>,
+      message: () => undefined,
+    };
+  }
+  test("checks cancellation after reading the first chunk", async () => {
+    fs.writeFileSync(file, meta + "\n" + " ".repeat(100000));
+    const controller = new AbortController();
+    const check = jest.spyOn(controller.signal, "throwIfAborted");
+    check.mockImplementation(() => {
+      if (check.mock.calls.length === 2) controller.abort();
+      if (controller.signal.aborted)
+        throw new DOMException("Cancelled", "AbortError");
+    });
+    await expect(
+      scanHistory({ ...scanOptions(), signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+  test("deadline returns bounded progress and continuation", async () => {
+    fs.writeFileSync(file, meta + "\n" + " ".repeat(100000));
+    let tick = 0;
+    const clock = jest
+      .spyOn(Date, "now")
+      .mockImplementation(() => tick++ * 1500);
+    try {
+      const page = JSON.parse(await scanHistory(scanOptions()));
+      expect(page.status).toBe("partial");
+      expect(page.progress.next_byte).toBe(65536);
+      expect(page.next_cursor).toMatch(/^scan:/);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+  test("first scan verifies metadata after discovery", async () => {
+    fs.writeFileSync(file, meta.replace("wanted", "foreign") + "\n");
+    await expect(scanHistory(scanOptions())).rejects.toThrow("invalid_cursor");
+  });
   test("cancellation refuses streaming", async () => {
     fs.writeFileSync(file, meta + "\n" + message("secret"));
     const controller = new AbortController();
-    controller.abort();
+    const check = jest.spyOn(controller.signal, "throwIfAborted");
+    check.mockImplementation(() => {
+      if (check.mock.calls.length === 3) controller.abort();
+      if (controller.signal.aborted)
+        throw new DOMException("Cancelled", "AbortError");
+    });
     const result = JSON.parse(
       await createReadSessionTool(root).execute(
         { source: "codex", session_id: "wanted", root: file },
@@ -120,5 +229,6 @@ describe("bounded history streaming", () => {
       ),
     );
     expect(result.messages).toEqual([]);
+    expect(result.status).toBe("cancelled");
   });
 });

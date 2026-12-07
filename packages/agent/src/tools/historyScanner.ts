@@ -93,6 +93,11 @@ function finishLine(
   }
   const item = options.parse(raw.toString("utf8"), line, warnings);
   if (!item) return undefined;
+  if (line === 1) {
+    const payload = item.payload as Record<string, unknown> | undefined;
+    if (item.type !== "session_meta" || payload?.id !== options.id)
+      throw new Error("invalid_cursor");
+  }
   return options.message(item, state.file, line);
 }
 function append(state: Position, bytes: Buffer): void {
