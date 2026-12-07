@@ -257,8 +257,8 @@ try {
         .update(await fs.readFile(join(here, "dist/index.js")))
         .digest("hex"),
       calls: receipt.calls,
-      bytesRead: receipt.physicalReads.totalBytes,
-      physicalReads: receipt.physicalReads,
+      bytesRead: receipt.filesystemReads.totalBytes,
+      filesystemReads: receipt.filesystemReads,
       reportedContentBytes: receipt.readBytes,
       approvals: 1,
       journal: "verified",

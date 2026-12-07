@@ -16,7 +16,7 @@ let next = {
 };
 
 const meter = installReadMeter(scenario.external, scenario.target);
-let physicalReads = meter();
+let filesystemReads = meter();
 let lastByte = -1;
 let readBytes = 0;
 const seen = [];
@@ -37,7 +37,7 @@ function recordReceipt(index) {
       lastByte,
       statuses,
       refusals,
-      physicalReads,
+      filesystemReads,
     }),
   );
 }
@@ -76,10 +76,10 @@ function verifyCursorRefusal(page, index) {
 function verifySourcePage(page, output) {
   const observed = meter();
   assert.ok(
-    observed.totalBytes - physicalReads.totalBytes <= 16 * 1024 * 1024,
+    observed.totalBytes - filesystemReads.totalBytes <= 16 * 1024 * 1024,
     "per-call metadata/content read bound exceeded",
   );
-  physicalReads = observed;
+  filesystemReads = observed;
   statuses.push("success");
   if (page.progress && page.next_cursor)
     saved = { ...next, cursor: page.next_cursor };
@@ -124,18 +124,18 @@ function finishSource() {
   assert.ok(lastByte > 16 * 1024 * 1024);
   assert.ok(readBytes < scenario.size + 2 * 1024 * 1024, "prefix rescanned");
   assert.ok(
-    physicalReads.targetBytes >= scenario.size,
+    filesystemReads.targetBytes >= scenario.size,
     "file read meter missed content reads",
   );
   assert.ok(
-    physicalReads.targetBytes < scenario.size + 2 * 1024 * 1024,
+    filesystemReads.targetBytes < scenario.size + 2 * 1024 * 1024,
     "actual target prefix rescanned",
   );
   assert.ok(
-    physicalReads.unrelatedBytes < scenario.entries * 2048,
+    filesystemReads.unrelatedBytes < scenario.entries * 2048,
     "unrelated payload bodies were read",
   );
-  assert.ok(physicalReads.largestRead <= 65536, "unbounded filesystem read");
+  assert.ok(filesystemReads.largestRead <= 65536, "unbounded filesystem read");
   const late = seen.find(
     (message) =>
       message.role === "assistant" && message.text.includes(scenario.evidence),
