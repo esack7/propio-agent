@@ -27,7 +27,9 @@ for (const entry of ["bin/propio.cjs", "dist/index.js"]) {
     const lockfileName = names[0] ?? null;
     const lockfileSha256 = lockfileName === null ? null : digest(lockfileName);
     const lockfileError = lockfileName === null ? "ENOENT" : undefined;
-    const entrySha256 = digest(entry.startsWith("bin") ? "shim" : "built entry");
+    const entrySha256 = digest(
+      entry.startsWith("bin") ? "shim" : "built entry",
+    );
     test(`${entry}: lockfiles ${names.join(", ") || "absent"}`, async () => {
       await fixture(async (root) => {
         for (const name of names) await writeFile(join(root, name), name);
