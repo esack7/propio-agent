@@ -33,21 +33,18 @@ export const isDiscoveryCursor = (value: unknown): value is string =>
   typeof value === "string" && value.startsWith("discovery:");
 
 /** Process-local bounded receipts retain open traversal positions, never directory bodies. */
-export async function discoverCodex(options: {
+type DiscoveryOptions = {
   root: string;
   binding: string;
   cursor?: unknown;
   signal?: AbortSignal;
   validate: (root: string, file: string) => fs.Stats;
   matches: (file: string) => Promise<boolean>;
-}) {
+};
+
+export async function discoverCodex(options: DiscoveryOptions) {
   const { root, binding, validate, matches, signal } = options;
-  for (const [key, state] of states) {
-    if (state.expires < Date.now()) {
-      close(state);
-      states.delete(key);
-    }
-  }
+  expireStates();
   let state: State;
   if (options.cursor !== undefined) {
     const found = states.get(String(options.cursor));
@@ -80,64 +77,14 @@ export async function discoverCodex(options: {
   const deadline = Date.now() + 3000;
   let visited = 0;
   try {
-    for (const frame of state.stack) {
-      validate(root, frame.file);
-      if (version(frame.file) !== frame.version)
-        throw new Error("invalid_cursor");
-    }
-    for (const file of state.candidates) {
-      validate(root, file);
-      if (!(await matches(file))) throw new Error("invalid_cursor");
-    }
+    await revalidate(state, options);
     while (state.stack.length && visited < 24 && Date.now() < deadline) {
       signal?.throwIfAborted();
-      const frame = state.stack[state.stack.length - 1]!;
-      const entry = frame.directory.readSync();
-      if (!entry) {
-        frame.directory.closeSync();
-        state.stack.pop();
-        continue;
-      }
+      await visitEntry(state, options);
       visited++;
-      if ([".git", "node_modules"].includes(entry.name)) continue;
-      const file = path.join(frame.file, entry.name);
-      if (entry.isSymbolicLink()) {
-        if (entry.name.endsWith(".jsonl")) throw new Error("inaccessible");
-        continue;
-      }
-      const stat = validate(root, file);
-      if (stat.isDirectory()) {
-        if (state.stack.length >= 32) throw new Error("inaccessible");
-        state.stack.push({
-          file,
-          directory: fs.opendirSync(file),
-          version: version(file),
-        });
-      } else if (entry.name.endsWith(".jsonl") && stat.isFile()) {
-        try {
-          if (await matches(file)) {
-            if (state.candidates.length >= 32) throw new Error("inaccessible");
-            if (!state.candidates.includes(file)) state.candidates.push(file);
-          }
-        } catch (error) {
-          if (error instanceof Error && error.message === "inaccessible")
-            throw error;
-          if (warnings.length < 10)
-            warnings.push(`Unsupported metadata: ${entry.name.slice(0, 100)}`);
-        }
-      }
     }
     const incomplete = state.stack.length > 0;
-    let next_cursor: string | null = null;
-    if (incomplete) {
-      while (states.size >= 32) {
-        const key = states.keys().next().value!;
-        close(states.get(key)!);
-        states.delete(key);
-      }
-      next_cursor = `discovery:${randomUUID()}`;
-      states.set(next_cursor, state);
-    }
+    const next_cursor = incomplete ? retainState(state) : null;
     return {
       candidates: [...state.candidates],
       warnings,
@@ -148,4 +95,81 @@ export async function discoverCodex(options: {
     close(state);
     throw error;
   }
+}
+
+async function revalidate(state: State, options: DiscoveryOptions) {
+  for (const frame of state.stack) {
+    options.validate(options.root, frame.file);
+    if (version(frame.file) !== frame.version)
+      throw new Error("invalid_cursor");
+  }
+  for (const file of state.candidates) {
+    options.validate(options.root, file);
+    if (!(await options.matches(file))) throw new Error("invalid_cursor");
+  }
+}
+
+async function visitEntry(state: State, options: DiscoveryOptions) {
+  const frame = state.stack[state.stack.length - 1]!;
+  const entry = frame.directory.readSync();
+  if (!entry) {
+    frame.directory.closeSync();
+    state.stack.pop();
+    return;
+  }
+  if ([".git", "node_modules"].includes(entry.name)) return;
+  const file = path.join(frame.file, entry.name);
+  if (entry.isSymbolicLink()) {
+    if (entry.name.endsWith(".jsonl")) throw new Error("inaccessible");
+    return;
+  }
+  const stat = options.validate(options.root, file);
+  if (stat.isDirectory()) {
+    if (state.stack.length >= 32) throw new Error("inaccessible");
+    state.stack.push({
+      file,
+      directory: fs.opendirSync(file),
+      version: version(file),
+    });
+  } else if (entry.name.endsWith(".jsonl") && stat.isFile()) {
+    await probeCandidate(state, options, file, entry.name);
+  }
+}
+
+async function probeCandidate(
+  state: State,
+  options: DiscoveryOptions,
+  file: string,
+  name: string,
+) {
+  try {
+    if (await options.matches(file)) {
+      if (state.candidates.length >= 32) throw new Error("inaccessible");
+      if (!state.candidates.includes(file)) state.candidates.push(file);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message === "inaccessible") throw error;
+    if (state.warnings.length < 10)
+      state.warnings.push(`Unsupported metadata: ${name.slice(0, 100)}`);
+  }
+}
+
+function expireStates() {
+  for (const [key, state] of states) {
+    if (state.expires < Date.now()) {
+      close(state);
+      states.delete(key);
+    }
+  }
+}
+
+function retainState(state: State): string {
+  while (states.size >= 32) {
+    const key = states.keys().next().value!;
+    close(states.get(key)!);
+    states.delete(key);
+  }
+  const cursor = `discovery:${randomUUID()}`;
+  states.set(cursor, state);
+  return cursor;
 }

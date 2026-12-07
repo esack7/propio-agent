@@ -489,32 +489,8 @@ async function codex(
 ): Promise<Candidate | undefined> {
   const fd = openRecord(file, false);
   try {
-    // Discovery inspects only the bounded metadata record, never the payload.
-    const buffer = Buffer.alloc(Math.min(MAX_LINE + 1, budget));
-    let count = 0;
-    while (count < buffer.length) {
-      const read = fs.readSync(
-        fd,
-        buffer,
-        count,
-        Math.min(1024, buffer.length - count),
-        count,
-      );
-      if (!read) break;
-      count += read;
-      if (buffer.subarray(0, count).includes(10)) break;
-    }
-    const newline = buffer.subarray(0, count).indexOf(10);
-    consumed(count);
-    if (newline < 0 && count === budget && fs.fstatSync(fd).size > count)
-      throw new Error("incomplete_discovery");
-    if (newline < 0 && count > MAX_LINE)
-      throw new Error("unsupported metadata");
-    const item = record(
-      JSON.parse(
-        buffer.subarray(0, newline < 0 ? count : newline).toString("utf8"),
-      ),
-    );
+    const metadata = readCodexMetadata(fd, budget, consumed);
+    const item = record(JSON.parse(metadata));
     validateCodexMetadata(item, 1);
     return record(item.payload).id === id
       ? { file, messages: [], recordDigest: "" }
@@ -522,6 +498,34 @@ async function codex(
   } finally {
     fs.closeSync(fd);
   }
+}
+
+function readCodexMetadata(
+  fd: number,
+  budget: number,
+  consumed: (bytes: number) => void,
+): string {
+  // Discovery inspects only the bounded metadata record, never the payload.
+  const buffer = Buffer.alloc(Math.min(MAX_LINE + 1, budget));
+  let count = 0;
+  while (count < buffer.length) {
+    const read = fs.readSync(
+      fd,
+      buffer,
+      count,
+      Math.min(1024, buffer.length - count),
+      count,
+    );
+    if (!read) break;
+    count += read;
+    if (buffer.subarray(0, count).includes(10)) break;
+  }
+  const newline = buffer.subarray(0, count).indexOf(10);
+  consumed(count);
+  if (newline < 0 && count === budget && fs.fstatSync(fd).size > count)
+    throw new Error("incomplete_discovery");
+  if (newline < 0 && count > MAX_LINE) throw new Error("unsupported metadata");
+  return buffer.subarray(0, newline < 0 ? count : newline).toString("utf8");
 }
 
 function validateCodexMetadata(item: RecordValue, line: number): void {
