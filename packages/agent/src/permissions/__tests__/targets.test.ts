@@ -30,6 +30,15 @@ function target(toolName: string, args: Record<string, unknown>) {
 }
 
 describe("file tool targets", () => {
+  it("marks canonical directories for an explicit subtree choice", () => {
+    fs.symlinkSync(outside, path.join(workspace, "link"));
+    expect(target("ls", { path: "link" })).toEqual({
+      kind: "path",
+      path: outside,
+      directory: true,
+    });
+  });
+
   it.each(["read", "write", "edit", "grep", "find", "ls"])(
     "%s acts on its resolved path",
     (toolName) => {

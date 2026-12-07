@@ -19,6 +19,29 @@ const started = {
   argumentChars: 2,
 };
 
+it("preserves directory targets and explicit subtree choices in approval events", () => {
+  const event = {
+    type: "approval_requested",
+    request: {
+      id: "external-read",
+      toolName: "ls",
+      args: { path: "/external/logs" },
+      capabilities: ["read"],
+      target: { kind: "path", path: "/external/logs", directory: true },
+      reason: "Outside workspace",
+      rule: "mode:ask",
+      suggestions: [
+        {
+          rule: 'path-read(["/work","/external/logs",true])',
+          scope: "subtree",
+          description: "Read this directory subtree",
+        },
+      ],
+    },
+  };
+  expect(normalizeSessionEvent(event).event).toEqual(event);
+});
+
 it("normalizes non-JSON arguments without touching the originals, counting replacements", () => {
   const circular: Record<string, unknown> = {};
   circular.self = circular;

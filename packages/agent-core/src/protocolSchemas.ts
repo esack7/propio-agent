@@ -83,7 +83,11 @@ const object = z.record(text, json);
 const error = z.strictObject({ name: text, message: text });
 const guidance = z.strictObject({ id: text, text });
 const target = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("path"), path: text }),
+  z.strictObject({
+    kind: z.literal("path"),
+    path: text,
+    directory: z.boolean().optional(),
+  }),
   z.strictObject({
     kind: z.literal("command"),
     command: text,
@@ -106,7 +110,7 @@ const approval = z.strictObject({
   suggestions: z.array(
     z.strictObject({
       rule: text,
-      scope: z.enum(["exact", "tool", "server", "capability"]),
+      scope: z.enum(["exact", "subtree", "tool", "server", "capability"]),
       description: text,
     }),
   ),
