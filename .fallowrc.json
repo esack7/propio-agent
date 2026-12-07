@@ -37,7 +37,8 @@
     "scripts/fixtures/leaf-consumer.mjs",
     "scripts/fixtures/tools-construction.mjs",
     "scripts/verify-registry-release.mjs",
-    "scripts/fixtures/session-efficiency-replay.mjs"
+    "scripts/fixtures/session-efficiency-replay.mjs",
+    "benchmarks/large-history/transport.mjs"
   ],
   "ignorePatterns": ["packages/mcp/protocol/**"],
   "ignoreDependencies": [

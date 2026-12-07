@@ -196,60 +196,50 @@ function validateLookupSource(
   if (source !== "codex" && isCodexCursor(args.cursor))
     throw new Error("invalid_cursor");
 }
-function discoveryFailure(discovery: Awaited<ReturnType<typeof discover>>) {
+type DiscoveryResult = Awaited<ReturnType<typeof discover>> & {
+  metadata_bytes_read?: number;
+  candidate_count?: number;
+  candidate_paths_remaining?: number;
+  next_cursor?: string | null;
+};
+function discoveryProjection(discovery: DiscoveryResult) {
+  return {
+    messages: [],
+    ...projectHistoryWarnings(discovery.warnings),
+    metadata_bytes_read: discovery.metadata_bytes_read,
+    candidate_paths: discovery.candidates.map((candidate) => candidate.file),
+    candidate_count: discovery.candidate_count ?? discovery.candidates.length,
+    candidate_paths_remaining: discovery.candidate_paths_remaining ?? 0,
+  };
+}
+function discoveryFailure(discovery: DiscoveryResult) {
+  const projection = discoveryProjection(discovery);
   if (discovery.incomplete)
     return JSON.stringify({
+      ...projection,
       status: "incomplete_discovery",
-      messages: [],
-      ...projectHistoryWarnings(discovery.warnings),
-      metadata_bytes_read:
-        "metadata_bytes_read" in discovery
-          ? discovery.metadata_bytes_read
-          : undefined,
-      candidate_paths: discovery.candidates.map((candidate) => candidate.file),
-      candidate_count:
-        "candidate_count" in discovery
-          ? discovery.candidate_count
-          : discovery.candidates.length,
-      candidate_paths_remaining:
-        "candidate_paths_remaining" in discovery
-          ? discovery.candidate_paths_remaining
-          : 0,
-      next_cursor: "next_cursor" in discovery ? discovery.next_cursor : null,
+      next_cursor: discovery.next_cursor ?? null,
       guidance:
         "Follow next_cursor with the same root, or explicitly set root to a validated candidate path. Uniqueness is unresolved.",
     });
-  if (
-    ("candidate_count" in discovery
-      ? Number(discovery.candidate_count)
-      : discovery.candidates.length) > 1
-  )
+  if (projection.candidate_count > 1)
+    return JSON.stringify({ ...projection, status: "ambiguous" });
+  if (!discovery.candidates.length)
     return JSON.stringify({
-      status: "ambiguous",
-      messages: [],
-      candidate_paths: discovery.candidates.map((candidate) => candidate.file),
-      candidate_count:
-        "candidate_count" in discovery
-          ? discovery.candidate_count
-          : discovery.candidates.length,
-      candidate_paths_remaining:
-        "candidate_paths_remaining" in discovery
-          ? discovery.candidate_paths_remaining
-          : 0,
-      ...projectHistoryWarnings(discovery.warnings),
-    });
-  const candidate = discovery.candidates[0];
-  if (!candidate)
-    return JSON.stringify({
+      ...projection,
       status: discovery.warnings.length ? "unrecognized" : "absent",
-      metadata_bytes_read:
-        "metadata_bytes_read" in discovery
-          ? discovery.metadata_bytes_read
-          : undefined,
-      messages: [],
-      ...projectHistoryWarnings(discovery.warnings),
     });
   return undefined;
+}
+function packMessages(candidate: Candidate, offset: number, limit: number) {
+  const messages: Message[] = [];
+  for (const original of candidate.messages.slice(offset, offset + limit)) {
+    if (JSON.stringify(messages).length >= 7000) break;
+    messages.push(
+      projectHistoryMessage(original, 8000 - historyMessageSize(messages)),
+    );
+  }
+  return messages;
 }
 function renderLookup(
   discovery: Awaited<ReturnType<typeof discover>>,
@@ -266,15 +256,7 @@ function renderLookup(
     throw new Error("invalid_cursor");
   const offset = cursor?.offset ?? 0;
   if (offset > candidate.messages.length) throw new Error("invalid_cursor");
-  const messages: Message[] = [];
-  for (const original of candidate.messages.slice(offset, offset + limit)) {
-    if (JSON.stringify(messages).length >= 7000) break;
-    const message = projectHistoryMessage(
-      original,
-      8000 - historyMessageSize(messages),
-    );
-    messages.push(message);
-  }
+  const messages = packMessages(candidate, offset, limit);
   const next = offset + messages.length;
   return JSON.stringify({
     status: discovery.warnings.length ? "partial" : "success",

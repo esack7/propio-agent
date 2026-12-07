@@ -1,3 +1,4 @@
+import { scriptedResponse } from "../external-read/responses.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
@@ -53,112 +54,55 @@ function verifyPreviousResult(body, index) {
     lastByte = page.progress.next_byte;
     readBytes += page.progress.bytes_read;
   }
+  collectMessages(page);
+  if (page.status === "incomplete_discovery" && page.candidate_paths?.length) {
+    next = { ...next, root: page.candidate_paths[0], cursor: null };
+  } else if (page.next_cursor) next = { ...next, cursor: page.next_cursor };
+  else finishSource();
+  assert.ok(index <= 12, "discovery/read round-trip budget exceeded");
+  recordReceipt(index);
+}
+
+function collectMessages(page) {
   for (const message of page.messages) {
     assert.ok(message.reference);
     seen.push(message);
     assert.doesNotMatch(message.text, /INJECTED_NOISE/);
   }
-  if (page.status === "incomplete_discovery" && page.candidate_paths?.length) {
-    next = { ...next, root: page.candidate_paths[0], cursor: null };
-  } else if (page.next_cursor) next = { ...next, cursor: page.next_cursor };
-  else {
-    assert.ok(lastByte > 16 * 1024 * 1024);
-    assert.ok(readBytes < scenario.size + 2 * 1024 * 1024, "prefix rescanned");
-    assert.ok(
-      seen.some((message) => message.text.includes(scenario.evidence)),
-      "late source evidence absent",
-    );
-    assert.equal(
-      seen.filter((message) => message.text === "duplicate UTF8 café 🦊")
-        .length,
-      2,
-    );
-    assert.equal(seen.length, 17, "eligible records lost during page packing");
-    assert.ok(saved);
-    // Mutating only synthetic source bytes proves version-bound receipt refusal.
-    writeFileSync(
-      scenario.target,
-      readFileSync(scenario.target, "utf8").replace(
-        "Earlier plan",
-        "Changed plan",
-      ),
-    );
-    controls = [
-      { ...saved, cursor: "malformed" },
-      { ...saved, session_id: "foreign-session" },
-      {
-        ...saved,
-        root:
-          saved.root === scenario.external
-            ? scenario.target
-            : scenario.external,
-      },
-      saved,
-    ];
-    next = controls.shift();
-  }
-  assert.ok(index <= 12, "discovery/read round-trip budget exceeded");
-  recordReceipt(index);
 }
 
-function scriptedOutput(step, index) {
-  return step
-    ? [
-        {
-          type: "function_call",
-          id: `fc-${index}`,
-          call_id: `call-${index}`,
-          name: step.name,
-          arguments: JSON.stringify(step.args),
-          status: "completed",
-        },
-      ]
-    : [
-        {
-          type: "message",
-          id: "final",
-          role: "assistant",
-          status: "completed",
-          content: [
-            {
-              type: "output_text",
-              text: "ACCEPTANCE_DONE All seven slices of subagents-and-skills completed and merged in PRs #158–#164. CI passed.",
-            },
-          ],
-        },
-      ];
-}
-
-function scriptedResponse(step, index) {
-  const output = scriptedOutput(step, index);
-  assert.ok(index <= 12, "unexpected inference request");
-  const response = {
-    id: `response-${index}`,
-    model: "gpt-4.1",
-    status: "completed",
-    output,
-  };
-  const events = [
-    { type: "response.output_item.done", output_index: 0, item: output[0] },
-    ...(!step
-      ? [
-          {
-            type: "response.output_text.delta",
-            output_index: 0,
-            delta: output[0].content[0].text,
-          },
-        ]
-      : []),
-    { type: "response.completed", response },
-  ];
-  return new Response(
-    events
-      .map(
-        (event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
-      )
-      .join(""),
-    { headers: { "content-type": "text/event-stream" } },
+function finishSource() {
+  assert.ok(lastByte > 16 * 1024 * 1024);
+  assert.ok(readBytes < scenario.size + 2 * 1024 * 1024, "prefix rescanned");
+  assert.ok(
+    seen.some((message) => message.text.includes(scenario.evidence)),
+    "late source evidence absent",
   );
+  assert.equal(
+    seen.filter((message) => message.text === "duplicate UTF8 café 🦊").length,
+    2,
+  );
+  assert.equal(seen.length, 17, "eligible records lost during page packing");
+  assert.ok(saved);
+  // Mutating only synthetic source bytes proves version-bound receipt refusal.
+  writeFileSync(
+    scenario.target,
+    readFileSync(scenario.target, "utf8").replace(
+      "Earlier plan",
+      "Changed plan",
+    ),
+  );
+  controls = [
+    { ...saved, cursor: "malformed" },
+    { ...saved, session_id: "foreign-session" },
+    {
+      ...saved,
+      root:
+        saved.root === scenario.external ? scenario.target : scenario.external,
+    },
+    saved,
+  ];
+  next = controls.shift();
 }
 
 globalThis.fetch = async (url, init) => {
@@ -178,5 +122,6 @@ globalThis.fetch = async (url, init) => {
   return scriptedResponse(
     next ? { name: "read_session", args: next } : null,
     index,
+    12,
   );
 };
