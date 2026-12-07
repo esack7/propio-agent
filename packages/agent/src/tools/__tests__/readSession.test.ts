@@ -141,7 +141,7 @@ describe("exact bounded session history", () => {
     expect(JSON.stringify(result)).not.toContain("private");
   });
   test("malformed cursors and arguments have distinct statuses", async () => {
-    for (const cursor of ["{", "bm90LWpzb24", "", 42]) {
+    for (const cursor of ["{", "bm90LWpzb24", 42]) {
       expect((await read({ cursor })).status).toBe("invalid_cursor");
     }
     expect((await read({ limit: 0 })).status).toBe("invalid_arguments");

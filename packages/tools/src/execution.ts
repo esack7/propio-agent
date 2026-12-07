@@ -32,6 +32,10 @@ export interface ExecutableTool {
     args: Record<string, unknown>,
     context?: ToolExecutionContext,
   ): Promise<string>;
+  /** Pure, idempotent sentinel normalization before validation and policy. */
+  normalizeArguments?(
+    args: Readonly<Record<string, unknown>>,
+  ): Record<string, unknown>;
   /**
    * Optional argument check that replaces the registry's own check against
    * getSchema(), for tools whose schema rules the tool's owner defines (e.g.

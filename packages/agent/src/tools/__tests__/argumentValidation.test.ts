@@ -524,6 +524,24 @@ describe("ToolArgumentValidator", () => {
   });
 });
 
+function invalidBuiltInArguments(
+  tool: ExecutableTool,
+): Record<string, unknown>[] {
+  const { required = [], properties = {} } =
+    tool.getSchema().function.parameters;
+  for (const combinator of ["anyOf", "oneOf", "allOf"])
+    expect(tool.getSchema().function.parameters).not.toHaveProperty(combinator);
+  if (tool.name !== "bash") expect(required.length).toBeGreaterThan(0);
+  const wrongTypes = Object.fromEntries(
+    Object.keys(properties).map((key) => [key, { not: "a scalar" }]),
+  );
+  const invalidArgs: Record<string, unknown>[] = [{}, wrongTypes];
+  if (tool.name === "bash") {
+    invalidArgs.push({ job_id: "missing-action" }, { action: "status" });
+  }
+  return invalidArgs;
+}
+
 describe("built-in tools", () => {
   let workspace: string;
   beforeEach(async () => {
@@ -551,21 +569,7 @@ describe("built-in tools", () => {
     expect(definitions.length).toBeGreaterThan(0);
 
     for (const { tool } of definitions) {
-      const { required = [], properties = {} } =
-        tool.getSchema().function.parameters;
-      const parameters = tool.getSchema().function.parameters;
-      for (const combinator of ["anyOf", "oneOf", "allOf"])
-        expect(parameters).not.toHaveProperty(combinator);
-      if (tool.name !== "bash") expect(required.length).toBeGreaterThan(0);
-      const wrongTypes = Object.fromEntries(
-        Object.keys(properties).map((key) => [key, { not: "a scalar" }]),
-      );
-
-      const invalidArgs: Record<string, unknown>[] = [{}, wrongTypes];
-      if (tool.name === "bash") {
-        invalidArgs.push({ job_id: "missing-action" }, { action: "status" });
-      }
-      for (const args of invalidArgs) {
+      for (const args of invalidBuiltInArguments(tool)) {
         const result = await registry.executeWithStatus(tool.name, args);
         expect({ tool: tool.name, status: result.status }).toEqual({
           tool: tool.name,

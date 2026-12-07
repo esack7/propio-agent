@@ -134,24 +134,62 @@ export class BashTool implements PresentedTool {
   ): ToolExecutionResult | undefined {
     const schemaError = this.argumentValidator.check(
       this.name,
-      this.getSchema().function.parameters,
-      args,
+      {
+        ...this.getSchema().function.parameters,
+        oneOf: [
+          {
+            required: ["command"],
+            properties: {
+              command: { type: "string", minLength: 1 },
+              job_id: { enum: [null, ""] },
+              action: { type: "null" },
+            },
+          },
+          {
+            required: ["job_id", "action"],
+            properties: {
+              job_id: { type: "string", minLength: 1 },
+              action: { enum: ["status", "stop"] },
+              command: { type: "null" },
+              cwd: { type: "null" },
+              env: { type: "null" },
+              timeout: { type: "null" },
+              background: { enum: [false, null] },
+            },
+          },
+        ],
+      },
+      this.normalizeArguments(args),
     );
-    if (schemaError) return schemaError;
-    const job = typeof args.job_id === "string" && args.job_id.length > 0;
-    const valid = job
-      ? ["status", "stop"].includes(String(args.action)) &&
-        Object.keys(args).every((key) => ["job_id", "action"].includes(key))
-      : typeof args.command === "string" &&
-        args.action === undefined &&
-        args.job_id === undefined;
-    return valid
-      ? undefined
-      : {
-          status: "invalid_arguments",
-          content:
-            "Supply command (optionally background), or only job_id and action (status/stop); do not mix forms.",
-        };
+    if (schemaError)
+      return {
+        ...schemaError,
+        content:
+          "Supply a command or only job_id and action (status/stop); do not mix forms. Use null for unused optional fields. " +
+          schemaError.content,
+      };
+    return undefined;
+  }
+
+  normalizeArguments(
+    args: Readonly<Record<string, unknown>>,
+  ): Record<string, unknown> {
+    const normalized = { ...args };
+    for (const key of [
+      "command",
+      "cwd",
+      "env",
+      "timeout",
+      "background",
+      "job_id",
+      "action",
+    ]) {
+      if (normalized[key] === null) delete normalized[key];
+    }
+    if (normalized.job_id === "") delete normalized.job_id;
+    if (normalized.action === "") delete normalized.action;
+    if (normalized.background === false) delete normalized.background;
+    return normalized;
   }
 
   describeCall(
@@ -207,22 +245,25 @@ export class BashTool implements PresentedTool {
       function: {
         name: "bash",
         description:
-          "Execute a foreground shell command, start a session-owned background job with background:true, or inspect/stop one with only job_id and action. Background jobs have no default timeout.",
+          "Execute a foreground shell command, start a session-owned background job with background:true, or inspect/stop one with only job_id and action. For commands leave action and job_id null; never combine status/stop intent with a command. Background jobs have no default timeout.",
         parameters: {
           type: "object",
           properties: {
             background: {
-              type: "boolean",
+              type: ["boolean", "null"],
               description: "Start a session-owned background job",
             },
-            job_id: { type: "string" },
-            action: { type: "string", enum: ["status", "stop"] },
+            job_id: { type: ["string", "null"] },
+            action: {
+              type: ["string", "null"],
+              enum: ["status", "stop", null],
+            },
             command: {
-              type: "string",
+              type: ["string", "null"],
               description: "The shell command to execute",
             },
             cwd: {
-              type: "string",
+              type: ["string", "null"],
               description:
                 "Working directory for command execution. Defaults to the configured workspace. For throwaway scripts or temp files you create, use the path from # Scratchpad Directory when that section is present. Prefer python -c or node -e when a script file is unnecessary.",
             },
@@ -233,7 +274,7 @@ export class BashTool implements PresentedTool {
               additionalProperties: { type: "string" },
             },
             timeout: {
-              type: "number",
+              type: ["number", "null"],
               description: `Positive timeout in milliseconds. Foreground default: ${this.defaultTimeoutMs}. Background: no timeout unless explicitly supplied.`,
               exclusiveMinimum: 0,
             },
@@ -248,6 +289,7 @@ export class BashTool implements PresentedTool {
     args: Record<string, unknown>,
     context: ToolExecutionContext = {},
   ): Promise<ToolExecutionResult> {
+    args = this.normalizeArguments(args);
     const invalid = this.validateArguments(args);
     if (invalid) return invalid;
     context.signal?.throwIfAborted();

@@ -3382,6 +3382,10 @@ export class Agent {
           description: schema.function.description ?? name,
           metadata: this.toolRegistry.getToolMetadata(name),
           getSchema: () => schema,
+          normalizeArguments: (args) =>
+            this.toolRegistry.normalizeArguments(name, args),
+          validateArguments: (args) =>
+            this.toolRegistry.validateArguments(name, args),
           execute: async (args, context) =>
             (await this.toolRegistry.executeWithStatus(name, args, context))
               .content,
@@ -3459,6 +3463,8 @@ export class Agent {
           this.toolPermissions.canRunTogether(name, args, toolCallId),
         getToolMetadata: (name) => this.toolRegistry.getToolMetadata(name),
         getEnabledSchemas: () => this.getMergedToolSchemas(),
+        normalizeArguments: (name, args) =>
+          this.toolRegistry.normalizeArguments(name, args),
         validateArguments: (name, args) =>
           this.toolRegistry.hasTool(name)
             ? this.toolRegistry.validateArguments(name, args)

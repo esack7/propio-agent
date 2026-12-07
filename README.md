@@ -2739,3 +2739,18 @@ session. Corrupt or oversized entries after Codex metadata retain valid messages
 with bounded partial warnings, including a truncated final line. Multiple saved
 snapshots matching a runtime ID are ambiguous; use the exact snapshot ID instead.
 Recovery journals are not a supported history format.
+
+Tool argument placeholders: `read_session` accepts an omitted, empty, or null
+first-page cursor; subsequent cursors must be returned unchanged. Optional root
+and limit accept null for their defaults. Bash command calls leave action and
+job_id omitted/null (an empty job_id is also accepted); optional cwd, env,
+timeout and background accept null. A status/stop action with a command is an
+invalid call and executes nothing. Retry with either a command or a job control.
+History semantic failures retain their model-visible status and produce a failed
+tool outcome; partial history remains a successful bounded result.
+
+Run `npm run test:tool-argument-contract` after building for deterministic
+argument, cursor, and released-provider Responses schema capture coverage.
+These offline captures do not establish server-side schema normalization.
+
+Bash accepts null optional placeholders; empty `action` and `job_id` strings also mean absent. Meaningful command/control conflicts are rejected before execution.

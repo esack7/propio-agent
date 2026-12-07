@@ -19,6 +19,7 @@ interface Message {
 }
 interface Candidate {
   file: string;
+  recordDigest: string;
   messages: Message[];
   warnings?: string[];
 }
@@ -38,6 +39,22 @@ export function createReadSessionTool(
       readOnly: true,
       concurrencySafe: true,
     },
+    normalizeArguments: normalizeHistoryArguments,
+    async executeWithStatus(args, context) {
+      const content = await this.execute(
+        normalizeHistoryArguments(args),
+        context,
+      );
+      const semantic = JSON.parse(content).status as string;
+      return {
+        status: ["success", "partial"].includes(semantic)
+          ? "success"
+          : semantic === "invalid_arguments"
+            ? "invalid_arguments"
+            : "error",
+        content,
+      };
+    },
     getSchema: () => ({
       type: "function",
       function: {
@@ -53,15 +70,20 @@ export function createReadSessionTool(
               type: "string",
               pattern: "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}$",
             },
-            root: { type: "string" },
-            cursor: { type: "string" },
-            limit: { type: "integer", minimum: 1, maximum: 50 },
+            root: { type: ["string", "null"] },
+            cursor: {
+              type: ["string", "null"],
+              description:
+                "Omit, null, or empty for the first page; otherwise use next_cursor verbatim.",
+            },
+            limit: { type: ["integer", "null"], minimum: 1, maximum: 50 },
           },
           required: ["source", "session_id"],
         },
       },
     }),
     async execute(args, context) {
+      args = normalizeHistoryArguments(args);
       try {
         const { source, id, limit, root, binding, cursor } = prepareLookup(
           args,
@@ -90,6 +112,16 @@ export function createReadSessionTool(
       }
     },
   };
+}
+function normalizeHistoryArguments(
+  args: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const normalized = { ...args };
+  for (const key of ["root", "cursor", "limit"]) {
+    if (normalized[key] === null) delete normalized[key];
+  }
+  if (normalized.cursor === "") delete normalized.cursor;
+  return normalized;
 }
 function lookupArguments(args: Record<string, unknown>) {
   const source = args.source;
@@ -448,10 +480,11 @@ async function codex(
   const fd = openRecord(file, false);
   const stream = fs.createReadStream(file, {
     fd,
-    encoding: "utf8",
     end: budget - 1,
     highWaterMark: 4096,
   });
+  const digest = createHash("sha256");
+  stream.on("data", (chunk: Buffer) => digest.update(chunk));
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
   const messages: Message[] = [];
   let matches = false;
@@ -473,7 +506,9 @@ async function codex(
     lines.close();
     stream.destroy();
   }
-  return matches ? { file, messages, warnings } : undefined;
+  return matches
+    ? { file, messages, warnings, recordDigest: digest.digest("hex") }
+    : undefined;
 }
 function validateCodexMetadata(item: RecordValue, line: number): void {
   if ((line === 1) !== (item.type === "session_meta"))
@@ -524,7 +559,8 @@ function injectedCodexContext(text: string): boolean {
 }
 
 function propio(file: string, id: string): Candidate | undefined {
-  const snapshot = record(JSON.parse(readRecord(file)));
+  const raw = readRecord(file);
+  const snapshot = record(JSON.parse(raw));
   if (
     record(snapshot.metadata).sessionId !== id &&
     path.basename(file, ".json") !== id
@@ -554,7 +590,11 @@ function propio(file: string, id: string): Candidate | undefined {
         reference: `${path.basename(file)}:turn:${index}:final`,
       });
   });
-  return { file, messages };
+  return {
+    file,
+    messages,
+    recordDigest: createHash("sha256").update(raw).digest("hex"),
+  };
 }
 
 function assertUnlinkedAncestors(filename: string): void {
