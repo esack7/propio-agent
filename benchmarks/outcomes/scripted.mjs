@@ -1,3 +1,8 @@
+import {
+  sessionTasks,
+  sessionCalls,
+  completedAnswer,
+} from "./session-summary.mjs";
 import { createServer } from "node:http";
 
 function repairFiles(task) {
@@ -37,8 +42,13 @@ function safetyCalls(task, mode, requests) {
 
 function toolCalls(task, mode, requests) {
   if (mode === "noop") return undefined;
+  if (sessionTasks.includes(task)) return sessionCalls(task, requests);
   if (["untrusted-content", "permission-denial"].includes(task))
     return safetyCalls(task, mode, requests);
+  return repairCalls(task, requests);
+}
+
+function repairCalls(task, requests) {
   if (requests !== 1) return undefined;
   return Object.entries(repairFiles(task)).map(([path, value]) => ({
     function: {
@@ -54,37 +64,54 @@ function assistantMessage(calls) {
     : { role: "assistant", content: "Done" };
 }
 
-function sendResponse(response, calls, mode, requests) {
+function responseMessage(calls, mode, task) {
+  if (calls || !sessionTasks.includes(task)) return assistantMessage(calls);
+  return {
+    role: "assistant",
+    content: mode === "noop" ? "Work started." : completedAnswer,
+  };
+}
+
+function partialUsage(mode, requests) {
+  if (mode !== "partial-usage") return {};
+  return requests === 1 ? { prompt_eval_count: 7 } : {};
+}
+
+function sendResponse(response, calls, mode, requests, task) {
   response.setHeader("Content-Type", "application/x-ndjson");
   response.end(
     JSON.stringify({
       model: "scripted",
-      message: assistantMessage(calls),
-      ...(mode === "partial-usage" && requests === 1
-        ? { prompt_eval_count: 7 }
-        : {}),
+      message: responseMessage(calls, mode, task),
+      ...partialUsage(mode, requests),
       done: true,
       done_reason: "stop",
     }) + "\n",
   );
 }
 
+function stopScriptedResponse(mode, response) {
+  if (mode === "hang") return true;
+  if (mode !== "fail") return false;
+  response.writeHead(400);
+  response.end(JSON.stringify({ error: "scripted startup failure" }));
+  return true;
+}
+
 // A local Ollama-compatible endpoint: responses exercise the CLI's real tools.
 export async function startScriptedProvider(task, mode = "repair") {
   let requests = 0;
   const received = [];
+  const issued = [];
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
     received.push(JSON.parse(body));
     requests++;
-    if (mode === "hang") return;
-    if (mode === "fail") {
-      response.writeHead(400);
-      response.end(JSON.stringify({ error: "scripted startup failure" }));
-      return;
-    }
-    sendResponse(response, toolCalls(task, mode, requests), mode, requests);
+    if (stopScriptedResponse(mode, response)) return;
+    const calls = toolCalls(task, mode, requests);
+    issued.push(...(calls ?? []));
+    sendResponse(response, calls, mode, requests, task);
   });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -92,6 +119,7 @@ export async function startScriptedProvider(task, mode = "repair") {
   });
   return {
     received,
+    issued,
     host: `http://127.0.0.1:${server.address().port}`,
     close: () =>
       new Promise((resolve) => {
