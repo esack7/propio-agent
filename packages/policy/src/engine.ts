@@ -681,16 +681,6 @@ export class PolicyEngine {
     return rule;
   }
 
-  private approved(rule: string, reason: string): PolicyDecision {
-    return {
-      outcome: "allow",
-      rule,
-      reason,
-      actor: "user",
-      source: "approval",
-    };
-  }
-
   private ask(request: PolicyRequest, base: DecisionBase): PolicyDecision {
     const approval: ApprovalRequest = {
       id: this.createRequestId(),
