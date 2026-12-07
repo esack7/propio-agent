@@ -214,10 +214,14 @@ function sessionToolOutputs(calls) {
     .filter((message) => message.role === "tool");
 }
 
+function sessionReadTool(task) {
+  return task.endsWith("tool") ? "read_session" : "read";
+}
+
 function sessionEvidence(task, provider, events) {
   const calls = provider?.received ?? [];
   const outputs = sessionToolOutputs(calls);
-  const expectedTool = task.endsWith("tool") ? "read_session" : "read";
+  const expectedTool = sessionReadTool(task);
   const successfulRead = events.some((event) =>
     isSuccessfulSessionRead(event, expectedTool),
   );
