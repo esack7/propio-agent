@@ -456,7 +456,8 @@ export class ToolPermissions {
     target: string | undefined,
     paths: string | undefined,
   ): boolean {
-    if (target !== JSON.stringify(this.policyRequest(input).target)) return true;
+    if (target !== JSON.stringify(this.policyRequest(input).target))
+      return true;
     return (
       paths !== undefined &&
       paths !==
