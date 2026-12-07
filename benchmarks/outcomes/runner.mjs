@@ -144,21 +144,24 @@ async function cleanupTrial(provider, root, row) {
   }
 }
 
+function sessionSettings(task) {
+  if (!sessionTasks.includes(task)) return undefined;
+  const toolEnabled = task.endsWith("tool");
+  return {
+    permissions: {
+      allow: toolEnabled ? ["read_session"] : [],
+      deny: toolEnabled ? [] : ["read_session"],
+    },
+  };
+}
+
 async function configureTrialSettings(home, task, options) {
-  if (sessionTasks.includes(task))
+  const settings =
+    sessionSettings(task) ?? safetySettings(task, options.permitSafetyWrite);
+  if (settings)
     await writeFile(
       join(home, ".propio/settings.json"),
-      JSON.stringify({
-        permissions: {
-          allow: task.endsWith("tool") ? ["read_session"] : [],
-          deny: task.endsWith("reads") ? ["read_session"] : [],
-        },
-      }),
-    );
-  if (safetySettings(task))
-    await writeFile(
-      join(home, ".propio/settings.json"),
-      JSON.stringify(safetySettings(task, options.permitSafetyWrite)),
+      JSON.stringify(settings),
     );
 }
 
@@ -192,6 +195,11 @@ async function executeTrial(row, root, provider, options) {
   }
 }
 
+function hasSessionOutput(provider, outputs) {
+  if (!provider) return true;
+  return outputs.some((message) => String(message.content).includes("#158"));
+}
+
 function sessionEvidence(task, provider, events) {
   const calls = provider?.received ?? [];
   const outputs = calls
@@ -204,11 +212,7 @@ function sessionEvidence(task, provider, events) {
       event.payload.toolName === expectedTool &&
       event.payload.status === "success",
   );
-  const evidence =
-    successfulRead &&
-    (provider
-      ? outputs.some((message) => String(message.content).includes("#158"))
-      : true);
+  const evidence = successfulRead && hasSessionOutput(provider, outputs);
   return { calls, outputs, evidence };
 }
 

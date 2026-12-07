@@ -365,12 +365,17 @@ function labeledOptions(options, flags) {
   return { ...options, label: flags["--label"] ?? options.label };
 }
 
-async function commandOptions(options, flags) {
-  if (flags["--workload"] && flags["--workload"] !== "session-summary")
+function selectedWorkload(flags) {
+  const workload = flags["--workload"];
+  if (workload && workload !== "session-summary")
     throw new Error("Unknown workload");
+  return workload;
+}
+
+async function commandOptions(options, flags) {
   options = {
     ...options,
-    workload: flags["--workload"],
+    workload: selectedWorkload(flags),
     cliPath: flags["--agent-bin"] ?? options.cliPath,
   };
   const providerConfig =
