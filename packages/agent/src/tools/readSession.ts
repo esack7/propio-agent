@@ -1,4 +1,5 @@
 import {
+  HISTORY_MESSAGE_PAGE_LIMIT,
   projectHistoryWarnings,
   historyMessageSize,
   projectHistoryMessage,
@@ -235,9 +236,15 @@ function packMessages(candidate: Candidate, offset: number, limit: number) {
   const messages: Message[] = [];
   for (const original of candidate.messages.slice(offset, offset + limit)) {
     if (JSON.stringify(messages).length >= 7000) break;
-    messages.push(
-      projectHistoryMessage(original, 8000 - historyMessageSize(messages)),
+    const projected = projectHistoryMessage(
+      original,
+      HISTORY_MESSAGE_PAGE_LIMIT - historyMessageSize(messages) - 1,
     );
+    if (!projected) {
+      if (!messages.length) throw new Error("oversize");
+      break;
+    }
+    messages.push(projected);
   }
   return messages;
 }
@@ -263,7 +270,7 @@ function renderLookup(
     source,
     session_id: id,
     historicalData: true,
-    messageTextLimit: 16000,
+    messageTextLimit: HISTORY_MESSAGE_PAGE_LIMIT,
 
     messages,
     ...projectHistoryWarnings(discovery.warnings),

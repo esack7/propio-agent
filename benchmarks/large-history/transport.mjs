@@ -1,3 +1,4 @@
+import { installReadMeter } from "./read-meter.mjs";
 import {
   captureResponses,
   scriptedResponse,
@@ -14,16 +15,30 @@ let next = {
   limit: null,
 };
 
+const meter = installReadMeter(scenario.external, scenario.target);
+let physicalReads = meter();
 let lastByte = -1;
 let readBytes = 0;
 const seen = [];
 const statuses = [];
 let saved;
 let controls;
+let currentControl;
+let controlReadBytes = 0;
+let sourceEdited = false;
+let finalAnswer;
+const refusals = [];
 function recordReceipt(index) {
   writeFileSync(
     scenario.receipt,
-    JSON.stringify({ calls: index, readBytes, lastByte, statuses }),
+    JSON.stringify({
+      calls: index,
+      readBytes,
+      lastByte,
+      statuses,
+      refusals,
+      physicalReads,
+    }),
   );
 }
 function verifyPreviousResult(body, index) {
@@ -47,12 +62,24 @@ function verifyPreviousResult(body, index) {
 
 function verifyCursorRefusal(page, index) {
   assert.equal(page.status, "invalid_cursor");
+  assert.equal(
+    meter().totalBytes,
+    controlReadBytes,
+    "invalid cursor read history payload bytes",
+  );
   statuses.push("error");
-  next = controls.shift() ?? null;
+  refusals.push({ kind: currentControl.kind, sourceEdited });
+  advanceControl();
   recordReceipt(index);
 }
 
 function verifySourcePage(page, output) {
+  const observed = meter();
+  assert.ok(
+    observed.totalBytes - physicalReads.totalBytes <= 16 * 1024 * 1024,
+    "per-call metadata/content read bound exceeded",
+  );
+  physicalReads = observed;
   statuses.push("success");
   if (page.progress && page.next_cursor)
     saved = { ...next, cursor: page.next_cursor };
@@ -97,34 +124,71 @@ function finishSource() {
   assert.ok(lastByte > 16 * 1024 * 1024);
   assert.ok(readBytes < scenario.size + 2 * 1024 * 1024, "prefix rescanned");
   assert.ok(
-    seen.some((message) => message.text.includes(scenario.evidence)),
-    "late source evidence absent",
+    physicalReads.targetBytes >= scenario.size,
+    "file read meter missed content reads",
   );
+  assert.ok(
+    physicalReads.targetBytes < scenario.size + 2 * 1024 * 1024,
+    "actual target prefix rescanned",
+  );
+  assert.ok(
+    physicalReads.unrelatedBytes < scenario.entries * 2048,
+    "unrelated payload bodies were read",
+  );
+  assert.ok(physicalReads.largestRead <= 65536, "unbounded filesystem read");
+  const late = seen.find(
+    (message) =>
+      message.role === "assistant" && message.text.includes(scenario.evidence),
+  );
+  assert.ok(late, "late source evidence absent");
+  finalAnswer = `ACCEPTANCE_DONE ${late.text}`;
   assert.equal(
     seen.filter((message) => message.text === "duplicate UTF8 café 🦊").length,
     2,
   );
   assert.equal(seen.length, 17, "eligible records lost during page packing");
   assert.ok(saved);
-  // Mutating only synthetic source bytes proves version-bound receipt refusal.
-  writeFileSync(
-    scenario.target,
-    readFileSync(scenario.target, "utf8").replace(
-      "Earlier plan",
-      "Changed plan",
-    ),
-  );
   controls = [
-    { ...saved, cursor: "malformed" },
-    { ...saved, session_id: "foreign-session" },
+    { kind: "malformed", args: { ...saved, cursor: "malformed" } },
     {
-      ...saved,
-      root:
-        saved.root === scenario.external ? scenario.target : scenario.external,
+      kind: "foreign-session",
+      args: { ...saved, session_id: "foreign-session" },
     },
-    saved,
+    {
+      kind: "foreign-root",
+      args: {
+        ...saved,
+        root:
+          saved.root === scenario.external
+            ? scenario.target
+            : scenario.external,
+      },
+    },
+    { kind: "stale-file", args: saved },
   ];
-  next = controls.shift();
+  advanceControl();
+}
+
+function advanceControl() {
+  currentControl = controls.shift();
+  if (!currentControl) {
+    next = null;
+    return;
+  }
+  if (currentControl.kind === "stale-file") {
+    // Only this last control changes source bytes; earlier binding refusals
+    // therefore cannot pass merely because the saved receipt is stale.
+    writeFileSync(
+      scenario.target,
+      readFileSync(scenario.target, "utf8").replace(
+        "Earlier plan",
+        "Changed plan",
+      ),
+    );
+    sourceEdited = true;
+  }
+  controlReadBytes = meter().totalBytes;
+  next = currentControl.args;
 }
 
 captureResponses(scenario, (body, index) => {
@@ -133,5 +197,6 @@ captureResponses(scenario, (body, index) => {
     next ? { name: "read_session", args: next } : null,
     index,
     12,
+    finalAnswer,
   );
 });

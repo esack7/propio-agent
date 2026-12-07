@@ -143,3 +143,58 @@ test("discovery journal semantics require actionable progress", async () => {
   expect(JSON.parse(terminal.content).next_cursor).toBeNull();
   expect(terminal.status).toBe("error");
 });
+
+test("long references defer records and preserve the final unterminated message", async () => {
+  const { scanHistory } = await import("../historyScanner.js");
+  const file = path.join(root, "rollout.jsonl");
+  const texts = ["a".repeat(2700), "b".repeat(1000), "late completion"];
+  fs.writeFileSync(
+    file,
+    [
+      JSON.stringify({ type: "session_meta", payload: { id: "wanted" } }),
+      ...Array(50).fill("broken"),
+      ...texts.map((text) => JSON.stringify({ type: "msg", text })),
+    ].join("\n"),
+  );
+  // Model a valid near-PATH_MAX Linux reference on every host, including macOS.
+  const referenceRoot = "/" + Array(20).fill("d".repeat(200)).join("/");
+  const collected: string[] = [];
+  let cursor: string | undefined;
+  let pages = 0;
+  do {
+    const raw = await scanHistory({
+      root,
+      file,
+      id: "wanted",
+      binding: "long-reference-control",
+      limit: 50,
+      cursor,
+      validate: (_scope, target) => fs.lstatSync(target),
+      parse: (raw, line, warnings) => {
+        try {
+          return JSON.parse(raw);
+        } catch {
+          warnings.push(`Corrupt or oversized entry at line ${line}.`);
+          return undefined;
+        }
+      },
+      message: (item, _file, line) =>
+        item.type === "msg"
+          ? {
+              role: "user",
+              text: String(item.text),
+              reference: `${referenceRoot}/rollout.jsonl:L${line}`,
+            }
+          : undefined,
+    });
+    expect(raw.length).toBeLessThan(12000);
+    const page = JSON.parse(raw);
+    collected.push(
+      ...page.messages.map((message: { text: string }) => message.text),
+    );
+    cursor = page.next_cursor ?? undefined;
+    expect(++pages).toBeLessThan(6);
+  } while (cursor);
+  expect(collected).toEqual(texts);
+  expect(pages).toBeGreaterThan(1);
+});

@@ -14,7 +14,6 @@ export function codexHistoryRoot(workspace: string, root: unknown): string {
 interface Frame {
   file: string;
   directory: fs.Dir;
-  version: string;
 }
 interface State {
   binding: string;
@@ -23,6 +22,8 @@ interface State {
   candidates: string[];
   candidateVersions: Map<string, string>;
   candidateOffset: number;
+  directoryVersions: Map<string, string>;
+  directoryPathBytes: number;
   warnings: string[];
   phase: "hints" | "legacy";
   skipped: boolean;
@@ -53,14 +54,14 @@ type DiscoveryOptions = {
 };
 
 export async function discoverCodex(options: DiscoveryOptions) {
-  const { root } = options;
   expireStates();
   const state = await startDiscovery(options);
   if (!("stack" in state)) return state;
   const warnings = state.warnings;
   try {
-    await revalidate(state, options);
+    revalidate(state, options);
     await scanEntries(state, options);
+    revalidate(state, options);
     const pending = state.stack.length > 0 || state.phase === "hints";
     const projection = candidatePage(state, pending);
     const incomplete = pending || state.skipped || projection.remaining > 0;
@@ -100,15 +101,13 @@ async function startDiscovery(options: DiscoveryOptions) {
       candidates: [],
       candidateVersions: new Map(),
       candidateOffset: 0,
+      directoryVersions: new Map(),
+      directoryPathBytes: 0,
       warnings: [],
       phase: "hints",
       skipped: false,
     };
-    state.stack.push({
-      file: root,
-      directory: fs.opendirSync(root),
-      version: version(root),
-    });
+    pushDirectory(state, options, root);
   }
   return state;
 }
@@ -144,31 +143,65 @@ async function scanEntries(state: State, options: DiscoveryOptions) {
     options.signal?.throwIfAborted();
     if (!state.stack.length) {
       state.phase = "legacy";
-      state.stack.push({
-        file: options.root,
-        directory: fs.opendirSync(options.root),
-        version: version(options.root),
-      });
+      pushDirectory(state, options, options.root);
     }
     await visitEntry(state, options);
     visited++;
   }
 }
 
-async function revalidate(state: State, options: DiscoveryOptions) {
-  for (const frame of state.stack) {
-    options.validate(options.root, frame.file);
-    if (version(frame.file) !== frame.version)
+function revalidate(state: State, options: DiscoveryOptions) {
+  for (const [file, expected] of state.directoryVersions) {
+    options.signal?.throwIfAborted();
+    if (directoryVersion(options, file) !== expected)
       throw new Error("invalid_cursor");
   }
   for (const file of state.candidates) {
+    options.signal?.throwIfAborted();
     options.validate(options.root, file);
-    if (
-      version(file) !== state.candidateVersions.get(file) ||
-      !(await options.matches(file))
-    )
+    // Identity was checked when the candidate was added. The immutable version
+    // includes inode and ctime, so replaying its potentially large header adds
+    // no identity proof and could consume the entire next page's byte budget.
+    if (version(file) !== state.candidateVersions.get(file))
       throw new Error("invalid_cursor");
   }
+}
+
+function directoryVersion(options: DiscoveryOptions, file: string): string {
+  if (!options.validate(options.root, file).isDirectory())
+    throw new Error("invalid_cursor");
+  return version(file);
+}
+
+function pushDirectory(state: State, options: DiscoveryOptions, file: string) {
+  const stamp = directoryVersion(options, file);
+  const previous = state.directoryVersions.get(file);
+  if (previous !== undefined && previous !== stamp)
+    throw new Error("invalid_cursor");
+  if (previous === undefined && !trackDirectory(state, file, stamp)) return;
+  const directory = fs.opendirSync(file);
+  try {
+    if (directoryVersion(options, file) !== stamp)
+      throw new Error("invalid_cursor");
+    state.stack.push({ file, directory });
+  } catch (error) {
+    directory.closeSync();
+    throw error;
+  }
+}
+
+function trackDirectory(state: State, file: string, stamp: string): boolean {
+  const bytes = Buffer.byteLength(file);
+  if (
+    state.directoryVersions.size >= 4096 ||
+    state.directoryPathBytes + bytes > 1024 * 1024
+  ) {
+    warn(state, "Directory tracking limit reached; narrow the root");
+    return false;
+  }
+  state.directoryVersions.set(file, stamp);
+  state.directoryPathBytes += bytes;
+  return true;
 }
 
 async function visitEntry(state: State, options: DiscoveryOptions) {
@@ -195,7 +228,7 @@ async function visitEntry(state: State, options: DiscoveryOptions) {
   }
   if (stat.isDirectory()) {
     try {
-      descend(state, file);
+      descend(state, options, file);
     } catch {
       warn(state, "Skipped inaccessible directory");
     }
@@ -217,16 +250,12 @@ async function visitFile(
     await probeCandidate(state, options, file, name);
 }
 
-function descend(state: State, file: string) {
+function descend(state: State, options: DiscoveryOptions, file: string) {
   if (state.stack.length >= 32) {
     warn(state, "Skipped depth limit");
     return;
   }
-  state.stack.push({
-    file,
-    directory: fs.opendirSync(file),
-    version: version(file),
-  });
+  pushDirectory(state, options, file);
 }
 
 async function probeCandidate(

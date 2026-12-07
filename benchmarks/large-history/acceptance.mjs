@@ -59,10 +59,18 @@ try {
       join(external, `rollout-${i}.jsonl`),
       meta(`unrelated-${i}`),
     );
+  await fs.writeFile(
+    join(external, "old.jsonl"),
+    meta("old") + "z".repeat(9 * 1024 * 1024),
+  );
+  await fs.writeFile(join(external, "corrupt.jsonl"), "{broken}\n");
   const ordered = [];
   for await (const entry of await fs.opendir(external))
     ordered.push(entry.name);
-  const target = join(external, ordered.at(-1));
+  const targetName = ordered.findLast((name) =>
+    /^rollout-\d+\.jsonl$/.test(name),
+  );
+  const target = join(external, targetName);
   const id = "synthetic-large-history";
   const fixtureSeed =
     process.env.LARGE_HISTORY_SEED ?? randomBytes(16).toString("hex");
@@ -102,13 +110,18 @@ try {
       "assistant",
     ).trimEnd();
   await fs.writeFile(target, body);
-  await fs.writeFile(
-    join(external, "old.jsonl"),
-    meta("old") + "z".repeat(9 * 1024 * 1024),
+  const finalOrder = [];
+  for await (const entry of await fs.opendir(external))
+    finalOrder.push(entry.name);
+  const targetIndex = finalOrder.indexOf(targetName);
+  assert.ok(
+    targetIndex >= 512,
+    "fixture target is not late in the complete traversal",
   );
-  await fs.writeFile(join(external, "corrupt.jsonl"), "{broken}\n");
   const scenario = {
     target,
+    targetIndex,
+    entries: finalOrder.length,
     id,
     external,
     evidence,
@@ -156,6 +169,44 @@ try {
   assert.equal(result.status, 0, result.stderr + transcript);
   assert.equal((transcript.match(/needs approval\./g) ?? []).length, 1);
   const receipt = JSON.parse(await fs.readFile(scenario.receipt, "utf8"));
+  assert.deepEqual(
+    receipt.refusals.map((row) => [row.kind, row.sourceEdited]),
+    [
+      ["malformed", false],
+      ["foreign-session", false],
+      ["foreign-root", false],
+      ["stale-file", true],
+    ],
+  );
+  const sessionsRoot = join(home, ".propio/sessions");
+  const snapshots = [];
+  for (const name of await fs.readdir(sessionsRoot, { recursive: true })) {
+    if (!name.endsWith(".json") || name.includes("traces/")) continue;
+    const saved = JSON.parse(
+      await fs.readFile(join(sessionsRoot, name), "utf8"),
+    );
+    if (saved.version === 4 && saved.context?.turns) snapshots.push(saved);
+  }
+  assert.equal(snapshots.length, 1, "expected one persisted CLI conversation");
+  const turn = snapshots[0].context.turns.at(-1);
+  const answer = turn.entries
+    .filter(
+      (entry) => entry.kind === "assistant" && !entry.message.toolCalls?.length,
+    )
+    .at(-1)?.message.content;
+  assert.ok(
+    answer?.includes(evidence),
+    "saved final answer omitted authoritative late evidence",
+  );
+  assert.match(
+    answer,
+    /All seven slices completed and merged in PRs #158–#164/,
+  );
+  assert.doesNotMatch(answer, /Earlier plan|only started|INJECTED_NOISE/);
+  assert.ok(
+    transcript.includes(evidence),
+    "terminal omitted final answer evidence",
+  );
   const terminals = (await journalEvents(home)).filter((event) =>
     ["tool_execution_completed", "tool_execution_failed"].includes(event.type),
   );
@@ -195,14 +246,20 @@ try {
           ),
         )
         .digest("hex"),
-      fixtureVersion: 1,
+      fixtureVersion: 2,
+      targetIndex,
+      discoveryEntries: finalOrder.length,
+      savedFinalAnswerVerified: true,
+      cursorRefusals: receipt.refusals,
       fixtureSeed,
       fixtureSha256: createHash("sha256").update(body).digest("hex"),
       cliSha256: createHash("sha256")
         .update(await fs.readFile(join(here, "dist/index.js")))
         .digest("hex"),
       calls: receipt.calls,
-      bytesRead: receipt.readBytes,
+      bytesRead: receipt.physicalReads.totalBytes,
+      physicalReads: receipt.physicalReads,
+      reportedContentBytes: receipt.readBytes,
       approvals: 1,
       journal: "verified",
       liveEfficiency: "unavailable",

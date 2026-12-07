@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 
-function scriptedOutput(step, index) {
+function scriptedOutput(step, index, finalText) {
   return step
     ? [
         {
@@ -22,15 +22,20 @@ function scriptedOutput(step, index) {
           content: [
             {
               type: "output_text",
-              text: "ACCEPTANCE_DONE All seven slices of subagents-and-skills completed and merged in PRs #158–#164. CI passed.",
+              text: finalText,
             },
           ],
         },
       ];
 }
 
-export function scriptedResponse(step, index, maxRequests) {
-  const output = scriptedOutput(step, index);
+export function scriptedResponse(
+  step,
+  index,
+  maxRequests,
+  finalText = "ACCEPTANCE_DONE All seven slices of subagents-and-skills completed and merged in PRs #158–#164. CI passed.",
+) {
+  const output = scriptedOutput(step, index, finalText);
   assert.ok(index <= maxRequests, "unexpected inference request");
   const response = {
     id: `response-${index}`,

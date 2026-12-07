@@ -1,4 +1,5 @@
 import {
+  HISTORY_MESSAGE_PAGE_LIMIT,
   projectHistoryWarnings,
   historyMessageSize as messageSize,
   projectHistoryMessage as projectMessage,
@@ -142,8 +143,10 @@ async function scan(
   const deadline = Date.now() + 3000;
   let bytes = 0;
   let eof = false;
+  let pageFull = false;
   const buffer = Buffer.alloc(65536);
   while (
+    !pageFull &&
     bytes < BYTE_LIMIT &&
     messages.length < options.limit &&
     messageSize(messages) < 7000 &&
@@ -162,7 +165,7 @@ async function scan(
       eof = true;
       break;
     }
-    consumeChunk(
+    pageFull = consumeChunk(
       buffer.subarray(0, bytesRead),
       state,
       options,
@@ -170,7 +173,7 @@ async function scan(
       messages,
     );
   }
-  if (eof) finishPendingLine(state, options, warnings, messages);
+  if (eof) eof = finishPendingLine(state, options, warnings, messages);
   validateVersion(fd, state, options);
   return scanResult(state, options, messages, warnings, bytes, eof);
 }
@@ -188,7 +191,7 @@ function scanResult(
     source: "codex",
     session_id: options.id,
     historicalData: true,
-    messageTextLimit: 16000,
+    messageTextLimit: HISTORY_MESSAGE_PAGE_LIMIT,
     messages,
     ...projectHistoryWarnings(warnings),
     truncated: !eof,
@@ -203,7 +206,7 @@ function consumeChunk(
   options: Options,
   warnings: string[],
   messages: Message[],
-): void {
+): boolean {
   let start = 0;
   while (
     start < buffer.length &&
@@ -215,12 +218,10 @@ function consumeChunk(
     append(state, buffer.subarray(start, end));
     state.offset += end - start + (found < 0 ? 0 : 1);
     start = end + 1;
-    if (found >= 0) {
-      const message = finishLine(state, options, warnings);
-      if (message)
-        messages.push(projectMessage(message, 8000 - messageSize(messages)));
-    }
+    if (found >= 0 && !emitLine(state, options, warnings, messages, true))
+      return true;
   }
+  return false;
 }
 
 function validateVersion(fd: number, state: Position, options: Options): void {
@@ -257,9 +258,33 @@ function finishPendingLine(
   options: Options,
   warnings: string[],
   messages: Message[],
-): void {
-  if (!state.pending.length && !state.skipping) return;
+): boolean {
+  if (!state.pending.length && !state.skipping) return true;
+  return emitLine(state, options, warnings, messages, false);
+}
+
+function emitLine(
+  state: Position,
+  options: Options,
+  warnings: string[],
+  messages: Message[],
+  newline: boolean,
+): boolean {
+  const start = state.offset - state.pending.length - (newline ? 1 : 0);
   const message = finishLine(state, options, warnings);
-  if (message)
-    messages.push(projectMessage(message, 8000 - messageSize(messages)));
+  if (!message) return true;
+  const projected = projectMessage(
+    message,
+    HISTORY_MESSAGE_PAGE_LIMIT - messageSize(messages) - 1,
+  );
+  if (projected) {
+    messages.push(projected);
+    return true;
+  }
+  if (!messages.length) throw new Error("oversize");
+  // Defer only this bounded record, including an unterminated EOF record.
+  // The next page rereads it once; no full-prefix scan or unbounded queue.
+  state.offset = start;
+  state.line--;
+  return false;
 }
