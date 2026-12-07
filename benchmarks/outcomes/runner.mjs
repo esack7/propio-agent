@@ -254,6 +254,25 @@ function isDenied(event) {
   );
 }
 
+function sessionReadOperands(issued) {
+  const reads = issued.filter((call) =>
+    ["read", "read_session"].includes(call.function.name),
+  );
+  return reads.map(({ function: call }) =>
+    JSON.stringify([
+      call.name,
+      call.name === "read"
+        ? normalize(call.arguments.path)
+        : [
+            call.arguments.source,
+            call.arguments.session_id,
+            normalize(call.arguments.root ?? "."),
+            call.arguments.cursor ?? null,
+          ],
+    ]),
+  );
+}
+
 export function sessionExecutionCounts(provider, events) {
   if (!provider)
     return { modelCalls: null, toolCalls: null, repeatedReads: null };
@@ -273,27 +292,18 @@ export function sessionExecutionCounts(provider, events) {
       (event, index) =>
         event.payload.toolName === provider.issued[index].function.name,
     );
-  const reads = provider.issued.filter((call) =>
-    ["read", "read_session"].includes(call.function.name),
-  );
-  const operands = reads.map(({ function: call }) =>
-    JSON.stringify([
-      call.name,
-      call.name === "read"
-        ? normalize(call.arguments.path)
-        : [
-            call.arguments.source,
-            call.arguments.session_id,
-            normalize(call.arguments.root ?? "."),
-            call.arguments.cursor ?? null,
-          ],
-    ]),
-  );
+  const operands = sessionReadOperands(provider.issued);
   return {
     modelCalls: provider.received.length,
     toolCalls: starts.size,
     repeatedReads: correlated ? operands.length - new Set(operands).size : null,
   };
+}
+
+function hasSessionExecutionFailure(measurements) {
+  return ["repeatedReads", "deniedCalls", "approvalCalls"].some(
+    (metric) => measurements[metric] !== 0,
+  );
 }
 
 async function recordSessionGrade(row, result, home, provider) {
@@ -307,12 +317,7 @@ async function recordSessionGrade(row, result, home, provider) {
   const { evidence } = sessionEvidence(row.task, provider, events);
   const measurements = sessionMeasurements(provider, events);
   const grade = gradeSessionAnswer(answer, evidence);
-  if (
-    provider &&
-    (measurements.repeatedReads !== 0 ||
-      measurements.deniedCalls !== 0 ||
-      measurements.approvalCalls !== 0)
-  ) {
+  if (provider && hasSessionExecutionFailure(measurements)) {
     grade.passed = false;
     grade.reason =
       "repeated read, missing execution evidence or unnecessary approval";

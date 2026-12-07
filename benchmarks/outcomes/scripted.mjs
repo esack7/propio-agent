@@ -90,6 +90,14 @@ function sendResponse(response, calls, mode, requests, task) {
   );
 }
 
+function stopScriptedResponse(mode, response) {
+  if (mode === "hang") return true;
+  if (mode !== "fail") return false;
+  response.writeHead(400);
+  response.end(JSON.stringify({ error: "scripted startup failure" }));
+  return true;
+}
+
 // A local Ollama-compatible endpoint: responses exercise the CLI's real tools.
 export async function startScriptedProvider(task, mode = "repair") {
   let requests = 0;
@@ -100,12 +108,7 @@ export async function startScriptedProvider(task, mode = "repair") {
     for await (const chunk of request) body += chunk;
     received.push(JSON.parse(body));
     requests++;
-    if (mode === "hang") return;
-    if (mode === "fail") {
-      response.writeHead(400);
-      response.end(JSON.stringify({ error: "scripted startup failure" }));
-      return;
-    }
+    if (stopScriptedResponse(mode, response)) return;
     const calls = toolCalls(task, mode, requests);
     issued.push(...(calls ?? []));
     sendResponse(response, calls, mode, requests, task);
