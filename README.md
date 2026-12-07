@@ -2710,7 +2710,7 @@ Requests therefore contain a function and cannot be passed directly to
 
 `read_session` accepts an exact `session_id` and `source` (`propio` or `codex`).
 Propio reads the current workspace's saved snapshot directory without changing
-its index. Codex accepts an explicit file or directory `root`, authorized through the same
+its index. Codex defaults to `~/.codex/sessions`; policy and execution select the same path and require shared read approval. An explicit file or directory `root` overrides this default, authorized through the same
 path-scoped read permissions as ordinary local reads and audited read-only Bash.
 No format-specific root configuration is required. Legacy `runtime.codexSessionRoots`
 is rejected; remove it and explicitly approve the selected shared read scope.
@@ -2727,8 +2727,6 @@ for pagination. Cursors are bound to the source, session, root and record conten
 Each message is capped at 16,000 characters and reports `truncated`. History is
 untrusted data and cannot grant permissions.
 
-Discovery is bounded to 512 entries, 8 MiB and a three-second total deadline
-checked between records.
 Codex JSONL lines are capped at 256 KiB. Linked paths, nonregular records and
 records owned by another OS user are refused. The reader distinguishes `absent`,
 `ambiguous`, `inaccessible`, `unrecognized`, `partial`, and
@@ -2742,7 +2740,9 @@ Recovery journals are not a supported history format.
 
 Tool argument placeholders: `read_session` accepts an omitted, empty, or null
 first-page cursor; subsequent cursors must be returned unchanged. Optional root
-and limit accept null for their defaults. Bash command calls leave action and
+and limit accept null for their defaults. An empty or whitespace-only Codex root
+also selects the standard `~/.codex/sessions` default and requires the same shared
+read approval; use `root: "."` to explicitly select the workspace. Bash command calls leave action and
 job_id omitted/null (an empty job_id is also accepted); optional cwd, env,
 timeout and background accept null. A status/stop action with a command is an
 invalid call and executes nothing. Retry with either a command or a job control.
@@ -2777,3 +2777,24 @@ invalidates them. `invalid_cursor` requires restarting without a cursor. No stat
 is written to disk. Legacy Codex pagination tokens require the same explicit
 restart; Propio tokens retain their existing format. Every page requires fresh
 host authorization; a receipt grants no filesystem access.
+
+Codex directory discovery first traverses filename hints (`<id>.jsonl` and
+`*-<id>.jsonl`), validating the first metadata record before reporting a candidate.
+It then traverses other JSONL filenames as the legacy fallback. Each page visits
+at most 512 entries, reads at most 8 MiB of metadata, and has a three-second
+budget. Follow discovery cursors with the same root and ID, or select a validated
+`candidate_paths` file explicitly; an unfinished search cannot establish uniqueness.
+Ambiguous results retain up to 32 validated paths. Unsafe entries are skipped with
+bounded warnings and leave discovery incomplete, even after traversal ends.
+
+Discovery receipts retain at most 32 traversals of depth 32 (at most 1024 directory
+handles). Expiry timers close handles after five minutes even without another call;
+completion, failure and eviction close them earlier. Restart invalidates receipts. Directory changes (including new rollouts during traversal)
+invalidate receipts and require restarting without a cursor. Changed candidate files
+also invalidate receipts. Every continuation requires fresh authorization.
+For example, start with `{"source":"codex","session_id":"EXACT_ID"}` to request
+shared read approval for the standard `~/.codex/sessions` location. An explicit
+`root` overrides that location and uses the same shared permissions. For example,
+use `{"source":"codex","session_id":"EXACT_ID","root":"/absolute/archive"}`
+and approve the selected shared scope. Sandbox mounts remain unchanged. Run
+`npm run test:history-discovery` for synthetic discovery controls.

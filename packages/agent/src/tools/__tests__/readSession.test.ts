@@ -53,6 +53,7 @@ describe("exact bounded session history", () => {
     return JSON.parse(
       await createReadSessionTool(root).execute({
         source: "codex",
+        root,
         session_id: "wanted",
         ...extra,
       }),
@@ -403,7 +404,7 @@ describe("exact bounded session history", () => {
   });
   test("rejects linked records and reports oversized lines without leaking text", async () => {
     fs.symlinkSync(path.join(root, "missing"), path.join(root, "linked.jsonl"));
-    expect((await read()).status).toBe("inaccessible");
+    expect((await read()).status).toBe("incomplete_discovery");
     fs.unlinkSync(path.join(root, "linked.jsonl"));
     fs.writeFileSync(
       path.join(root, "oversize.jsonl"),

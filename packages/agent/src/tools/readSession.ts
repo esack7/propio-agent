@@ -1,6 +1,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
+import {
+  codexHistoryRoot,
+  discoverCodex,
+  isDiscoveryCursor,
+} from "./historyDiscovery.js";
 import { scanHistory, isScanCursor } from "./historyScanner.js";
 import type { PresentedTool } from "./interface.js";
 import { getWorkspaceSessionsDir } from "../sessions/sessionHistory.js";
@@ -60,7 +65,7 @@ export function createReadSessionTool(
       function: {
         name: "read_session",
         description:
-          "Read exact Propio workspace session or Codex rollout history. Codex requires a read-authorized file or directory root. Returns explicit discovery and pagination status.",
+          "Read exact Propio workspace session or Codex rollout history. Codex defaults to ~/.codex/sessions with shared read approval; supply root to override. Incomplete discovery returns next_cursor and validated candidate_paths; use a candidate as an explicit file root to narrow ambiguity. Returns explicit discovery and pagination status.",
         parameters: {
           type: "object",
           additionalProperties: false,
@@ -115,6 +120,8 @@ function normalizeHistoryArguments(
     if (normalized[key] === null) delete normalized[key];
   }
   if (normalized.cursor === "") delete normalized.cursor;
+  if (typeof normalized.root === "string" && normalized.root.trim() === "")
+    delete normalized.root;
   return normalized;
 }
 function lookupArguments(args: Record<string, unknown>) {
@@ -145,16 +152,13 @@ function prepareLookup(
   const root =
     source === "propio"
       ? (sessionsDir ?? getWorkspaceSessionsDir(workspace))
-      : path.resolve(workspace, String(args.root ?? "."));
-  if (source === "propio" && args.root !== undefined)
-    throw new Error("invalid_arguments");
+      : codexHistoryRoot(workspace, args.root);
+  validateLookupSource(source, args);
   assertUnlinkedAncestors(root);
   const binding = createHash("sha256")
     .update(JSON.stringify([source, root, id]))
     .digest("hex");
-  if (source !== "codex" && isScanCursor(args.cursor))
-    throw new Error("invalid_cursor");
-  const cursor = isScanCursor(args.cursor)
+  const cursor = isCodexCursor(args.cursor)
     ? undefined
     : decodeCursor(args.cursor, binding);
   return {
@@ -166,19 +170,48 @@ function prepareLookup(
     cursor,
   };
 }
+function isCodexCursor(cursor: unknown): boolean {
+  return isScanCursor(cursor) || isDiscoveryCursor(cursor);
+}
+function validateLookupSource(
+  source: string,
+  args: Record<string, unknown>,
+): void {
+  if (source === "propio" && args.root !== undefined)
+    throw new Error("invalid_arguments");
+  if (source !== "codex" && isCodexCursor(args.cursor))
+    throw new Error("invalid_cursor");
+}
 function discoveryFailure(discovery: Awaited<ReturnType<typeof discover>>) {
   if (discovery.incomplete)
     return JSON.stringify({
       status: "incomplete_discovery",
       messages: [],
       warnings: discovery.warnings,
+      metadata_bytes_read:
+        "metadata_bytes_read" in discovery
+          ? discovery.metadata_bytes_read
+          : undefined,
+      candidate_paths: discovery.candidates.map((candidate) => candidate.file),
+      next_cursor: "next_cursor" in discovery ? discovery.next_cursor : null,
+      guidance:
+        "Follow next_cursor with the same root, or explicitly set root to a validated candidate path. Uniqueness is unresolved.",
     });
   if (discovery.candidates.length > 1)
-    return JSON.stringify({ status: "ambiguous", messages: [] });
+    return JSON.stringify({
+      status: "ambiguous",
+      messages: [],
+      candidate_paths: discovery.candidates.map((candidate) => candidate.file),
+      warnings: discovery.warnings,
+    });
   const candidate = discovery.candidates[0];
   if (!candidate)
     return JSON.stringify({
       status: discovery.warnings.length ? "unrecognized" : "absent",
+      metadata_bytes_read:
+        "metadata_bytes_read" in discovery
+          ? discovery.metadata_bytes_read
+          : undefined,
       messages: [],
       warnings: discovery.warnings,
     });
@@ -479,20 +512,8 @@ async function codex(
 ): Promise<Candidate | undefined> {
   const fd = openRecord(file, false);
   try {
-    // Discovery inspects only the bounded metadata record, never the payload.
-    const buffer = Buffer.alloc(Math.min(MAX_LINE + 1, budget));
-    const count = fs.readSync(fd, buffer, 0, buffer.length, 0);
-    const newline = buffer.subarray(0, count).indexOf(10);
-    consumed(count);
-    if (newline < 0 && count === budget && fs.fstatSync(fd).size > count)
-      throw new Error("incomplete_discovery");
-    if (newline < 0 && count > MAX_LINE)
-      throw new Error("unsupported metadata");
-    const item = record(
-      JSON.parse(
-        buffer.subarray(0, newline < 0 ? count : newline).toString("utf8"),
-      ),
-    );
+    const metadata = readCodexMetadata(fd, budget, consumed);
+    const item = record(JSON.parse(metadata));
     validateCodexMetadata(item, 1);
     return record(item.payload).id === id
       ? { file, messages: [], recordDigest: "" }
@@ -500,6 +521,39 @@ async function codex(
   } finally {
     fs.closeSync(fd);
   }
+}
+
+function readCodexMetadata(
+  fd: number,
+  budget: number,
+  consumed: (bytes: number) => void,
+): string {
+  // Discovery inspects only the bounded metadata record, never the payload.
+  const buffer = Buffer.alloc(Math.min(MAX_LINE + 1, budget));
+  const count = fillMetadataBuffer(fd, buffer);
+  const newline = buffer.subarray(0, count).indexOf(10);
+  consumed(count);
+  if (newline < 0 && count > MAX_LINE) throw new Error("unsupported metadata");
+  if (newline < 0 && count === budget && fs.fstatSync(fd).size > count)
+    throw new Error("incomplete_discovery");
+  return buffer.subarray(0, newline < 0 ? count : newline).toString("utf8");
+}
+
+function fillMetadataBuffer(fd: number, buffer: Buffer): number {
+  let count = 0;
+  while (count < buffer.length) {
+    const read = fs.readSync(
+      fd,
+      buffer,
+      count,
+      Math.min(1024, buffer.length - count),
+      count,
+    );
+    if (!read) break;
+    count += read;
+    if (buffer.subarray(0, count).includes(10)) break;
+  }
+  return count;
 }
 
 function validateCodexMetadata(item: RecordValue, line: number): void {
@@ -667,9 +721,35 @@ async function executeLookup(
   };
   if (source === "codex" && isScanCursor(scanCursor))
     return await scanHistory({ ...scanOptions, cursor: scanCursor });
-  const discovery = await discover(root, source, id, signal);
+  let metadataBytes = 0;
+  const discovery =
+    source === "codex"
+      ? await discoverCodex({
+          root,
+          id,
+          binding,
+          cursor: scanCursor,
+          signal,
+          validate: validateDiscoveredFile,
+          bytesRead: () => metadataBytes,
+          matches: async (file) =>
+            Boolean(
+              await codex(file, id, MAX_LINE + 1, (bytes) => {
+                metadataBytes += bytes;
+              }),
+            ),
+        }).then((result) => ({
+          ...result,
+          candidates: result.candidates.map((file) => ({
+            file,
+            messages: [],
+            recordDigest: "",
+          })),
+        }))
+      : await discover(root, source, id, signal);
   if (source === "codex" && !discoveryFailure(discovery)) {
-    if (scanCursor !== undefined) throw new Error("invalid_cursor");
+    if (scanCursor !== undefined && !isDiscoveryCursor(scanCursor))
+      throw new Error("invalid_cursor");
     return await scanHistory({
       ...scanOptions,
       file: discovery.candidates[0]!.file,

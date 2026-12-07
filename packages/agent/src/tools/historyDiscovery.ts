@@ -1,0 +1,297 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as os from "node:os";
+import { randomUUID } from "node:crypto";
+
+export function codexHistoryRoot(workspace: string, root: unknown): string {
+  const selected =
+    typeof root === "string" && root.trim() === "" ? undefined : root;
+  return path.resolve(
+    workspace,
+    String(selected ?? path.join(os.homedir(), ".codex", "sessions")),
+  );
+}
+interface Frame {
+  file: string;
+  directory: fs.Dir;
+  version: string;
+}
+interface State {
+  binding: string;
+  expires: number;
+  stack: Frame[];
+  candidates: string[];
+  candidateVersions: Map<string, string>;
+  warnings: string[];
+  phase: "hints" | "legacy";
+  skipped: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+}
+const states = new Map<string, State>();
+const version = (file: string) => {
+  const s = fs.lstatSync(file, { bigint: true });
+  return `${s.dev}:${s.ino}:${s.mtimeNs}:${s.ctimeNs}`;
+};
+function close(state: State) {
+  clearTimeout(state.timer);
+  for (const frame of state.stack) frame.directory.closeSync();
+}
+export const isDiscoveryCursor = (value: unknown): value is string =>
+  typeof value === "string" && value.startsWith("discovery:");
+
+/** Process-local bounded receipts retain open traversal positions, never directory bodies. */
+type DiscoveryOptions = {
+  root: string;
+  id: string;
+  binding: string;
+  cursor?: unknown;
+  signal?: AbortSignal;
+  validate: (root: string, file: string) => fs.Stats;
+  matches: (file: string) => Promise<boolean>;
+  bytesRead?: () => number;
+};
+
+export async function discoverCodex(options: DiscoveryOptions) {
+  const { root } = options;
+  expireStates();
+  const state = await startDiscovery(options);
+  if (!("stack" in state)) return state;
+  const warnings = state.warnings;
+  try {
+    await revalidate(state, options);
+    await scanEntries(state, options);
+    const pending = state.stack.length > 0 || state.phase === "hints";
+    const incomplete = pending || state.skipped;
+    const next_cursor = pending ? retainState(state) : null;
+    return {
+      metadata_bytes_read: options.bytesRead?.() ?? 0,
+      candidates: [...state.candidates],
+      warnings,
+      incomplete,
+      next_cursor,
+    };
+  } catch (error) {
+    close(state);
+    throw error;
+  }
+}
+
+async function startDiscovery(options: DiscoveryOptions) {
+  const { root, binding, validate } = options;
+  let state: State;
+  if (options.cursor !== undefined) {
+    const found = states.get(String(options.cursor));
+    if (!found || found.binding !== binding) throw new Error("invalid_cursor");
+    state = found;
+    states.delete(String(options.cursor));
+    clearTimeout(state.timer);
+  } else {
+    const stat = validate(root, root);
+    if (!stat.isDirectory()) return probeExactFile(options);
+    state = {
+      binding,
+      expires: Date.now() + 300000,
+      stack: [],
+      candidates: [],
+      candidateVersions: new Map(),
+      warnings: [],
+      phase: "hints",
+      skipped: false,
+    };
+    state.stack.push({
+      file: root,
+      directory: fs.opendirSync(root),
+      version: version(root),
+    });
+  }
+  return state;
+}
+
+async function probeExactFile(options: DiscoveryOptions) {
+  const warnings: string[] = [];
+  let matched = false;
+  try {
+    matched = await options.matches(options.root);
+  } catch (error) {
+    if (isUnavailableMetadata(error)) throw new Error("inaccessible");
+    warnings.push(
+      `Unsupported metadata: ${path.basename(options.root).slice(0, 100)}`,
+    );
+  }
+  return {
+    candidates: matched ? [options.root] : [],
+    warnings,
+    incomplete: false,
+    next_cursor: null,
+  };
+}
+
+async function scanEntries(state: State, options: DiscoveryOptions) {
+  const deadline = Date.now() + 3000;
+  let visited = 0;
+  while (
+    (state.stack.length || state.phase === "hints") &&
+    visited < 512 &&
+    (options.bytesRead?.() ?? 0) < 8 * 1024 * 1024 - 256 * 1024 &&
+    Date.now() < deadline
+  ) {
+    options.signal?.throwIfAborted();
+    if (!state.stack.length) {
+      state.phase = "legacy";
+      state.stack.push({
+        file: options.root,
+        directory: fs.opendirSync(options.root),
+        version: version(options.root),
+      });
+    }
+    await visitEntry(state, options);
+    visited++;
+  }
+}
+
+async function revalidate(state: State, options: DiscoveryOptions) {
+  for (const frame of state.stack) {
+    options.validate(options.root, frame.file);
+    if (version(frame.file) !== frame.version)
+      throw new Error("invalid_cursor");
+  }
+  for (const file of state.candidates) {
+    options.validate(options.root, file);
+    if (
+      version(file) !== state.candidateVersions.get(file) ||
+      !(await options.matches(file))
+    )
+      throw new Error("invalid_cursor");
+  }
+}
+
+async function visitEntry(state: State, options: DiscoveryOptions) {
+  const frame = state.stack[state.stack.length - 1]!;
+  const entry = frame.directory.readSync();
+  if (!entry) {
+    frame.directory.closeSync();
+    state.stack.pop();
+    return;
+  }
+  if ([".git", "node_modules"].includes(entry.name)) return;
+  const file = path.join(frame.file, entry.name);
+  if (entry.isSymbolicLink()) {
+    if (entry.name.endsWith(".jsonl"))
+      warn(state, "Skipped linked history entry");
+    return;
+  }
+  let stat: fs.Stats;
+  try {
+    stat = options.validate(options.root, file);
+  } catch {
+    warn(state, "Skipped inaccessible entry");
+    return;
+  }
+  if (stat.isDirectory()) {
+    try {
+      descend(state, file);
+    } catch {
+      warn(state, "Skipped inaccessible directory");
+    }
+  } else if (stat.isFile()) {
+    await visitFile(state, options, file, entry.name);
+  }
+}
+
+async function visitFile(
+  state: State,
+  options: DiscoveryOptions,
+  file: string,
+  name: string,
+) {
+  if (!name.endsWith(".jsonl")) return;
+  const hint =
+    name === `${options.id}.jsonl` || name.endsWith(`-${options.id}.jsonl`);
+  if ((state.phase === "hints") === hint)
+    await probeCandidate(state, options, file, name);
+}
+
+function descend(state: State, file: string) {
+  if (state.stack.length >= 32) {
+    warn(state, "Skipped depth limit");
+    return;
+  }
+  state.stack.push({
+    file,
+    directory: fs.opendirSync(file),
+    version: version(file),
+  });
+}
+
+async function probeCandidate(
+  state: State,
+  options: DiscoveryOptions,
+  file: string,
+  name: string,
+) {
+  try {
+    if (await options.matches(file)) {
+      if (state.candidates.length >= 32) {
+        warn(state, "Candidate limit reached");
+        return;
+      }
+      if (!state.candidates.includes(file)) {
+        state.candidates.push(file);
+        state.candidateVersions.set(file, version(file));
+      }
+    }
+  } catch (error) {
+    if (isUnavailableMetadata(error)) {
+      warn(state, "Skipped inaccessible metadata");
+      return;
+    }
+    if (state.warnings.length < 10)
+      state.warnings.push(`Unsupported metadata: ${name.slice(0, 100)}`);
+  }
+}
+
+function isUnavailableMetadata(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    ["inaccessible", "incomplete_discovery"].includes(error.message) ||
+    ["EACCES", "EPERM", "ENOENT", "ELOOP"].includes(
+      String((error as NodeJS.ErrnoException).code),
+    )
+  );
+}
+
+function warn(state: State, message: string) {
+  state.skipped = true;
+  if (state.warnings.length < 10 && !state.warnings.includes(message))
+    state.warnings.push(message);
+}
+
+function expireStates() {
+  for (const [key, state] of states) {
+    if (state.expires < Date.now()) {
+      close(state);
+      states.delete(key);
+    }
+  }
+}
+
+function retainState(state: State): string {
+  while (states.size >= 32) {
+    const key = states.keys().next().value!;
+    close(states.get(key)!);
+    states.delete(key);
+  }
+  const cursor = `discovery:${randomUUID()}`;
+  state.timer = setTimeout(
+    () => {
+      if (states.get(cursor) === state) {
+        close(state);
+        states.delete(cursor);
+      }
+    },
+    Math.max(1, state.expires - Date.now()),
+  );
+  state.timer.unref();
+  states.set(cursor, state);
+  return cursor;
+}
