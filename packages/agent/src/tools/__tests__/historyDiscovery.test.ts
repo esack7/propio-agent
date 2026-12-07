@@ -1,3 +1,4 @@
+import { jest } from "@jest/globals";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -115,49 +116,55 @@ test("Codex default is intentional and explicit roots override it", () => {
   }
 });
 
-test.each(["", "  \t"])(
-  "blank root %j uses the same default at execution",
-  async (root) => {
-    const fixture = fs.realpathSync(
-      fs.mkdtempSync(path.join(os.tmpdir(), "discovery-default-")),
-    );
-    const workspace = path.join(fixture, "workspace");
-    const home = path.join(fixture, "home");
-    const previousHome = process.env.HOME;
-    const previousUserProfile = process.env.USERPROFILE;
-    fs.mkdirSync(workspace);
-    fs.mkdirSync(path.join(home, ".codex", "sessions"), { recursive: true });
-    process.env.HOME = home;
-    process.env.USERPROFILE = home;
-    try {
-      let executionRoot: string | undefined;
-      const tool = createReadSessionTool(workspace, undefined, (selected) => {
-        executionRoot = selected;
-        // Stop before any access to actual user history.
-        throw new Error("inaccessible");
-      });
-      await tool.execute({ source: "codex", session_id: "wanted", root });
-      expect(executionRoot).toBe(codexHistoryRoot(workspace, undefined));
-      expect(executionRoot).not.toBe(workspace);
-      expect(
-        resolvePolicyTarget(
-          "read_session",
-          { source: "codex", root },
-          {
-            workspaceRoot: workspace,
-            resolvePath: (raw) => path.resolve(workspace, String(raw)),
-          },
-        ),
-      ).toMatchObject({ path: executionRoot });
-    } finally {
-      if (previousHome === undefined) delete process.env.HOME;
-      else process.env.HOME = previousHome;
-      if (previousUserProfile === undefined) delete process.env.USERPROFILE;
-      else process.env.USERPROFILE = previousUserProfile;
-      fs.rmSync(fixture, { recursive: true, force: true });
-    }
-  },
-);
+test("omitted, null and blank roots select the isolated home at execution", async () => {
+  const fixture = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "discovery-default-")),
+  );
+  const workspace = path.join(fixture, "workspace");
+  const home = path.join(fixture, "home");
+  const expectedRoot = path.join(home, ".codex", "sessions");
+  fs.mkdirSync(workspace);
+  fs.mkdirSync(expectedRoot, { recursive: true });
+  try {
+    await jest.isolateModulesAsync(async () => {
+      jest.unstable_mockModule("node:os", () => ({
+        ...os,
+        homedir: () => home,
+      }));
+      try {
+        const { createReadSessionTool: createIsolatedTool } =
+          await import("../readSession.js");
+        const { resolvePolicyTarget: resolveIsolatedTarget } =
+          await import("../../permissions/targets.js");
+        for (const root of [undefined, null, "", "  \t"]) {
+          let executionRoot: string | undefined;
+          const tool = createIsolatedTool(workspace, undefined, (selected) => {
+            executionRoot = selected;
+            // Stop before discovery or transcript content access.
+            throw new Error("inaccessible");
+          });
+          await tool.execute({ source: "codex", session_id: "wanted", root });
+          expect(executionRoot).toBe(expectedRoot);
+          expect(executionRoot).not.toBe(workspace);
+          expect(
+            resolveIsolatedTarget(
+              "read_session",
+              { source: "codex", root },
+              {
+                workspaceRoot: workspace,
+                resolvePath: (raw) => path.resolve(workspace, String(raw)),
+              },
+            ),
+          ).toMatchObject({ path: executionRoot });
+        }
+      } finally {
+        jest.unstable_unmockModule("node:os");
+      }
+    });
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
 
 test("hint candidates survive legacy fallback, duplicates and unsafe entries", async () => {
   const root = fs.realpathSync(
