@@ -37,24 +37,32 @@ function verifyPreviousResult(body, index) {
   assert.ok(result.output.length < 12000, "protocol exceeds normal inline cap");
   const page = JSON.parse(result.output);
   if (controls) {
-    assert.equal(page.status, "invalid_cursor");
-    statuses.push("error");
-    next = controls.shift() ?? null;
-    recordReceipt(index);
+    verifyCursorRefusal(page, index);
     return;
   }
+  verifySourcePage(page, result.output);
+  assert.ok(index <= 12, "discovery/read round-trip budget exceeded");
+  recordReceipt(index);
+}
+
+function verifyCursorRefusal(page, index) {
+  assert.equal(page.status, "invalid_cursor");
+  statuses.push("error");
+  next = controls.shift() ?? null;
+  recordReceipt(index);
+}
+
+function verifySourcePage(page, output) {
   statuses.push("success");
   if (page.progress && page.next_cursor)
     saved = { ...next, cursor: page.next_cursor };
   assert.ok(
     ["success", "partial", "incomplete_discovery"].includes(page.status),
-    result.output,
+    output,
   );
   verifyProgress(page);
   collectMessages(page);
   advanceSource(page);
-  assert.ok(index <= 12, "discovery/read round-trip budget exceeded");
-  recordReceipt(index);
 }
 
 function verifyProgress(page) {
@@ -67,10 +75,14 @@ function verifyProgress(page) {
 }
 
 function advanceSource(page) {
-  if (page.status === "incomplete_discovery" && page.candidate_paths?.length) {
+  if (hasNarrowingTarget(page)) {
     next = { ...next, root: page.candidate_paths[0], cursor: null };
   } else if (page.next_cursor) next = { ...next, cursor: page.next_cursor };
   else finishSource();
+}
+
+function hasNarrowingTarget(page) {
+  return page.status === "incomplete_discovery" && page.candidate_paths?.length;
 }
 
 function collectMessages(page) {
