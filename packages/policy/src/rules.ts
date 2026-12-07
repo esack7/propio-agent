@@ -205,10 +205,17 @@ function pathReadMatches(
   if (context.workspaceRoot !== rule.workspace) return false;
   if (!isReadResource(input)) return false;
   if (input.target?.kind !== "path") return false;
-  if (!rule.subtree && input.target.directory === true) return false;
-  if (input.target.path === rule.path) return true;
+  return pathReadScopeMatches(rule, input.target);
+}
+
+function pathReadScopeMatches(
+  rule: Extract<ParsedRule, { kind: "path-read" }>,
+  target: Extract<PolicyTarget, { kind: "path" }>,
+): boolean {
+  if (!rule.subtree && target.directory === true) return false;
+  if (target.path === rule.path) return true;
   const prefix = rule.path === "/" ? "/" : `${rule.path}/`;
-  return rule.subtree && input.target.path.startsWith(prefix);
+  return rule.subtree && target.path.startsWith(prefix);
 }
 
 function isReadResource(input: RuleMatchInput): boolean {
