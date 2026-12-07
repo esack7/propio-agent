@@ -158,32 +158,19 @@ async function scan(
       eof = true;
       break;
     }
-    let start = 0;
-    while (start < bytesRead && messages.length < options.limit) {
-      const found = buffer.subarray(0, bytesRead).indexOf(10, start);
-      const end = found < 0 ? bytesRead : found;
-      append(state, buffer.subarray(start, end));
-      state.offset += end - start + (found < 0 ? 0 : 1);
-      start = end + 1;
-      if (found >= 0) {
-        const message = finishLine(state, options, warnings);
-        if (message) messages.push(message);
-      }
-    }
+    consumeChunk(
+      buffer.subarray(0, bytesRead),
+      state,
+      options,
+      warnings,
+      messages,
+    );
   }
   if (eof && (state.pending.length || state.skipping)) {
     const message = finishLine(state, options, warnings);
     if (message) messages.push(message);
   }
-  options.validate(options.root, state.file);
-  if (version(fd) !== state.version) throw new Error("invalid_cursor");
-  // Validate the pathname too: replacement of an open inode must not survive.
-  const stat = fs.statSync(state.file, { bigint: true });
-  if (
-    [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":") !==
-    state.version
-  )
-    throw new Error("invalid_cursor");
+  validateVersion(fd, state, options);
   return JSON.stringify({
     status: !eof || warnings.length ? "partial" : "success",
     source: "codex",
@@ -196,4 +183,37 @@ async function scan(
     next_cursor: eof ? null : retain(state),
     progress: { bytes_read: bytes, next_byte: state.offset, eof },
   });
+}
+
+function consumeChunk(
+  buffer: Buffer,
+  state: Position,
+  options: Options,
+  warnings: string[],
+  messages: Message[],
+): void {
+  let start = 0;
+  while (start < buffer.length && messages.length < options.limit) {
+    const found = buffer.subarray(0, buffer.length).indexOf(10, start);
+    const end = found < 0 ? buffer.length : found;
+    append(state, buffer.subarray(start, end));
+    state.offset += end - start + (found < 0 ? 0 : 1);
+    start = end + 1;
+    if (found >= 0) {
+      const message = finishLine(state, options, warnings);
+      if (message) messages.push(message);
+    }
+  }
+}
+
+function validateVersion(fd: number, state: Position, options: Options): void {
+  options.validate(options.root, state.file);
+  if (version(fd) !== state.version) throw new Error("invalid_cursor");
+  // Validate the pathname too: replacement of an open inode must not survive.
+  const stat = fs.statSync(state.file, { bigint: true });
+  if (
+    [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":") !==
+    state.version
+  )
+    throw new Error("invalid_cursor");
 }

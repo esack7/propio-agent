@@ -92,51 +92,30 @@ export function createReadSessionTool(
         );
         if (source === "codex") validateRoot?.(root);
         context?.signal?.throwIfAborted();
-        if (source === "codex" && isScanCursor(args.cursor)) {
-          return scanHistory({
-            root,
-            id,
-            binding,
-            limit,
-            cursor: args.cursor,
-            signal: context?.signal,
-            validate: validateDiscoveredFile,
-            parse: parseCodexLine,
-            message: codexMessage,
-          });
-        }
+        const scanOptions = {
+          root,
+          id,
+          binding,
+          limit,
+          signal: context?.signal,
+          validate: validateDiscoveredFile,
+          parse: parseCodexLine,
+          message: codexMessage,
+        };
+        if (source === "codex" && isScanCursor(args.cursor))
+          return await scanHistory({ ...scanOptions, cursor: args.cursor });
         const discovery = await discover(root, source, id, context?.signal);
         if (source === "codex" && !discoveryFailure(discovery)) {
           if (args.cursor !== undefined) throw new Error("invalid_cursor");
-          return scanHistory({
-            root,
-            id,
-            binding,
-            limit,
+          return await scanHistory({
+            ...scanOptions,
             file: discovery.candidates[0]!.file,
             warnings: discovery.warnings,
-            signal: context?.signal,
-            validate: validateDiscoveredFile,
-            parse: parseCodexLine,
-            message: codexMessage,
           });
         }
         return renderLookup(discovery, { source, id, limit, binding, cursor });
       } catch (error) {
-        const status =
-          error instanceof Error &&
-          ["invalid_cursor", "invalid_arguments"].includes(error.message)
-            ? error.message
-            : "inaccessible";
-        return JSON.stringify({
-          status,
-          messages: [],
-          error:
-            error instanceof Error &&
-            ["invalid_cursor", "invalid_arguments"].includes(error.message)
-              ? error.message
-              : "History could not be read within the authorized scope.",
-        });
+        return renderLookupError(error);
       }
     },
   };
@@ -656,4 +635,21 @@ function readRecord(filename: string): string {
   } finally {
     fs.closeSync(fd);
   }
+}
+
+function renderLookupError(error: unknown): string {
+  const status =
+    error instanceof Error &&
+    ["invalid_cursor", "invalid_arguments"].includes(error.message)
+      ? error.message
+      : "inaccessible";
+  return JSON.stringify({
+    status,
+    messages: [],
+    error:
+      error instanceof Error &&
+      ["invalid_cursor", "invalid_arguments"].includes(error.message)
+        ? error.message
+        : "History could not be read within the authorized scope.",
+  });
 }
