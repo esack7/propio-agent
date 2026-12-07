@@ -98,6 +98,10 @@ export function createReadSessionTool(
           context?.signal,
         );
       } catch (error) {
+        // Abort reasons can be DOMExceptions from another realm or arbitrary
+        // caller values; cancellation must not depend on instanceof Error.
+        if (context?.signal?.aborted)
+          return JSON.stringify({ status: "cancelled", messages: [] });
         return renderLookupError(error);
       }
     },

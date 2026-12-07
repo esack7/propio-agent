@@ -231,4 +231,16 @@ describe("bounded history streaming", () => {
     expect(result.messages).toEqual([]);
     expect(result.status).toBe("cancelled");
   });
+  test("a caller-supplied non-Error abort reason remains cancellation", async () => {
+    fs.writeFileSync(file, meta + "\n" + message("secret"));
+    const controller = new AbortController();
+    controller.abort("operator stopped the read");
+    const result = JSON.parse(
+      await createReadSessionTool(root).execute(
+        { source: "codex", session_id: "wanted", root: file },
+        { signal: controller.signal },
+      ),
+    );
+    expect(result).toEqual({ status: "cancelled", messages: [] });
+  });
 });
