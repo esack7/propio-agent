@@ -429,7 +429,7 @@ exports[`tool display rendering generic success 120 expanded 1`] = `
 
 exports[`tool display rendering search error 40 collapsed 1`] = `
 [
-  "✗ …ching · 12 matches in 4 files · 12.4s",
+  "✗ Searching · 12 matches in 4 files · 1…",
   "  │ error: Permission denied",
 ]
 `;
@@ -464,7 +464,7 @@ exports[`tool display rendering search error 120 expanded 1`] = `
 
 exports[`tool display rendering search running 40 collapsed 1`] = `
 [
-  "◆ …ching · 12 matches in 4 files · 12.4s",
+  "◆ Searching · 12 matches in 4 files · 1…",
 ]
 `;
 
@@ -495,7 +495,7 @@ exports[`tool display rendering search running 120 expanded 1`] = `
 
 exports[`tool display rendering search success 40 collapsed 1`] = `
 [
-  "✓ …ching · 12 matches in 4 files · 12.4s",
+  "✓ Searching · 12 matches in 4 files · 1…",
 ]
 `;
 
