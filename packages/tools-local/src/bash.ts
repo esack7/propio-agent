@@ -134,7 +134,31 @@ export class BashTool implements PresentedTool {
   ): ToolExecutionResult | undefined {
     const schemaError = this.argumentValidator.check(
       this.name,
-      this.getSchema().function.parameters,
+      {
+        ...this.getSchema().function.parameters,
+        oneOf: [
+          {
+            required: ["command"],
+            properties: {
+              command: { type: "string", minLength: 1 },
+              job_id: { enum: [null, ""] },
+              action: { type: "null" },
+            },
+          },
+          {
+            required: ["job_id", "action"],
+            properties: {
+              job_id: { type: "string", minLength: 1 },
+              action: { enum: ["status", "stop"] },
+              command: { type: "null" },
+              cwd: { type: "null" },
+              env: { type: "null" },
+              timeout: { type: "null" },
+              background: { enum: [false, null] },
+            },
+          },
+        ],
+      },
       this.normalizeArguments(args),
     );
     if (schemaError)
@@ -255,28 +279,6 @@ export class BashTool implements PresentedTool {
               exclusiveMinimum: 0,
             },
           },
-          oneOf: [
-            {
-              required: ["command"],
-              properties: {
-                command: { type: "string", minLength: 1 },
-                job_id: { enum: [null, ""] },
-                action: { type: "null" },
-              },
-            },
-            {
-              required: ["job_id", "action"],
-              properties: {
-                job_id: { type: "string", minLength: 1 },
-                action: { enum: ["status", "stop"] },
-                command: { type: "null" },
-                cwd: { type: "null" },
-                env: { type: "null" },
-                timeout: { type: "null" },
-                background: { enum: [false, null] },
-              },
-            },
-          ],
           additionalProperties: false,
         },
       },

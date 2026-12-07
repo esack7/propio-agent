@@ -529,13 +529,9 @@ function invalidBuiltInArguments(
 ): Record<string, unknown>[] {
   const { required = [], properties = {} } =
     tool.getSchema().function.parameters;
-  if (tool.name !== "bash") {
-    for (const combinator of ["anyOf", "oneOf", "allOf"])
-      expect(tool.getSchema().function.parameters).not.toHaveProperty(
-        combinator,
-      );
-    expect(required.length).toBeGreaterThan(0);
-  }
+  for (const combinator of ["anyOf", "oneOf", "allOf"])
+    expect(tool.getSchema().function.parameters).not.toHaveProperty(combinator);
+  if (tool.name !== "bash") expect(required.length).toBeGreaterThan(0);
   const wrongTypes = Object.fromEntries(
     Object.keys(properties).map((key) => [key, { not: "a scalar" }]),
   );

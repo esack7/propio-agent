@@ -178,7 +178,7 @@ test("history initial sentinels, bound cursors and semantic terminal errors", as
   }
 });
 
-test.each(["openai", "meta", "plan"] as const)(
+test.each(["openai", "meta", "plan", "anthropic", "gemini"] as const)(
   "released provider emits actual %s argument schemas",
   async (type) => {
     let body: Record<string, unknown> = {};
@@ -245,6 +245,22 @@ test.each(["openai", "meta", "plan"] as const)(
       expect(body.tools).toEqual([
         expect.objectContaining({ type: "namespace", name: "functions" }),
       ]);
+    // This captures serialization only: the offline transport rejects every request.
+    if (type === "anthropic") {
+      expect(emittedTools).toEqual(
+        schemas.map((schema) =>
+          expect.objectContaining({
+            name: schema.function.name,
+            input_schema: schema.function.parameters,
+          }),
+        ),
+      );
+      return;
+    }
+    if (type === "gemini") {
+      expect(emittedTools).toEqual(schemas);
+      return;
+    }
     expect(emittedTools).toEqual(
       schemas.map((schema) =>
         expect.objectContaining({
