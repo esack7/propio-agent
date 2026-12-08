@@ -103,6 +103,8 @@ agent.addTool({
       fs.writeFileSync(path.join(workspaceRoot, "after.txt"), "after");
     }
     if (key === "second") {
+      // Stay alive until the parent sends SIGKILL, even if it reads stdout late.
+      setInterval(() => {}, 60_000);
       process.stdout.write("SECOND_STARTED\n");
       await new Promise(() => {});
     }

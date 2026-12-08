@@ -1,11 +1,11 @@
 # Workspace release and recovery
 
-The preview uses npm 10.9.9 and final coordinated 2.0.0 manifests, with providers
-remaining independently versioned at 0.9.0. The preview dynamically checks the registry CLI baseline source revision (`propioSourceRevision`, falling back to legacy `gitHead`) against its
+The preview uses npm 10.9.9 and final coordinated 2.1.0 manifests, with providers
+remaining independently versioned at 0.10.0. The preview dynamically checks the registry CLI baseline source revision (`propioSourceRevision`, falling back to legacy `gitHead`) against its
 version tag; a reused bundle retains that preview check. Node 22 is the new minimum.
 See [the public API migration table](primitive-packages-migration.md) for replacement
 imports and compatibility policy. Each incompatible public API change requires a
-major; the first split release uses exact sibling versions.
+major; coordinated releases use exact sibling versions.
 
 Run `PRIMITIVE_RELEASE_OUTPUT=/tmp/propio-preview npm run verify:primitive-packages -- release-workflow release`
 using npm 10.9.9. The `cli-pins` criterion repeats the same artifact exercise.
@@ -71,7 +71,7 @@ after each upload and before tag promotion. Previously absent latest targets are
 The preview records live registry baseline version/gitHead, maintainers, name
 availability, collisions and prior tags. Archive readiness does not authorize publication: same-version snapshots and
 collisions are recorded without rejecting the archive. The publisher separately
-requires the next major or an exact matching retained baseline bundle; conflicting
+requires a forward stable version or an exact matching retained baseline bundle; conflicting
 bytes always fail before uploads. Versions are not bumped on ordinary main commits.
 The baseline source revision is checked against its git tag. Every staged package must identify this GitHub monorepo and its
 workspace directory for trusted publishing and provenance.
@@ -86,3 +86,31 @@ rerun the same bundle to finish tagging; matching published bytes are reused.
 The workflow requires permission to create release tags. No GitHub Release is
 created automatically. Semantic Release configuration and dependencies have been
 removed; manifest versions are maintained explicitly.
+
+## Subsequent stable releases
+
+The current coordinated candidate is **2.1.0**: all nine workspace packages and
+private development root share that version and exact sibling constraints.
+Providers remains independently pinned at **0.10.0**. The receipts under
+`docs/releases/primitive-packages-2.0.0` and bootstrap tooling describe the
+historical first release; retain those identities.
+
+For later releases, update the root and nine manifests plus their lock metadata
+without upgrading third-party dependencies. Candidate packing validates stable
+numeric semver, matching package versions and exact sibling dependencies before
+packing. Public preflight accepts forward stable patch, minor and major versions
+against the actual npm CLI baseline. Incompatible public API changes still
+require a major. Prereleases, build suffixes, leading zeros, version skew and
+downgrades are refused. Existing immutable versions require identical integrity;
+partial uploads can reuse matching packages. A retry at the baseline version
+requires every package to exist with matching bytes. Archive previews can retain
+collisions for inspection and do not authorize publication.
+
+After human final merge, verify main CI and dispatch `release.yml` dry-run at the
+current main SHA. Inspect its exact workspace bundle and candidate/installed
+consumer receipts, then publish on that same SHA with its `bundle_run_id`.
+Preserve current-main revalidation, baseline source/tag, ownership, OIDC,
+provenance and exact-bundle checks. Verify all nine registry integrities, latest
+tags, provenance, installed CLI and the annotated source tag afterward. Source
+preparation and successful npm publication are separate milestones. Never publish
+locally or release providers as part of this coordinated agent release.

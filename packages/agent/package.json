@@ -1,6 +1,6 @@
 {
   "name": "@propio-ai/agent",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Multi-provider AI agent CLI supporting Ollama, OpenRouter, OpenAI, Meta, Gemini, xAI, Cloudflare, and Anthropic",
   "type": "module",
   "main": "dist/index.js",
@@ -135,14 +135,14 @@
     "yocto-spinner": "^1.2.1",
     "zod": "4.4.3",
     "cross-spawn": "7.0.6",
-    "@propio-ai/policy": "2.0.0",
-    "@propio-ai/skills": "2.0.0",
-    "@propio-ai/trace": "2.0.0",
-    "@propio-ai/context": "2.0.0",
-    "@propio-ai/tools": "2.0.0",
-    "@propio-ai/tools-local": "2.0.0",
-    "@propio-ai/mcp": "2.0.0",
-    "@propio-ai/agent-core": "2.0.0"
+    "@propio-ai/policy": "2.1.0",
+    "@propio-ai/skills": "2.1.0",
+    "@propio-ai/trace": "2.1.0",
+    "@propio-ai/context": "2.1.0",
+    "@propio-ai/tools": "2.1.0",
+    "@propio-ai/tools-local": "2.1.0",
+    "@propio-ai/mcp": "2.1.0",
+    "@propio-ai/agent-core": "2.1.0"
   },
   "optionalDependencies": {
     "@napi-rs/keyring": "2.1.1",
