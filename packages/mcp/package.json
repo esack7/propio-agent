@@ -1,6 +1,6 @@
 {
   "name": "@propio-ai/mcp",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -92,7 +92,7 @@
     }
   },
   "dependencies": {
-    "@propio-ai/tools": "2.0.0",
+    "@propio-ai/tools": "2.1.0",
     "eventsource-parser": "3.0.8",
     "pkce-challenge": "5.0.1",
     "zod": "4.4.3",

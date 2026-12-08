@@ -1,6 +1,6 @@
 {
   "name": "@propio-ai/tools",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -89,7 +89,7 @@
     }
   },
   "dependencies": {
-    "@propio-ai/policy": "2.0.0",
+    "@propio-ai/policy": "2.1.0",
     "ajv": "8.20.0"
   },
   "scripts": {

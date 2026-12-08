@@ -2584,7 +2584,7 @@ consumer and drives the compiled CLI against a local scripted provider.
 these packages during the migration window. New consumers should import the
 standalone package roots. The explicit named module subpaths in each manifest
 are compatibility APIs; wildcard and `dist/` imports are unsupported.
-All four require Node 22 and use coordinated version 2.0.0 with exact initial
+All four require Node 22 and use coordinated version 2.1.0 with exact initial
 sibling dependencies. Incompatible changes require a major version. Providers
 retain their independent version policy.
 
@@ -2619,7 +2619,7 @@ workspace resolution is not a sandbox.
 The historic agent `/tools/core`, `/tools/local` and `/tools` entries forward during
 the migration window. Named module entries listed in each package manifest are
 compatibility APIs; undocumented deep imports fail. Both packages require Node 22,
-use coordinated version 2.0.0 and exact initial sibling versions, and require a major
+use coordinated version 2.1.0 and exact sibling versions, and require a major
 for incompatible API changes. Independent production adoption remains pending.
 
 The `tool-packages tool-split` primitive verifier packs separate portable and local
@@ -2634,8 +2634,8 @@ New remote consumers import `McpConnectionManager` and public contracts from
 `@propio-ai/mcp`. Deferred schema selection lives in its explicit
 `/deferredSchemas` entry. The CLI's historic `/mcp` entry supplies the local stdio
 host adapter and forwards portable contracts. Stdio process dependencies remain
-application-owned. The library requires Node 22, uses coordinated version 2.0.0
-and exact initial sibling dependencies; incompatible changes require a major.
+application-owned. The library requires Node 22, uses coordinated version 2.1.0
+and exact sibling dependencies; incompatible changes require a major.
 Packed synthetic acceptance does not establish independent production maturity.
 
 ### Primitive runtime workspace
@@ -2648,7 +2648,7 @@ File-backed stores, credential loading and CLI composition remain application-ow
 Agent-core depends only on providers, context, tools, policy and trace. Deferred
 schema selection now belongs to tools and remains forwarded by MCP.
 
-The package requires Node 22, follows coordinated version 2.0.0 with exact initial
+The package requires Node 22, follows coordinated version 2.1.0 with exact initial
 sibling versions, and requires a major for incompatible changes. Applications own
 snapshot codecs, restoration, tool authorization and trace sinks. Run
 `npm run verify:primitive-packages -- runtime-package runtime` to exercise packed
